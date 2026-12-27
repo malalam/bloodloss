@@ -392,6 +392,9 @@ test "mc runs a seeded Monte Carlo batch: summary text" {
     assert out.code == 0
     assert out.stdout.starts_with("BloodLoss Monte Carlo — Demo plan\n")
     assert out.stdout.contains("Runs 20 · seed 7 · rng ")
+    assert out.stdout.contains("Start 2026 (age 35) · retirement age 65 · plan end age 89 · rules us-federal-2026.v1")
+    assert out.stdout.contains("Final balance min..max")
+    assert out.stdout.contains("Retirement age")
     assert out.stdout.contains("Probability of success")
     assert out.stdout.contains("/20 runs)")
     assert out.stdout.contains("Chance of retiring")
