@@ -11,17 +11,16 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[implemented]** = code exists and is covered by passing tests (the test file is named);
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
-> Last review: commit `8762017` (engine 0.2.0, `us-federal-2026.v1`, `ca-2026.v1`). `blood test`
-> → 179 picked: 179 passed, 0 failed, 1 skipped.
+> Last review: commit `a11e32e` (engine 0.2.0, `us-federal-2026.v1`, `ca-2026.v1`). `blood test`
+> → 183 picked: 179 passed, 4 failed, 0 skipped (see §13).
 > Implemented: `planner.core`, `planner.us` (US federal 2026), `planner.ca` (Canada 2026 rules,
-> 24 tests — **engine not wired yet**), `planner.engine` M0 + M1 (fixed-return and stochastic
-> monthly projections, Philox4x32-10 RNG, `project_many` Monte Carlo summary, withdrawals, RMDs,
-> tax settlement + diagnostics, `analyze`), `planner.cli` (metrics from `analyze`), `planner.ui`
-> + `apps/native` + `apps/web`, QA fixtures + invariants + oracles.
+> 24 tests — **engine not wired yet**), `planner.engine` M0 + M1 (fixed, single stochastic and
+> Monte Carlo projections, Philox4x32-10 RNG, `MultiSummary` + `TrialStats`, withdrawals, RMDs,
+> tax settlement + diagnostics, `analyze`), `planner.cli` (metrics from `analyze`; `mc` works),
+> `planner.ui` + `apps/native` + `apps/web`, QA fixtures + invariants + oracles.
 > Not implemented yet: historical return provider (rejected), physical assets, engine wiring of
 > Canada (plan blocked), SWR-target retirement trigger, withdrawal-start-age eligibility,
-> multi-member households, CLI `mc` / UI Monte Carlo wiring — see §2.6 and
-> `docs/features-status.md`.
+> multi-member households, Monte Carlo in the UI — see §2.6 and `docs/features-status.md`.
 
 ---
 
@@ -74,7 +73,8 @@ path):
 | Function | Behaviour |
 |---|---|
 | `engine_version() -> str` | `"0.2.0"` |
-| `project_fixed(plan) -> Projection` | Flat path of the plan's own `plan.market` assumptions for `plan_months(plan)` months; a rejected plan returns an empty projection whose `context.rules_id` names the rejection (below) |
+| `project_fixed(plan) -> Projection` | Flat path of the plan's own `plan.market` assumptions for `plan_months(plan)` months. **Fixed-provider gate**: only `simulation.mode == FixedReturns` runs (plus historical modes, which are then rejected); `StochasticReturns` / `MonteCarloStochastic` are rejected as `mode-mismatch:use-stochastic-entry` (call `project_single` / `project_many` instead) — never silently shown as fixed. A rejected plan returns an empty projection whose `context.rules_id` names the rejection (below) |
+| `project_single(plan) -> Projection` | Dispatches on `plan.simulation.mode`: `FixedReturns` → `project_fixed`; `StochasticReturns` → one seeded stochastic trial (trial 0, `plan.simulation.seed`); `MonteCarloStochastic` / `MonteCarloHistorical` → rejected `mode-mismatch:use-project-many`; `HistoricalReturns` → rejected `unsupported-simulation-mode:historical` |
 | `project_fixed_detailed(plan) -> DetailedProjection` | The same, plus one `SettlementNote { year, passes, residual_cents }` per tax year (FR-101 diagnostics, §10.12) |
 | `project_with_rates(plan, rates: Vec<MonthReturns>) -> Projection fails { EngineError }` | The same loop over any prepared monthly path; fails with `UnsupportedCountry`, `UnsupportedMode` or `ShortRatePath { need, got }` |
 | `project_with_rates_detailed(plan, rates) -> DetailedProjection fails { EngineError }` | Same + settlement notes |
@@ -88,11 +88,13 @@ path):
 | `RNG_VERSION: u32` | `1` (in `rng.blood`) |
 
 **Rejected plans (never a plausible empty run):** a `country = Ca` plan is rejected until the
-Canada rules land (M4) and a plan with `simulation.mode` `HistoricalReturns` or
-`MonteCarloHistorical` is rejected until a licensed dataset exists. `project_fixed` /
-`project_stochastic` return an empty projection whose `context.rules_id` is
-`"unsupported-country:ca"` or `"unsupported-simulation-mode"` (a short rate path →
-`"rejected:short-rate-path"`); `project_with_rates` fails with the typed `EngineError`
+engine is wired to the Canada rules (M4) and a plan with `simulation.mode` `HistoricalReturns`
+or `MonteCarloHistorical` is rejected until a licensed dataset exists. `project_fixed` /
+`project_single` / `project_stochastic` return an empty projection whose `context.rules_id` is
+the rejection tag: `"unsupported-country:ca"`, `"unsupported-simulation-mode:historical"`,
+`"mode-mismatch:use-stochastic-entry"` (stochastic plan passed to `project_fixed`),
+`"mode-mismatch:use-project-many"` (Monte Carlo plan passed to `project_single`), or
+`"rejected:short-rate-path"`. `project_with_rates` fails with the typed `EngineError`
 (`UnsupportedCountry` / `UnsupportedMode` / `ShortRatePath { need, got }`); `project_many`
 returns `runs = 0` with `provider = "rejected:<rejection_tag>"`.
 
@@ -189,7 +191,7 @@ rejected plan the rejection tag: `"unsupported-country:ca"`, `"unsupported-simul
 | `lifetime_contributions_cents` | Σ `contributions_cents` |
 | `lifetime_withdrawals_cents` | Σ `withdrawals_cents` |
 | `total_shortfall_cents` | Σ `shortfall_cents` |
-| `retirement_spending_cents` | Σ `spending_target_cents` over `Retirement`-phase rows only (`Bankrupt` rows excluded) |
+| `retirement_spending_cents` | Σ `spending_target_cents` over every **non-`Accumulation`** row (retirement and bankrupt years alike — funded or not; unfunded amounts show up in `shortfall_cents`) |
 
 > **CLI metrics:** `planner.cli.metrics_of(plan, projection)` now delegates to
 > `planner.engine.analyze` (commit `66044eb`), so the CLI and the UI report the same metric
@@ -198,13 +200,14 @@ rejected plan the rejection tag: `"unsupported-country:ca"`, `"unsupported-simul
 
 ### 2.6 Scope and known limitations
 
-True as of commit `9a42f58` (documented in the code):
+True as of commit `db99a8e` (documented in the code):
 
-- **Returns**: fixed (`project_fixed`) and stochastic/Monte Carlo (`project_stochastic`,
-  `project_many`) are implemented. **Historical modes are rejected** (no licensed dataset);
-  `simulation.seed`/`sims` are used by `project_many` arguments, not read from the plan by
-  `project_fixed`. `planner.cli mc` still exits 3 (not wired to `project_many`) and the UI
-  always shows the fixed projection.
+- **Returns**: fixed (`project_fixed`), single stochastic (`project_single` /
+  `project_stochastic`) and Monte Carlo (`project_many`, CLI `planner.cli mc`) are implemented.
+  **Historical modes are rejected** (no licensed dataset). `project_fixed` rejects stochastic
+  modes (mode gate, §2.1); the UI always calls `project_fixed` and offers only fixed returns;
+  `simulation.seed` / `simulation.sims` are used by `project_single` (StochasticReturns) and by
+  the CLI `mc` defaults (`project_many(plan, sims, seed)` takes them as arguments).
 - **Rejected plans**: `country = Ca` and historical modes return an empty projection with a
   rejection `rules_id` (§2.1). The Canada rules are implemented in `planner.ca` (§11) but the
   engine's settlement loop is not wired to them yet (M4).
@@ -957,15 +960,30 @@ depends only on `(plan, sims, seed)` — never on scheduling order. A rejected p
   `mean_lifetime_penalties_cents`, `mean_total_shortfall_cents`.
 - `runs_with_tax_residual` / `max_tax_residual_cents`: runs in which some tax year settled with
   an unpaid residual beyond the $1 tolerance, and the largest such residual (FR-101).
+- `trials: Vec<TrialStats>` — one per trial in trial-index order (`trial`, `success`,
+  `final_balance_cents`, `portfolio_at_retirement_cents`, `lifetime_taxes_cents`,
+  `total_shortfall_cents`, `bankruptcy_age`, `mean_stock_return`, `early_stock_return` (start year
+  through the first retirement year inclusive; equals `mean_stock_return` if already retired),
+  `tax_residual_cents`). With the master seed a trial index identifies its path exactly:
+  `project_stochastic(plan, seed, trial)` reproduces it — the basis for sorting runs and
+  drill-down (FR-134).
+- `p10_final_trial`, `p50_final_trial`, `p90_final_trial`: the trial index behind each percentile
+  of the final balance (ties → lowest trial index).
 - `years: Vec<YearStats>` — one per simulated year: `year`, `age`, `mean_balance_cents`, percentiles
   `p10/p25/p50/p75/p90_balance_cents`, `mean_taxes_cents`, `mean_withdrawals_cents`,
   `mean_spending_cents`, `prob_accumulation`, `prob_retirement`, `prob_bankrupt`.
 - Provenance: `seed`, `rng_version`, `provider` (`"stochastic-philox4x32-10/v1"`).
 
-**Not yet in M1**: parallel worker pool / progress / cancellation (FR-125), per-run drill-down
-and representative paths (FR-134), volatility/correlation inputs (FR-126), and exposure of the
-summary in the CLI (`planner.cli mc` still exits 3) and the UI (which still offers only the
-fixed projection).
+**Exposed in the CLI** (`planner.cli mc <plan.json> [--sims N] [--seed S] [--json]`, commit
+`db99a8e`): a text summary (probability of success with successes/runs, chance of retiring and of
+bankruptcy, final-balance median/mean/P10..P90, mean portfolio at retirement, mean lifetime
+taxes/penalties, mean total shortfall, bankruptcy age, runs with tax residual, yearly P10/P50/P90
+balance table) or the `MultiSummary` as JSON.
+
+**Not yet in M1**: parallel worker pool / progress / cancellation (FR-125); sorting runs and
+drill-down in the CLI/UI (FR-134 — the data is in `MultiSummary.trials` and percentile trial ids);
+volatility/correlation inputs (FR-126); Monte Carlo in the UI (which still offers only the fixed
+projection).
 
 ### 12.3 Historical backtest — [planned / rejected]
 
@@ -1001,7 +1019,11 @@ unpaid-tax-residual, plus ss-taxation cases) and row-level invariants in
 Carlo repeatability, settlement convergence, dividend-character and short-return-path oracles).
 QA's own verification record is [`docs/qa/feature-status.md`](qa/feature-status.md) (owner:
 thing4) — it says whether a requirement was independently verified; this page says how the
-calculation works. Unit suites at `8762017`: core 7, us 30, ca 24, engine + mc, cli, ui 19, qa 24.
-`blood test` at `8762017`: 179 picked → **179 passed, 0 failed, 1 skipped** (Monte Carlo seed
-repeatability is covered by an invariant; QA's `docs/qa/feature-status.md` records the details).
+calculation works. Unit suites at `a11e32e`: core 7, us 30, ca 24, engine + mc, cli, ui 19, qa 24+.
+`blood test` at `a11e32e` (after engine `59c7f81` / CLI `db99a8e`): 183 picked → 179 passed,
+4 failed, 0 skipped (failures: CLI test "metrics_of agrees with the hand-worked sample"; QA
+"explicit failures: short rate path, unsupported mode and country"; QA fixtures
+`cash-vs-taxable-order` and `shortfall-bankruptcy` on `retirement_spending_cents` — QA's expected
+values still follow the Retirement-phase-only definition while the engine sums non-Accumulation
+rows; open, thing1/thing4).
 See `docs/features-status.md` for the FR-by-FR status.

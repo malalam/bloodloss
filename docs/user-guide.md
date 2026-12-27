@@ -256,7 +256,8 @@ summarises lifetime contributions, withdrawals, growth and taxes.
 
 - **Engine 0.2.0 in this app**: the app shows the fixed-return US federal projection. The engine
   also has seeded stochastic projections and a Monte Carlo summary (`project_many`), but they are
-  not wired into the app yet (`planner.cli mc` exits 3); historical modes are rejected.
+  not wired into the app yet (the CLI can run them: `planner.cli mc`); historical modes are
+  rejected.
 - **Blocked plans**: a Canada plan or a historical simulation mode shows a blocked message
   instead of results (`unsupported_reason`). The Canada rules exist in `planner.ca` but the
   engine is not wired to them yet.
