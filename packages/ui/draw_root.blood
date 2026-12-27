@@ -115,19 +115,22 @@ fn draw_plan_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme,
 }
 
 fn draw_summary_column(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
-    if s.mc is .Some(mc) {
+    if s.mc is .Some(mc) && s.drill is .None {
         draw_mc_cards(s, mc, mut v, dark)
         draw_plan_issues(s, mut v, dark)
+        draw_mc_residual_note(s, mc, mut v, dark)
         draw_mc_fan(s, mc, mut v, dark, summary_chart_width(vp))
-        v.label_styled("Open the Results tab for the Monte Carlo yearly table.", st_muted(mut v, dark))
+        v.label_styled("Open the Results tab for the all-simulations table and the Monte Carlo yearly bands.", st_muted(mut v, dark))
         return
     }
+    if s.drill is .Some(trial) { draw_drill_crumb(s, trial, mut v, dark, tk) }
     draw_metric_cards(s, mut v, dark)
     draw_plan_issues(s, mut v, dark)
     if !s.has_projection {
         draw_empty_projection(s, mut v, dark)
         return
     }
+    draw_settlement_notes(s, mut v, dark)
     let w = summary_chart_width(vp)
     draw_portfolio_chart(s, mut v, dark, w)
     let hint = "Open the Results tab for income, tax and year-by-year detail."

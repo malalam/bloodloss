@@ -423,3 +423,90 @@ test "simulation run count is capped at 2000" {
     assert s.plan.simulation.sims == 100u32
     assert error_of(s, "sim.sims") == ""
 }
+
+test "single-run projections keep their tax settlement notes; Monte Carlo keeps none" {
+    let s = demo_state()
+    assert s.settlements.len() == s.projection.rows.len()
+    apply(mut s, .Set("sim.mode".clone(), "1".clone()))
+    assert s.settlements.len() == s.projection.rows.len()
+    assert s.settlements.len() > 0u64
+    // a settlement note with unpaid residual renders the settlement card
+    s.settlements[0u64].passes = 3u32
+    s.settlements[0u64].residual_cents = 5_000
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(card) = scene.rect_of(ui.key("root").child("main").child("body").child("split").child("summary").child("settlement")) else { assert false; return }
+    assert card.h > 10.0
+    apply(mut s, .Set("sim.sims".clone(), "12".clone()))
+    apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    assert s.settlements.len() == 0u64
+}
+
+test "Monte Carlo trials can be sorted, drilled into and left again" {
+    let s = demo_state()
+    apply(mut s, .Set("sim.sims".clone(), "16".clone()))
+    apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    apply(mut s, .TrialSort(1u64))
+    assert s.trial_sort == 1u64 && s.trial_desc
+    apply(mut s, .TrialSort(1u64))
+    assert s.trial_sort == 1u64 && !s.trial_desc
+    apply(mut s, .TrialDir)
+    assert s.trial_desc
+    let summary = s.mc.clone()
+    match summary {
+        .Some(mc) => {
+            assert mc.trials.len() == 16u64
+            let order = sorted_trial_order(mc, 0u64, true)
+            assert order.len() == 16u64
+            let top = mc.trials[order[0u64].to_u64()]
+            let next = mc.trials[order[1u64].to_u64()]
+            assert top.final_balance_cents >= next.final_balance_cents
+            let p50_trial = mc.p50_final_trial
+            let p50_final = mc.trials[p50_trial.to_u64()].final_balance_cents
+            // percentile -> trial drill
+            apply(mut s, .DrillPercentile(1u64))
+            assert s.drill == .Some(p50_trial)
+            assert s.projection.rows.len() > 0u64
+            assert s.settlements.len() == s.projection.rows.len()
+            assert s.metrics.final_balance_cents == p50_final
+        }
+        .None => assert false
+    }
+    // the drilled view renders the breadcrumb back to the batch
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(crumb) = scene.rect_of(ui.key("root").child("main").child("body").child("split").child("summary").child("crumb")) else { assert false; return }
+    assert crumb.h > 10.0
+    s.tab = .Results
+    let scene2 = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene2.prefer(.Instant)
+    let _ = scene2.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(crumb2) = scene2.rect_of(ui.key("root").child("main").child("body").child("results").child("crumb")) else { assert false; return }
+    assert crumb2.h > 10.0
+    apply(mut s, .DrillBack)
+    assert s.drill is .None
+    assert s.projection.rows.len() == 0u64
+    assert s.has_projection
+    apply(mut s, .DrillTrial(3u32))
+    assert s.drill == .Some(3u32)
+    apply(mut s, .DrillBack)
+    apply(mut s, .DrillTrial(999u32))
+    assert s.drill is .None
+}
+
+test "the all-simulations table is rendered in Monte Carlo mode" {
+    let s = demo_state()
+    apply(mut s, .Set("sim.sims".clone(), "12".clone()))
+    apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    s.tab = .Results
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(tbl) = scene.rect_of(ui.key("root").child("main").child("body").child("results").child("mc_trials")) else { assert false; return }
+    assert tbl.w > 100.0
+}

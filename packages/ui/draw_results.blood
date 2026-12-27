@@ -3,13 +3,16 @@
 namespace planner.ui
 
 pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
-    let _ = tk
     v.scroll("results", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
-        if s.mc is .Some(mc) {
+        if s.drill is .Some(trial) {
+            draw_drill_view(s, trial, mut v, dark, tk, vp)
+        } else if s.mc is .Some(mc) {
             draw_mode_note(s, mut v, dark)
             draw_mc_cards(s, mc, mut v, dark)
             draw_plan_issues(s, mut v, dark)
+            draw_mc_residual_note(s, mc, mut v, dark)
             draw_mc_fan(s, mc, mut v, dark, full_chart_width(vp))
+            draw_mc_trials(s, mc, mut v, dark, tk)
             draw_mc_table(s, mc, mut v, dark)
         } else if !s.has_projection {
             draw_empty_projection(s, mut v, dark)
@@ -18,6 +21,7 @@ pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens
             draw_mode_note(s, mut v, dark)
             draw_metric_cards(s, mut v, dark)
             draw_plan_issues(s, mut v, dark)
+            draw_settlement_notes(s, mut v, dark)
             let w = full_chart_width(vp)
             draw_portfolio_chart(s, mut v, dark, w)
             draw_cashflow_chart(s, mut v, dark, w)
@@ -25,6 +29,71 @@ pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens
             draw_year_table(s, mut v, dark)
         }
     }
+}
+
+/// Tax settlement notes (FR-101): a card listing years that ended with tax still unpaid beyond
+/// the $1 tolerance, or a quiet line when every year converged. Withdrawal passes are reported
+/// as the maximum used, not per year.
+fn draw_settlement_notes(s: State, mut v: ui.View<Msg>, dark: bool) {
+    let n_years = s.settlements.len()
+    if n_years == 0u64 { return }
+    let residual_years: u64 = 0
+    let max_passes: u32 = 0
+    for n in s.settlements {
+        if n.residual_cents > 0 { residual_years += 1u64 }
+        if n.passes > max_passes { max_passes = n.passes }
+    }
+    if residual_years == 0u64 {
+        v.label_styled("Tax settlement: all ${n_years} tax years converged (up to ${max_passes} withdrawal pass(es) per year for tax).", st_muted(mut v, dark))
+        return
+    }
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let st = st_card(mut v, dark)
+    v.col("settlement", ui.Box { style: st, gap: 4.0 }) { mut v =>
+        v.label_styled("Tax settlement — ${residual_years} year(s) ended with tax unpaid", st_h2(mut v, dark))
+        for i in 0..s.settlements.len() {
+            let n = s.settlements[i]
+            if n.residual_cents > 0 {
+                let line = "• ${n.year}: unpaid tax ${planner.core.format_money(n.residual_cents, sym)} after ${n.passes} withdrawal pass(es)"
+                v.label_styled(line, st_warn(mut v, dark))
+            }
+        }
+        v.label_styled("Unpaid residual is tax the settlement could not pay from the portfolio (no money left to withdraw).", st_muted(mut v, dark))
+    }
+}
+
+/// Breadcrumb shown while a Monte Carlo trial's single path is open.
+fn draw_drill_crumb(s: State, trial: u32, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+    let crumb = st_card_flat(mut v, dark)
+    let sym = planner.core.currency_symbol(s.plan.country)
+    v.col("crumb", ui.Box { style: crumb, h: .Hug, gap: 4.0 }) { mut v =>
+        v.row("crumb_top", ui.Box { h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+            ui.kit.button(mut v, "back", "Back to all runs", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.DrillBack)
+            v.label_styled("Monte Carlo trial #${trial} — single path", st_h2(mut v, dark))
+        }
+        if s.mc is .Some(mc) {
+            if trial.to_u64() < mc.trials.len() {
+                let ts = mc.trials[trial.to_u64()]
+                let res = if ts.success { "Success".clone() } else { "Shortfall ${planner.core.format_money(ts.total_shortfall_cents, sym)}" }
+                let line = "${res} · final ${planner.core.format_compact(ts.final_balance_cents, sym)} · lifetime taxes ${planner.core.format_compact(ts.lifetime_taxes_cents, sym)} · mean stock return ${rate1_text(ts.mean_stock_return)} · early return ${rate1_text(ts.early_stock_return)} · batch ${mc.runs} runs, seed ${mc.seed}"
+                v.label_styled(line, if ts.success { st_ok(mut v, dark) } else { st_danger(mut v, dark) })
+            }
+        }
+    }
+}
+
+/// One Monte Carlo trial opened as a single path: breadcrumb back to the batch, the trial's
+/// headline stats, then the same cards/charts/table as any single-run projection.
+fn draw_drill_view(s: State, trial: u32, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
+    draw_drill_crumb(s, trial, mut v, dark, tk)
+    draw_metric_cards(s, mut v, dark)
+    draw_plan_issues(s, mut v, dark)
+    draw_settlement_notes(s, mut v, dark)
+    let w = full_chart_width(vp)
+    draw_portfolio_chart(s, mut v, dark, w)
+    draw_cashflow_chart(s, mut v, dark, w)
+    draw_taxes_chart(s, mut v, dark, w)
+    draw_year_table(s, mut v, dark)
 }
 
 /// Which simulation the numbers on screen came from.
@@ -452,6 +521,109 @@ pub fn draw_help_tab(s: State, mut v: ui.View<Msg>, dark: bool) {
 }
 
 // ---- Monte Carlo (M1) -------------------------------------------------------------------------
+
+fn rate1_text(r: f64) -> str { "${planner.core.format_rate(r, 1)}%" }
+
+fn cmp_i64(a: i64, b: i64) -> std.Ordering { if a < b { std.Ordering.Less } else if a > b { std.Ordering.Greater } else { std.Ordering.Equal } }
+
+fn cmp_f64(a: f64, b: f64) -> std.Ordering { if a < b { std.Ordering.Less } else if a > b { std.Ordering.Greater } else { std.Ordering.Equal } }
+
+fn reverse_order(o: std.Ordering) -> std.Ordering {
+    match o { .Less => .Greater, .Greater => .Less, .Equal => .Equal }
+}
+
+fn trial_cmp(mc: planner.core.MultiSummary, a: u32, b: u32, key: u64, desc: bool) -> std.Ordering {
+    let ta = mc.trials[a.to_u64()]
+    let tb = mc.trials[b.to_u64()]
+    let base = match key {
+        0u64 => cmp_i64(ta.final_balance_cents, tb.final_balance_cents)
+        1u64 => cmp_i64(ta.lifetime_taxes_cents, tb.lifetime_taxes_cents)
+        2u64 => cmp_i64(ta.bankruptcy_age.to_i64(), tb.bankruptcy_age.to_i64())
+        3u64 => cmp_f64(ta.mean_stock_return, tb.mean_stock_return)
+        _ => cmp_f64(ta.early_stock_return, tb.early_stock_return)
+    }
+    if base is .Equal { return cmp_i64(a.to_i64(), b.to_i64()) }
+    if desc { reverse_order(base) } else { base }
+}
+
+/// Trial indices from best to worst for the selected column.
+fn sorted_trial_order(mc: planner.core.MultiSummary, key: u64, desc: bool) -> Vec<u32> {
+    let order: Vec<u32> = []
+    for i in 0..mc.trials.len() { order.push(i.to_u32()) }
+    order.sort_by { a, b => trial_cmp(mc, a, b, key, desc) }
+    move order
+}
+
+fn draw_mc_residual_note(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, dark: bool) {
+    if mc.runs_with_tax_residual == 0u32 { return }
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let line = "${mc.runs_with_tax_residual} of ${mc.runs} runs settled with unpaid tax beyond the $1 tolerance (largest ${planner.core.format_money(mc.max_tax_residual_cents, sym)})."
+    v.label_styled(line, st_warn(mut v, dark))
+}
+
+const TRIAL_SHOWN_MAX: u64 = 60
+const TY_NUM: f32 = 64.0
+const TY_FINAL: f32 = 104.0
+const TY_TAXES: f32 = 96.0
+const TY_BANK: f32 = 88.0
+const TY_MEANR: f32 = 86.0
+const TY_EARLY: f32 = 86.0
+const TY_RESULT: f32 = 96.0
+
+/// FR-134: the "All simulations" table — sortable per-trial rows; clicking a row (or one of the
+/// P10/P50/P90 run buttons) opens that trial's single path.
+fn draw_mc_trials(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let st = st_card(mut v, dark)
+    let order = sorted_trial_order(mc, s.trial_sort, s.trial_desc)
+    let total = order.len()
+    let shown = if total > TRIAL_SHOWN_MAX { TRIAL_SHOWN_MAX } else { total }
+    let sort_labels: [str; 5] = ["Final balance", "Lifetime taxes", "Bankruptcy age", "Mean return", "Early return"]
+    v.col("mc_trials", ui.Box { style: st, gap: 6.0 }) { mut v =>
+        v.label_styled("All simulations (${mc.runs} runs)", st_h2(mut v, dark))
+        v.row("controls", ui.Box { h: .Hug, gap: 12.0, align: .End }) { mut v =>
+            choice_tabs(mut v, "sort", "Sort runs by", sort_labels, s.trial_sort, dark, tk, |ix| Msg.TrialSort(ix))
+            ui.kit.button(mut v, "dir", if s.trial_desc { "High to low" } else { "Low to high" }, ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, tk, Msg.TrialDir)
+            v.space()
+            ui.kit.button(mut v, "p10", "P10 run #${mc.p10_final_trial}", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.DrillPercentile(0u64))
+            ui.kit.button(mut v, "p50", "P50 run #${mc.p50_final_trial}", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.DrillPercentile(1u64))
+            ui.kit.button(mut v, "p90", "P90 run #${mc.p90_final_trial}", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.DrillPercentile(2u64))
+        }
+        v.row("th", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
+            let hs = st_caption(mut v, dark)
+            tcell(mut v, "run", "Run", TY_NUM, hs)
+            tcell(mut v, "final", "Final balance", TY_FINAL, hs)
+            tcell(mut v, "taxes", "Lifetime taxes", TY_TAXES, hs)
+            tcell(mut v, "bank", "Bankrupt age", TY_BANK, hs)
+            tcell(mut v, "meanr", "Mean return", TY_MEANR, hs)
+            tcell(mut v, "early", "Early return", TY_EARLY, hs)
+            tcell(mut v, "result", "Result", TY_RESULT, hs)
+        }
+        ui.kit.divider_h(mut v, "div_trth", tokens_of(dark))
+        v.scroll("rows", ui.Box { h: .Fixed { pt: 280.0 }, gap: 2.0 }) { mut v =>
+            for i in 0..shown {
+                let tix = order[i]
+                let ts = mc.trials[tix.to_u64()]
+                let body = st_body(mut v, dark)
+                let bank_age = if ts.bankruptcy_age > 0u8 { "${ts.bankruptcy_age}" } else { "-".clone() }
+                let res = if ts.success { "Success".clone() } else { "Shortfall".clone() }
+                let res_st = if ts.success { st_ok(mut v, dark) } else { st_danger(mut v, dark) }
+                v.row_ix(i, ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                    v.on_click(Msg.DrillTrial(tix))
+                    tcell(mut v, "run", "#${tix}", TY_NUM, body)
+                    tcell(mut v, "final", planner.core.format_compact(ts.final_balance_cents, sym), TY_FINAL, body)
+                    tcell(mut v, "taxes", planner.core.format_compact(ts.lifetime_taxes_cents, sym), TY_TAXES, body)
+                    tcell(mut v, "bank", bank_age, TY_BANK, body)
+                    tcell(mut v, "meanr", rate1_text(ts.mean_stock_return), TY_MEANR, body)
+                    tcell(mut v, "early", rate1_text(ts.early_stock_return), TY_EARLY, body)
+                    tcell(mut v, "result", res, TY_RESULT, res_st)
+                }
+            }
+        }
+        v.label_styled("Showing ${shown} of ${total} runs — click a row to open that run's path; the P10/P50/P90 buttons open the runs behind the final-balance percentiles.", st_muted(mut v, dark))
+    }
+}
+
 
 pub fn pct_text(p: f64) -> str {
     "${((p * 100.0) + 0.5).to_i64()}%"

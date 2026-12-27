@@ -59,6 +59,19 @@ pub fn apply(mut s: State, move msg: Msg) {
             s.pending_warnings.clear()
             s.status = "Import cancelled"
         }
+        .TrialSort(key) => {
+            if s.trial_sort == key { s.trial_desc = !s.trial_desc } else { s.trial_sort = key; s.trial_desc = true }
+        }
+        .TrialDir => s.trial_desc = !s.trial_desc
+        .DrillTrial(trial) => drill_to(mut s, trial)
+        .DrillPercentile(which) => match s.mc {
+            .Some(mc) => {
+                let trial = match which { 0u64 => mc.p10_final_trial, 1u64 => mc.p50_final_trial, _ => mc.p90_final_trial }
+                drill_to(mut s, trial)
+            }
+            .None => {}
+        }
+        .DrillBack => drill_back(mut s)
     }
 }
 

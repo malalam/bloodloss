@@ -32,6 +32,14 @@ pub struct State {
     pub blocked: str = ""
     /// Monte Carlo summary when the plan's simulation mode is MonteCarloStochastic.
     pub mc: Option<planner.core.MultiSummary> = .None
+    /// Per-year tax settlement notes (FR-101) of the projection currently on screen.
+    pub settlements: Vec<planner.engine.SettlementNote> = []
+    /// Monte Carlo drill-down: the trial index whose single path is open, `.None` = summary.
+    pub drill: Option<u32> = .None
+    /// "All simulations" table sort: 0 final balance, 1 lifetime taxes, 2 bankruptcy age,
+    /// 3 mean stock return, 4 early stock return.
+    pub trial_sort: u64 = 0
+    pub trial_desc: bool = true
     pub has_projection: bool = false
     /// A decoded plan waiting for the user to confirm the import preview.
     pub pending: Option<planner.core.Plan> = .None
@@ -73,6 +81,16 @@ pub enum Msg {
     Load,
     ConfirmImport,
     CancelImport,
+    /// Sort the Monte Carlo "All simulations" table by column `TrialSort(key)` (same key flips order).
+    TrialSort(u64),
+    /// Flip the sort direction of the "All simulations" table.
+    TrialDir,
+    /// Open one Monte Carlo trial's single path (`DrillTrial(trial index)`).
+    DrillTrial(u32),
+    /// Open the trial behind a final-balance percentile: 0 = P10, 1 = P50, 2 = P90.
+    DrillPercentile(u64),
+    /// Leave the trial drill-down and return to the Monte Carlo summary.
+    DrillBack,
 }
 
 /// The state the apps start from: the core minimal plan (UC-01 start-here checklist),
@@ -93,6 +111,8 @@ pub fn initial_state() -> State {
 ///   anything unsupported -> state.blocked (no rows, no metrics, no table)
 pub fn recompute(mut s: State) {
     s.issues = planner.core.validate(s.plan)
+    s.drill = .None
+    s.settlements = []
     match planner.engine.unsupported_reason(s.plan) {
         .Some(why) => {
             s.blocked = why
@@ -106,16 +126,18 @@ pub fn recompute(mut s: State) {
             match s.plan.simulation.mode {
                 .FixedReturns => {
                     s.mc = .None
-                    let p = planner.engine.project_fixed(s.plan)
-                    s.has_projection = p.rows.len() > 0
-                    s.projection = move p
+                    let d = planner.engine.project_fixed_detailed(s.plan)
+                    s.has_projection = d.projection.rows.len() > 0
+                    s.projection = d.projection
+                    s.settlements = d.settlements
                     s.metrics = planner.engine.analyze(s.plan, s.projection)
                 }
                 .StochasticReturns => {
                     s.mc = .None
-                    let p = planner.engine.project_stochastic(s.plan, s.plan.simulation.seed, 0u32)
-                    s.has_projection = p.rows.len() > 0
-                    s.projection = move p
+                    let d = planner.engine.project_stochastic_detailed(s.plan, s.plan.simulation.seed, 0u32)
+                    s.has_projection = d.projection.rows.len() > 0
+                    s.projection = d.projection
+                    s.settlements = d.settlements
                     s.metrics = planner.engine.analyze(s.plan, s.projection)
                 }
                 .MonteCarloStochastic => {
@@ -136,6 +158,35 @@ pub fn recompute(mut s: State) {
                 }
             }
         }
+    }
+}
+
+/// Open one Monte Carlo trial as a single path (analysis only; the batch summary in `state.mc`
+/// stays so going back is instant). Uses the batch seed, so the path is reproducible.
+pub fn drill_to(mut s: State, trial: u32) {
+    if !(s.plan.simulation.mode is .MonteCarloStochastic) { return }
+    match s.mc {
+        .Some(mc) => if trial.to_u64() >= mc.trials.len() { return }
+        .None => return
+    }
+    let d = planner.engine.project_stochastic_detailed(s.plan, s.plan.simulation.seed, trial)
+    s.projection = d.projection
+    s.settlements = d.settlements
+    s.metrics = planner.engine.analyze(s.plan, s.projection)
+    s.has_projection = s.projection.rows.len() > 0
+    s.drill = .Some(trial)
+}
+
+/// Leave the trial drill-down: back to the Monte Carlo summary (no recompute of the batch).
+pub fn drill_back(mut s: State) {
+    if s.drill is .None { return }
+    s.drill = .None
+    s.projection = planner.core.Projection {}
+    s.metrics = planner.core.Metrics {}
+    s.settlements = []
+    match s.mc {
+        .Some(mc) => s.has_projection = mc.years.len() > 0
+        .None => s.has_projection = false
     }
 }
 
