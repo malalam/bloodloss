@@ -115,6 +115,48 @@ test "zero income settles to zero" {
     assert r.net_tax_due_cents == 0
 }
 
+// --- Additional standard deduction for age 65+ (IRC 63(f); Rev. Proc. 2025-32 §4.14(3)) --
+// 2026: $1,650 per qualifying person for married filers; $2,050 if unmarried (Single/HOH).
+
+test "additional standard deduction age 65 plus" {
+    assert planner.us.additional_standard_deduction(.Single, false, false, 1.0) == 0
+    assert planner.us.additional_standard_deduction(.Single, true, false, 1.0) == 205_000
+    assert planner.us.additional_standard_deduction(.Single, true, true, 1.0) == 205_000   // spouse flag ignored
+    assert planner.us.additional_standard_deduction(.HeadOfHousehold, true, false, 1.0) == 205_000
+    assert planner.us.additional_standard_deduction(.MarriedFilingJointly, false, false, 1.0) == 0
+    assert planner.us.additional_standard_deduction(.MarriedFilingJointly, true, false, 1.0) == 165_000
+    assert planner.us.additional_standard_deduction(.MarriedFilingJointly, true, true, 1.0) == 330_000
+    // indexed: 2,050 x 1.25 = 2,562.50 -> nearest dollar (ties away) 2,563
+    assert planner.us.additional_standard_deduction(.Single, true, false, 1.25) == 256_300
+
+    // Single 65+: ordinary 20,000 -> std 16,100 + 2,050 = 18,150 -> taxable 1,850 -> tax 185.00
+    let a = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 2_000_000, filer_65_plus: true })
+    assert a.additional_standard_deduction_cents == 205_000
+    assert a.standard_deduction_cents == 1_815_000
+    assert a.taxable_income_cents == 185_000
+    assert a.federal_income_tax_cents == 18_500
+
+    // MFJ both 65+: ordinary 40,000 -> std 32,200 + 3,300 = 35,500 -> taxable 4,500 -> tax 450.00
+    let b = planner.us.settle(planner.us.TaxFacts { filing_status: .MarriedFilingJointly, other_ordinary_income_cents: 4_000_000, filer_65_plus: true, spouse_65_plus: true })
+    assert b.additional_standard_deduction_cents == 330_000
+    assert b.standard_deduction_cents == 3_550_000
+    assert b.taxable_income_cents == 450_000
+    assert b.federal_income_tax_cents == 45_000
+    assert b.marginal_rate == 0.10
+
+    // MFJ one spouse 65+: additional only 1,650
+    let c = planner.us.settle(planner.us.TaxFacts { filing_status: .MarriedFilingJointly, other_ordinary_income_cents: 4_000_000, filer_65_plus: true })
+    assert c.additional_standard_deduction_cents == 165_000
+    assert c.standard_deduction_cents == 3_385_000
+    assert c.taxable_income_cents == 615_000
+
+    // default facts: no change to the basic deduction
+    let d = planner.us.settle(single(2_000_000))
+    assert d.additional_standard_deduction_cents == 0
+    assert d.standard_deduction_cents == 1_610_000
+    assert planner.us.standard_deduction(.Single, 1.0) == 1_610_000
+}
+
 // --- Social Security taxation (IRC 86; Pub 915 (2026) Worksheet 1) -----------------------
 // Single/HOH base amounts $25,000 / $34,000; MFJ $32,000 / $44,000; never indexed.
 

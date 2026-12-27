@@ -490,3 +490,113 @@ test "rules id and zero income" {
     assert z.effective_rate == 0.0
     assert z.net_tax_due_cents == 0
 }
+
+// --- Age amount credits (age 65+): federal $9,208 / threshold $46,432; provincial amounts
+// and thresholds from the 2026 TD1 forms; 15% reduction of net income over the threshold;
+// credits at the lowest rate (federal 14%, provincial lowest rate). -----------------------
+
+test "federal age amount and credit" {
+    assert planner.ca.federal_age_amount_cents(5_000_000, 1.0) == 867_280   // 9,208 - 15% of 3,568 = 8,672.80
+    assert planner.ca.federal_age_credit_cents(5_000_000, 1.0) == 121_419   // 14% of 8,672.80
+    assert planner.ca.federal_age_amount_cents(4_643_200, 1.0) == 920_800   // at the threshold
+    assert planner.ca.federal_age_amount_cents(6_000_000, 1.0) == 717_280   // 9,208 - 15% of 13,568
+    // phase-out ends at 46,432 + 9,208/0.15 = 107,818.67: 107,818 -> 10 cents, 107,819 -> 0
+    assert planner.ca.federal_age_amount_cents(10_781_800, 1.0) == 10
+    assert planner.ca.federal_age_amount_cents(10_781_900, 1.0) == 0
+    assert planner.ca.federal_age_amount_cents(20_000_000, 1.0) == 0
+}
+
+test "provincial age amounts at 50,000" {
+    // 2026 TD1 age amounts reduced by 15% of net income above each threshold; credits at the
+    // lowest provincial rate.
+    assert planner.ca.provincial_age_amount_cents(.Alberta, 5_000_000, 1.0) == 593_010
+    assert planner.ca.provincial_age_amount_cents(.BritishColumbia, 5_000_000, 1.0) == 504_485
+    assert planner.ca.provincial_age_amount_cents(.Manitoba, 5_000_000, 1.0) == 39_035
+    assert planner.ca.provincial_age_amount_cents(.NewBrunswick, 5_000_000, 1.0) == 553_460
+    assert planner.ca.provincial_age_amount_cents(.NewfoundlandAndLabrador, 5_000_000, 1.0) == 551_270
+    assert planner.ca.provincial_age_amount_cents(.NorthwestTerritories, 5_000_000, 1.0) == 836_680
+    assert planner.ca.provincial_age_amount_cents(.NovaScotia, 5_000_000, 1.0) == 295_020
+    assert planner.ca.provincial_age_amount_cents(.Nunavut, 5_000_000, 1.0) == 1_201_480
+    assert planner.ca.provincial_age_amount_cents(.Ontario, 5_000_000, 1.0) == 592_350
+    assert planner.ca.provincial_age_amount_cents(.PrinceEdwardIsland, 5_000_000, 1.0) == 450_000
+    assert planner.ca.provincial_age_amount_cents(.Quebec, 5_000_000, 1.0) == 292_925
+    assert planner.ca.provincial_age_amount_cents(.Saskatchewan, 5_000_000, 1.0) == 499_005
+    assert planner.ca.provincial_age_amount_cents(.Yukon, 5_000_000, 1.0) == 867_280
+    // credits at the lowest provincial rate
+    assert planner.ca.provincial_age_credit_cents(.Alberta, 5_000_000, 1.0) == 47_441
+    assert planner.ca.provincial_age_credit_cents(.Ontario, 5_000_000, 1.0) == 29_914
+    assert planner.ca.provincial_age_credit_cents(.Nunavut, 5_000_000, 1.0) == 48_059
+    // phased out at 200,000 everywhere
+    assert planner.ca.provincial_age_amount_cents(.Nunavut, 20_000_000, 1.0) == 0
+    assert planner.ca.provincial_age_amount_cents(.Ontario, 20_000_000, 1.0) == 0
+}
+
+test "age credits settled in ontario" {
+    // 50,000 age 65+: both age amounts are already in the phase-out
+    // federal age amount 9,208 - 15% of 3,568 = 8,672.80; credits 14% x (16,452+8,672.80)
+    // = 3,517.47 -> federal 7,000 - 3,517.47 = 3,482.53
+    // Ontario age amount 6,342 - 15% of 2,790 = 5,923.50; credits 5.05% x (12,989+5,923.50)
+    // = 955.08 -> after credit 1,569.92; surtax 0; health premium 600 -> provincial 2,169.92
+    // total 5,652.45
+    let a = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: 5_000_000, filer_65_plus: true })
+    assert a.federal_age_credit_cents == 121_419
+    assert a.federal_tax_cents == 348_253
+    assert a.provincial_bpa_credit_cents == 65_594
+    assert a.provincial_age_credit_cents == 29_914
+    assert a.provincial_tax_cents == 216_992
+    assert a.total_tax_cents == 565_245
+    assert a.marginal_rate == 0.1905
+
+    // 60,000 age 65+: both credits are reduced by 15% of income over their thresholds
+    // federal age amount 9,208 - 15% of 13,568 = 7,172.80; credit 14% x (16,452+7,172.80) = 3,307.47
+    // federal basic 8,496.01 -> 5,188.54
+    // Ontario age amount 6,342 - 15% of 12,790 = 4,423.50; credits 5.05% x 17,412.50 = 879.33
+    // Ontario basic 3,280.47 -> 2,401.14 + health premium 600 = 3,001.14; total 8,189.68
+    let b = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: 6_000_000, filer_65_plus: true })
+    assert b.federal_age_credit_cents == 100_419
+    assert b.federal_tax_cents == 518_854
+    assert b.provincial_age_credit_cents == 22_339
+    assert b.provincial_tax_cents == 300_114
+    assert b.total_tax_cents == 818_968
+
+    // without the flag the credits are zero (defaults unchanged)
+    let c = planner.ca.settle(on(5_000_000))
+    assert c.federal_age_credit_cents == 0
+    assert c.provincial_age_credit_cents == 0
+    assert c.total_tax_cents == 716_578
+}
+
+test "age credits are non-refundable" {
+    // taxable 5,000 age 65+: federal basic 700 < credits; Ontario basic 252.50 < credits -> 0 tax
+    let r = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: 500_000, filer_65_plus: true })
+    assert r.federal_tax_cents == 0
+    assert r.provincial_tax_cents == 0
+    assert r.total_tax_cents == 0
+    assert r.federal_age_credit_cents == 128_912
+    assert r.provincial_age_credit_cents == 32_028
+}
+
+test "couple split with one or two seniors" {
+    let non_senior = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: 7_500_000 })
+    let senior = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: 7_500_000, filer_65_plus: true })
+    assert non_senior.total_tax_cents == 1_401_476
+    assert senior.total_tax_cents == 1_321_580
+    assert senior.federal_age_credit_cents == 68_919
+    assert senior.provincial_age_credit_cents == 10_977
+
+    let both = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: 15_000_000, couple_split: true, filer_65_plus: true, spouse_65_plus: true })
+    assert both.total_tax_cents == 2_643_160
+    assert both.federal_age_credit_cents == 137_838
+    assert both.provincial_age_credit_cents == 21_954
+    assert both.taxable_income_cents == 15_000_000
+
+    let one = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: 15_000_000, couple_split: true, filer_65_plus: true })
+    assert one.total_tax_cents == 2_723_056
+    assert one.federal_age_credit_cents == 68_919
+    assert one.provincial_age_credit_cents == 10_977
+
+    let none = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: 15_000_000, couple_split: true })
+    assert none.total_tax_cents == 2_802_952
+    assert none.federal_age_credit_cents == 0
+    assert none.provincial_age_credit_cents == 0
+}

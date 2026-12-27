@@ -50,6 +50,11 @@ pub struct TaxFacts {
     /// Calendar year being taxed (drives indexing from RULES_YEAR).
     pub year: i32 = 2026,
     pub filing_status: planner.core.FilingStatus = .Single,
+    /// Taxpayer (for MFJ: one spouse) was age 65 or older at the end of the tax year.
+    /// Drives the additional standard deduction for the aged (IRC 63(f)).
+    pub filer_65_plus: bool = false,
+    /// For MFJ: the spouse was also age 65 or older (ignored for Single/HOH).
+    pub spouse_65_plus: bool = false,
     /// Gross wages (before pre-tax deferrals).
     pub wages_cents: i64 = 0,
     /// Employee pre-tax deferrals (traditional 401k/403b, HSA via payroll) reducing taxable wages.
@@ -89,7 +94,10 @@ pub struct TaxResult {
     /// ordinary income, interest, qualified dividends, gross Social Security, net capital gains.
     pub gross_income_cents: i64 = 0,
     pub agi_cents: i64 = 0,
+    /// Total standard deduction used: basic amount + additional age-65+ amount.
     pub standard_deduction_cents: i64 = 0,
+    /// Age-65+ portion of the standard deduction (IRC 63(f), included in standard_deduction_cents).
+    pub additional_standard_deduction_cents: i64 = 0,
     pub taxable_income_cents: i64 = 0,
     pub taxable_social_security_cents: i64 = 0,
     /// Taxable income excluding preferential-rate income (qualified dividends + net LTCG).
@@ -174,7 +182,8 @@ pub fn settle(facts: TaxFacts) -> TaxResult {
 
     // --- Adjusted gross income, standard deduction, taxable income ------------------------
     let agi = other_agi + taxable_ss
-    let standard_deduction_cents = standard_deduction(status, idx)
+    let additional_std = additional_standard_deduction(status, facts.filer_65_plus, facts.spouse_65_plus, idx)
+    let standard_deduction_cents = standard_deduction(status, idx) + additional_std
     let total_taxable = pos(agi - standard_deduction_cents)
 
     // Preferential income (qualified dividends + net long-term capital gain) is taxed at
@@ -218,6 +227,7 @@ pub fn settle(facts: TaxFacts) -> TaxResult {
         gross_income_cents: gross_income,
         agi_cents: agi,
         standard_deduction_cents,
+        additional_standard_deduction_cents: additional_std,
         taxable_income_cents: total_taxable,
         taxable_social_security_cents: taxable_ss,
         ordinary_taxable_income_cents: ordinary_taxable,
@@ -303,9 +313,9 @@ pub fn marginal_bracket_rate(status: planner.core.FilingStatus, ordinary_taxable
     rate
 }
 
-/// 2026 standard deduction (Rev. Proc. 2025-32 section 4.14, 2026 amounts):
-/// Single $16,100; MFJ $32,200; HOH $24,150. Age/blind additional amounts (section 4.14(3))
-/// are not modeled: TaxFacts carries no age/blind flags (TODO when itemized/age 65+ lands).
+/// 2026 basic standard deduction (Rev. Proc. 2025-32 section 4.14, 2026 amounts):
+/// Single $16,100; MFJ $32,200; HOH $24,150. Excludes the additional age-65+ amount
+/// (see additional_standard_deduction).
 pub fn standard_deduction(status: planner.core.FilingStatus, inflation_index: f64) -> i64 {
     let base: i64 = match status {
         .Single => 1_610_000,
@@ -313,6 +323,25 @@ pub fn standard_deduction(status: planner.core.FilingStatus, inflation_index: f6
         .HeadOfHousehold => 2_415_000,
     }
     index_cents(base, inflation_index)
+}
+
+/// Additional standard deduction for the aged (IRC 63(f); Rev. Proc. 2025-32 section 4.14(3),
+/// 2026: $1,650 per qualifying person for married filers, increased to $2,050 if the
+/// individual is unmarried and not a surviving spouse, i.e. Single/HOH). Indexed by
+/// inflation_index (nearest dollar). Blindness is not modeled (no field on TaxFacts).
+/// MFJ: $1,650 for each of filer_65_plus and spouse_65_plus; Single/HOH: $2,050 when
+/// filer_65_plus (spouse_65_plus ignored).
+pub fn additional_standard_deduction(status: planner.core.FilingStatus, filer_65_plus: bool, spouse_65_plus: bool, inflation_index: f64) -> i64 {
+    match status {
+        .MarriedFilingJointly => {
+            let each = index_cents(165_000, inflation_index)
+            let total: i64 = 0
+            if filer_65_plus { total += each }
+            if spouse_65_plus { total += each }
+            total
+        }
+        _ => if filer_65_plus { index_cents(205_000, inflation_index) } else { 0 },
+    }
 }
 
 /// 2026 LTCG / qualified-dividend breakpoints (Rev. Proc. 2025-32 section 4.03, 2026):

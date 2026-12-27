@@ -74,9 +74,12 @@
 ///
 /// Documented scope limits (v1):
 ///   - "Taxed as a couple" is the even-split approximation (FR-116): household income halved
-///     and each half taxed as a single filer; total = 2 x tax(half).
-///   - Only the basic personal credit is modeled (federal and provincial). CPP/QPP base and
-///     EI premiums paid, Canada employment amount, age amount, pension income credit,
+///     and each half taxed as a single filer. Seniors (filer_65_plus / spouse_65_plus) get
+///     one age amount credit each, computed on the half income.
+///   - Non-refundable credits modeled: basic personal amount (federal + provincial) and the
+///     age amount (65+, federal and all 13 provincial/territorial jurisdictions; 2026
+///     amounts and thresholds from the 2026 TD1 forms; Quebec from Revenu Quebec).
+///     CPP/QPP base and EI premiums paid, Canada employment amount, pension income credit,
 ///     dividend tax credit / gross-up, eligible pension splitting, medical expenses and
 ///     other credits are NOT modeled (TODO; dividends are treated as ordinary income).
 ///   - RRSP deduction is taken as supplied in pre_tax_deferrals_cents (the engine enforces the
@@ -135,6 +138,11 @@ pub struct TaxFacts {
     /// each half taxed as a single filer; total = 2 x tax(half). OAS clawback prior-year
     /// income is halved as well (means-test income halved).
     pub couple_split: bool = false,
+    /// Taxpayer (or the senior half in couple_split mode) was age 65 or older on
+    /// December 31 of the tax year -> federal and provincial age amount credits.
+    pub filer_65_plus: bool = false,
+    /// Couple split only: the second spouse was also 65+ (a second senior half).
+    pub spouse_65_plus: bool = false,
     /// Gross employment/wages income before pre-tax deferrals.
     pub wages_cents: i64 = 0,
     /// Employee pre-tax deferrals (RRSP/RPP): an above-the-line deduction from net income.
@@ -176,7 +184,11 @@ pub struct TaxResult {
     pub taxable_capital_gains_cents: i64 = 0,
     /// Federal basic personal amount used (max $16,452 phased out to $14,829, or Yukon/Quebec).
     pub federal_bpa_cents: i64 = 0,
-    /// Federal tax payable after the BPA credit and any Quebec abatement.
+    /// Federal age amount credit (14% of the reduced age amount; 2026: $9,208 less 15% of
+    /// net income over $46,432). Part of the federal non-refundable credits, so already
+    /// reflected in federal_tax_cents.
+    pub federal_age_credit_cents: i64 = 0,
+    /// Federal tax payable after the BPA and age credits and any Quebec abatement.
     pub federal_tax_cents: i64 = 0,
     /// Quebec federal abatement (16.5% of federal tax payable, ITA s.120(2)); 0 outside Quebec.
     pub quebec_abatement_cents: i64 = 0,
@@ -184,6 +196,9 @@ pub struct TaxResult {
     pub provincial_tax_cents: i64 = 0,
     pub provincial_basic_tax_cents: i64 = 0,
     pub provincial_bpa_credit_cents: i64 = 0,
+    /// Provincial/territorial age amount credit (lowest provincial rate x reduced age
+    /// amount); already reflected in provincial_tax_cents.
+    pub provincial_age_credit_cents: i64 = 0,
     pub provincial_surtax_cents: i64 = 0,
     pub provincial_health_premium_cents: i64 = 0,
     pub provincial_reduction_cents: i64 = 0,
@@ -210,6 +225,9 @@ pub struct ProvincialTax {
     pub basic_tax_cents: i64 = 0,
     /// Basic personal credit (lowest provincial rate x provincial BPA).
     pub bpa_credit_cents: i64 = 0,
+    /// Age amount credit (lowest provincial rate x reduced age amount, when 65+; combined
+    /// with the BPA credit before rounding at the lowest provincial rate).
+    pub age_credit_cents: i64 = 0,
     /// Ontario surtax (0 outside Ontario).
     pub surtax_cents: i64 = 0,
     /// Ontario health premium (0 outside Ontario).
@@ -220,15 +238,19 @@ pub struct ProvincialTax {
     pub total_cents: i64 = 0,
 }
 
-/// Settle one tax year: federal tax (brackets + BPA credit + Quebec abatement), provincial or
-/// territorial tax, and the OAS recovery tax on prior-year income.
+/// Settle one tax year: federal tax (brackets + BPA and age credits + Quebec abatement),
+/// provincial or territorial tax, and the OAS recovery tax on prior-year income.
 pub fn settle(facts: TaxFacts) -> TaxResult {
     if facts.couple_split {
-        // Even-split couple approximation (FR-116): tax = 2 x tax on half the household income.
-        let half = TaxFacts {
+        // Even-split couple approximation (FR-116): household income is halved; each half is
+        // taxed as a single filer. Seniors (age 65+) get the age amount per person, so the
+        // household tax = tax(senior half) x seniors + tax(non-senior half) x (2 - seniors).
+        let base_half = TaxFacts {
             year: facts.year,
             province: facts.province,
             couple_split: false,
+            filer_65_plus: false,
+            spouse_65_plus: false,
             wages_cents: facts.wages_cents / 2,
             pre_tax_deferrals_cents: facts.pre_tax_deferrals_cents / 2,
             withholding_cents: 0,
@@ -245,34 +267,41 @@ pub fn settle(facts: TaxFacts) -> TaxResult {
             },
             inflation_index: facts.inflation_index,
         }
-        let h = settle_unit(half)
+        let senior_half = TaxFacts { filer_65_plus: true, ..base_half }
+        let seniors: i64 = (if facts.filer_65_plus { 1 } else { 0 }) + (if facts.spouse_65_plus { 1 } else { 0 })
+        let no_senior = settle_unit(base_half)
+        let with_senior = settle_unit(senior_half)
+        let a = if seniors >= 1 { with_senior } else { no_senior }
+        let b = if seniors >= 2 { with_senior } else { no_senior }
         // Household capital loss carryover computed on the full amounts (losses only offset gains).
         let household_net_capital = facts.realized_capital_gains_cents - pos(facts.capital_loss_carryover_in_cents)
         let carry_out = if household_net_capital < 0 { -household_net_capital } else { 0 }
-        let total_tax = h.total_tax_cents * 2
-        let gross_income = h.gross_income_cents * 2
+        let total_tax = a.total_tax_cents + b.total_tax_cents
+        let gross_income = a.gross_income_cents + b.gross_income_cents
         let effective_rate = if gross_income > 0 { total_tax.to_f64() / gross_income.to_f64() } else { 0.0 }
         return TaxResult {
             gross_income_cents: gross_income,
-            total_income_cents: h.total_income_cents * 2,
-            net_income_cents: h.net_income_cents * 2,
-            taxable_income_cents: h.taxable_income_cents * 2,
-            taxable_capital_gains_cents: h.taxable_capital_gains_cents * 2,
-            federal_bpa_cents: h.federal_bpa_cents * 2,
-            federal_tax_cents: h.federal_tax_cents * 2,
-            quebec_abatement_cents: h.quebec_abatement_cents * 2,
-            provincial_tax_cents: h.provincial_tax_cents * 2,
-            provincial_basic_tax_cents: h.provincial_basic_tax_cents * 2,
-            provincial_bpa_credit_cents: h.provincial_bpa_credit_cents * 2,
-            provincial_surtax_cents: h.provincial_surtax_cents * 2,
-            provincial_health_premium_cents: h.provincial_health_premium_cents * 2,
-            provincial_reduction_cents: h.provincial_reduction_cents * 2,
-            oas_clawback_cents: h.oas_clawback_cents * 2,
+            total_income_cents: a.total_income_cents + b.total_income_cents,
+            net_income_cents: a.net_income_cents + b.net_income_cents,
+            taxable_income_cents: a.taxable_income_cents + b.taxable_income_cents,
+            taxable_capital_gains_cents: a.taxable_capital_gains_cents + b.taxable_capital_gains_cents,
+            federal_bpa_cents: a.federal_bpa_cents + b.federal_bpa_cents,
+            federal_age_credit_cents: a.federal_age_credit_cents + b.federal_age_credit_cents,
+            federal_tax_cents: a.federal_tax_cents + b.federal_tax_cents,
+            quebec_abatement_cents: a.quebec_abatement_cents + b.quebec_abatement_cents,
+            provincial_tax_cents: a.provincial_tax_cents + b.provincial_tax_cents,
+            provincial_basic_tax_cents: a.provincial_basic_tax_cents + b.provincial_basic_tax_cents,
+            provincial_bpa_credit_cents: a.provincial_bpa_credit_cents + b.provincial_bpa_credit_cents,
+            provincial_age_credit_cents: a.provincial_age_credit_cents + b.provincial_age_credit_cents,
+            provincial_surtax_cents: a.provincial_surtax_cents + b.provincial_surtax_cents,
+            provincial_health_premium_cents: a.provincial_health_premium_cents + b.provincial_health_premium_cents,
+            provincial_reduction_cents: a.provincial_reduction_cents + b.provincial_reduction_cents,
+            oas_clawback_cents: a.oas_clawback_cents + b.oas_clawback_cents,
             early_penalty_cents: 0,
             total_tax_cents: total_tax,
             withholding_cents: facts.withholding_cents,
             net_tax_due_cents: total_tax - facts.withholding_cents,
-            marginal_rate: h.marginal_rate,
+            marginal_rate: a.marginal_rate,
             effective_rate,
             capital_loss_carryover_out_cents: carry_out,
         }
@@ -312,8 +341,12 @@ priv fn settle_unit(facts: TaxFacts) -> TaxResult {
     // --- Federal tax ----------------------------------------------------------------------
     let bpa = federal_bpa_cents(net_income, idx)
     let basic_fed = bracket_tax_var(taxable_income, federal_thresholds(idx), federal_rates())
-    let fed_credit = round_cents(FEDERAL_LOWEST_RATE * bpa.to_f64())
-    let fed_before_abatement = pos(basic_fed - fed_credit)
+    // Non-refundable credits: BPA + age amount (65+) at the lowest federal rate, rounded once.
+    let fed_age_amount = if facts.filer_65_plus { federal_age_amount_cents(net_income, idx) } else { 0 }
+    let fed_bpa_credit = round_cents(FEDERAL_LOWEST_RATE * bpa.to_f64())
+    let fed_total_credit = round_cents(FEDERAL_LOWEST_RATE * (bpa + fed_age_amount).to_f64())
+    let fed_age_credit = fed_total_credit - fed_bpa_credit
+    let fed_before_abatement = pos(basic_fed - fed_total_credit)
     let abatement = if province == .Quebec {
         round_cents(fed_before_abatement.to_f64() * QUEBEC_ABATEMENT_RATE)
     } else {
@@ -322,7 +355,8 @@ priv fn settle_unit(facts: TaxFacts) -> TaxResult {
     let fed_tax = fed_before_abatement - abatement
 
     // --- Provincial / territorial tax -----------------------------------------------------
-    let prov = provincial_tax(province, taxable_income, net_income, idx)
+    let prov_age_amount = if facts.filer_65_plus { provincial_age_amount_cents(province, net_income, idx) } else { 0 }
+    let prov = provincial_tax_with_age(province, taxable_income, net_income, prov_age_amount, idx)
 
     // --- OAS recovery tax (clawback) ------------------------------------------------------
     // 15% of prior-year income over the threshold, capped at OAS received. The engine supplies
@@ -344,11 +378,13 @@ priv fn settle_unit(facts: TaxFacts) -> TaxResult {
         taxable_income_cents: taxable_income,
         taxable_capital_gains_cents: taxable_cap_gain,
         federal_bpa_cents: bpa,
+        federal_age_credit_cents: fed_age_credit,
         federal_tax_cents: fed_tax,
         quebec_abatement_cents: abatement,
         provincial_tax_cents: prov.total_cents,
         provincial_basic_tax_cents: prov.basic_tax_cents,
         provincial_bpa_credit_cents: prov.bpa_credit_cents,
+        provincial_age_credit_cents: prov.age_credit_cents,
         provincial_surtax_cents: prov.surtax_cents,
         provincial_health_premium_cents: prov.health_premium_cents,
         provincial_reduction_cents: prov.reduction_cents,
@@ -396,6 +432,21 @@ pub fn federal_bpa_cents(net_income_cents: i64, inflation_index: f64) -> i64 {
     if net_income_cents >= t5 { return min_bpa }
     let frac = (net_income_cents - t4).to_f64() / (t5 - t4).to_f64()
     round_cents(max_bpa.to_f64() - (max_bpa - min_bpa).to_f64() * frac)
+}
+
+/// 2026 federal age amount (CRA "Indexation adjustment amounts" 2026 column: $9,208; net
+/// income threshold $46,432): reduced by 15% of net income above the threshold (ITA s.118(2)),
+/// floored at 0. Credit at the lowest federal rate = 14%; phased out to zero at $107,819.
+pub fn federal_age_amount_cents(net_income_cents: i64, inflation_index: f64) -> i64 {
+    let amount = index_cents(920_800, inflation_index)
+    let threshold = index_cents(4_643_200, inflation_index)
+    let reduced = amount.to_f64() - 0.15 * pos(net_income_cents - threshold).to_f64()
+    if reduced <= 0.0 { 0 } else { round_cents(reduced) }
+}
+
+/// Federal age amount credit (14% of the reduced age amount), non-refundable.
+pub fn federal_age_credit_cents(net_income_cents: i64, inflation_index: f64) -> i64 {
+    round_cents(FEDERAL_LOWEST_RATE * federal_age_amount_cents(net_income_cents, inflation_index).to_f64())
 }
 
 /// Federal tax on taxable income for a tax unit: progressive brackets minus the BPA credit at
@@ -528,6 +579,50 @@ pub fn manitoba_bpa_cents(net_income_cents: i64, inflation_index: f64) -> i64 {
     pos(round_cents(max_bpa.to_f64() - drop))
 }
 
+/// 2026 provincial/territorial age amount and phase-out threshold (cents): amount, threshold.
+/// Sources: CRA 2026 TD1 forms (TD1AB/BC/MB/NB/NL/NS/NT/NU/ON/PE/SK/YT, line 2/3 "Age
+/// amount": amount if 65+ on December 31, 2026 and net income at or below the threshold;
+/// partial amount between the threshold and the end of the phase-out). All jurisdictions
+/// reduce the amount by 15% of net income above the threshold. Quebec: $3,986 and $42,955
+/// (Revenu Quebec "Principal Changes for 2026"; 15% reduction rate per RQ Schedule B,
+/// TODO: confirm the 15% rate against the 2026 Schedule B).
+priv fn provincial_age_amount_base(province: Province) -> (i64, i64) {
+    let base: (i64, i64) = match province {
+        .Alberta => (634_500, 4_723_400),                  // 6,345 / 47,234 (to 89,534)
+        .BritishColumbia => (592_700, 4_411_900),         // 5,927 / 44,119 (to 83,633)
+        .Manitoba => (372_800, 2_774_900),                // 3,728 / 27,749 (to 52,602)
+        .NewBrunswick => (615_800, 4_584_400),            // 6,158 / 45,844 (to 86,898)
+        .NewfoundlandAndLabrador => (714_200, 3_913_800), // 7,142 / 39,138 (to 86,752)
+        .NorthwestTerritories => (890_200, 4_643_200),    // 8,902 / 46,432 (to 105,779)
+        .NovaScotia => (582_600, 3_082_800),              // 5,826 / 30,828 (to 69,668)
+        .Nunavut => (1_255_000, 4_643_200),               // 12,550 / 46,432 (to 130,099)
+        .Ontario => (634_200, 4_721_000),                 // 6,342 / 47,210 (to 89,490)
+        .PrinceEdwardIsland => (651_000, 3_660_000),      // 6,510 / 36,600 (to 80,000)
+        .Quebec => (398_600, 4_295_500),                  // 3,986 / 42,955
+        .Saskatchewan => (590_100, 4_392_700),            // 5,901 / 43,927 (to 83,267)
+        .Yukon => (920_800, 4_643_200),                   // 9,208 / 46,432 (to 107,819)
+    }
+    base
+}
+
+/// Provincial/territorial age amount (cents, before the credit rate): the jurisdiction's
+/// 2026 amount less 15% of net income above its threshold, floored at 0. Indexed by
+/// inflation_index (amount and threshold).
+pub fn provincial_age_amount_cents(province: Province, net_income_cents: i64, inflation_index: f64) -> i64 {
+    let base: (i64, i64) = provincial_age_amount_base(province)
+    let amount = index_cents(base.0, inflation_index)
+    let threshold = index_cents(base.1, inflation_index)
+    let reduced = amount.to_f64() - 0.15 * pos(net_income_cents - threshold).to_f64()
+    if reduced <= 0.0 { 0 } else { round_cents(reduced) }
+}
+
+/// Provincial/territorial age amount credit (lowest provincial rate x reduced age amount),
+/// non-refundable.
+pub fn provincial_age_credit_cents(province: Province, net_income_cents: i64, inflation_index: f64) -> i64 {
+    let rates = provincial_rates(province)
+    round_cents(rates[0] * provincial_age_amount_cents(province, net_income_cents, inflation_index).to_f64())
+}
+
 /// Ontario surtax on the basic provincial tax payable (after the BPA credit):
 ///   0 up to $5,818; 20% of the excess over $5,818 up to $7,446; above $7,446:
 ///   20% over $5,818 plus 36% over $7,446 (CRA T4032ON Jan 2026). Thresholds indexed by
@@ -578,29 +673,42 @@ pub fn bc_tax_reduction_cents(net_income_cents: i64, tax_after_credit_cents: i64
     min_i64(pos(max_reduction - phase), tax_after_credit_cents)
 }
 
-/// Provincial/territorial tax for one tax unit: bracket table minus basic personal credit at
-/// the lowest provincial rate, plus Ontario surtax/health premium/tax reduction or BC tax
-/// reduction where applicable. `net_income_cents` drives the BC reduction.
+/// Provincial/territorial tax for one tax unit (no age amount): see provincial_tax_with_age.
 pub fn provincial_tax(province: Province, taxable_income_cents: i64, net_income_cents: i64, inflation_index: f64) -> ProvincialTax {
+    provincial_tax_with_age(province, taxable_income_cents, net_income_cents, 0, inflation_index)
+}
+
+/// Provincial/territorial tax for one tax unit: bracket table minus the basic personal credit
+/// and (when 65+) the age amount credit, both at the lowest provincial rate and rounded
+/// together (T4127: TCP = total non-refundable credit amounts claimed on the TD1 = BPA +
+/// age amount), plus Ontario surtax/health premium/tax reduction or BC tax reduction where
+/// applicable. The credits are applied before the Ontario surtax and BC reduction, as in
+/// T4127. `net_income_cents` drives the BC reduction; `age_amount_cents` is the reduced age
+/// amount (0 for under-65 filers).
+pub fn provincial_tax_with_age(province: Province, taxable_income_cents: i64, net_income_cents: i64, age_amount_cents: i64, inflation_index: f64) -> ProvincialTax {
     let thresholds = provincial_thresholds(province, inflation_index)
     let rates = provincial_rates(province)
     let basic = bracket_tax_var(taxable_income_cents, thresholds, rates)
     let bpa = provincial_bpa_cents(province, net_income_cents, inflation_index)
-    let credit = round_cents(rates[0] * bpa.to_f64())
-    let after_credit = pos(basic - credit)
+    let age_amount = pos(age_amount_cents)
+    let bpa_credit = round_cents(rates[0] * bpa.to_f64())
+    let total_credit = round_cents(rates[0] * (bpa + age_amount).to_f64())
+    let age_credit = total_credit - bpa_credit
+    let after_credit = pos(basic - total_credit)
     if province == .Ontario {
         let surtax = ontario_surtax_cents(after_credit, inflation_index)
         let hp = ontario_health_premium_cents(taxable_income_cents)
         let before_reduction = after_credit + surtax
-        // Ontario tax reduction (T4032ON): lesser of the provincial tax payable before the
-        // reduction (excluding health premium) and twice the basic personal reduction amount
-        // ($300 x 2 = $600 for 2026) minus that tax, floored at zero.
+        // Ontario tax reduction (T4127 S): lesser of the provincial tax payable before the
+        // reduction (T4 + V1, excluding health premium) and twice the basic personal
+        // reduction amount ($300 x 2 = $600 for 2026) minus that tax, floored at zero.
         let twice_personal = 2 * index_cents(30_000, inflation_index)
         let reduction = min_i64(before_reduction, pos(twice_personal - before_reduction))
         let total = before_reduction + hp - reduction
         return ProvincialTax {
             basic_tax_cents: basic,
-            bpa_credit_cents: credit,
+            bpa_credit_cents: bpa_credit,
+            age_credit_cents: age_credit,
             surtax_cents: surtax,
             health_premium_cents: hp,
             reduction_cents: reduction,
@@ -611,7 +719,8 @@ pub fn provincial_tax(province: Province, taxable_income_cents: i64, net_income_
         let reduction = bc_tax_reduction_cents(net_income_cents, after_credit, inflation_index)
         return ProvincialTax {
             basic_tax_cents: basic,
-            bpa_credit_cents: credit,
+            bpa_credit_cents: bpa_credit,
+            age_credit_cents: age_credit,
             surtax_cents: 0,
             health_premium_cents: 0,
             reduction_cents: reduction,
@@ -620,7 +729,8 @@ pub fn provincial_tax(province: Province, taxable_income_cents: i64, net_income_
     }
     ProvincialTax {
         basic_tax_cents: basic,
-        bpa_credit_cents: credit,
+        bpa_credit_cents: bpa_credit,
+        age_credit_cents: age_credit,
         surtax_cents: 0,
         health_premium_cents: 0,
         reduction_cents: 0,
