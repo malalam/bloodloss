@@ -2,26 +2,44 @@
 /// through `ui.Scene` + `ui.Window.headless` with no GPU.
 namespace planner.ui
 
-test "the demo state draws every tab at desktop and narrow widths without a window" {
-    let probe = initial_state()
-    assert probe.plan.accounts.len() == 4u64
-    assert probe.plan.members.len() == 1u64
+/// The demo plan loaded explicitly: the app starts from the core minimal plan instead.
+fn demo_state() -> State {
+    let s = State {}
+    replace_plan(mut s, demo_plan())
+    s
+}
+
+test "the initial and demo states draw every tab at desktop and narrow widths" {
+    assert initial_state().plan.accounts.len() == 1u64
+    assert demo_state().plan.accounts.len() == 4u64
     let shell = ui.Window.headless(.Dark)
     for width in [1200.0f32, 560.0f32] {
         for tab in [Tab.Plan, Tab.Results, Tab.Methodology, Tab.Help] {
-            let st = initial_state()
-            st.tab = tab
-            let scene = ui.Scene.open<Msg>(4096, width, 800.0)
-            scene.prefer(.Instant)
-            let _ = scene.step_with(st, mut shell, ui.OutlineText {}, draw)
-            let .Some(r) = scene.rect_of(ui.key("root")) else { assert false; return }
-            assert r.w > 0.0 && r.h > 0.0
+            for which in [0u64, 1u64] {
+                let st = if which == 0u64 { initial_state() } else { demo_state() }
+                st.tab = tab
+                let scene = ui.Scene.open<Msg>(16384, width, 800.0)
+                scene.prefer(.Instant)
+                let _ = scene.step_with(st, mut shell, ui.OutlineText {}, draw)
+                let .Some(r) = scene.rect_of(ui.key("root")) else { assert false; return }
+                assert r.w > 0.0 && r.h > 0.0
+            }
         }
     }
 }
 
-test "editing a money field applies cents and an invalid entry keeps the old value" {
+test "the initial state is the core minimal start-here plan" {
     let s = initial_state()
+    assert s.plan.name == "Minimal plan"
+    assert s.plan.members.len() == 1u64
+    assert s.plan.accounts.len() == 1u64
+    assert s.status == ""
+    assert s.tab is .Plan
+    assert s.issues.len() == planner.core.validate(s.plan).len()
+}
+
+test "editing a money field applies cents and an invalid entry keeps the old value" {
+    let s = demo_state()
     apply(mut s, .Set("account.2.balance".clone(), "40k".clone()))
     assert s.plan.accounts[2].balance_cents == 4_000_000
     assert error_of(s, "account.2.balance") == ""
@@ -37,7 +55,7 @@ test "editing a money field applies cents and an invalid entry keeps the old val
 }
 
 test "percent fields round-trip through the draft and reject out-of-range input" {
-    let s = initial_state()
+    let s = demo_state()
     apply(mut s, .Set("market.inflation".clone(), "3.5".clone()))
     assert std.f64.abs(s.plan.market.inflation - 0.035) < 1e-9
     assert error_of(s, "market.inflation") == ""
@@ -51,14 +69,14 @@ test "percent fields round-trip through the draft and reject out-of-range input"
 }
 
 test "optional fields accept blank to clear and reject junk" {
-    let s = initial_state()
-    assert s.plan.accounts[2].cost_basis_cents is .None
-    apply(mut s, .Set("account.2.cost_basis".clone(), "25k".clone()))
-    assert s.plan.accounts[2].cost_basis_cents == .Some(2_500_000)
-    apply(mut s, .Set("account.2.cost_basis".clone(), "".clone()))
-    assert s.plan.accounts[2].cost_basis_cents is .None
-    apply(mut s, .Set("account.2.cost_basis".clone(), "abc".clone()))
-    assert error_of(s, "account.2.cost_basis") != ""
+    let s = demo_state()
+    assert s.plan.accounts[3].cost_basis_cents is .None
+    apply(mut s, .Set("account.3.cost_basis".clone(), "25k".clone()))
+    assert s.plan.accounts[3].cost_basis_cents == .Some(2_500_000)
+    apply(mut s, .Set("account.3.cost_basis".clone(), "".clone()))
+    assert s.plan.accounts[3].cost_basis_cents is .None
+    apply(mut s, .Set("account.3.cost_basis".clone(), "abc".clone()))
+    assert error_of(s, "account.3.cost_basis") != ""
 }
 
 test "time points parse and format" {
@@ -69,29 +87,29 @@ test "time points parse and format" {
     assert parse_timepoint("life") == .Some(.LifeExpectancy)
     assert parse_timepoint("soon") is .None
     assert timepoint_text(.Age { age: 60u8 }) == "Age 60"
-    let s = initial_state()
-    apply(mut s, .Set("income.0.start".clone(), "Age 70".clone()))
-    assert s.plan.incomes[0].start == .Age { age: 70u8 }
-    apply(mut s, .Set("income.0.start".clone(), "whenever".clone()))
-    assert s.plan.incomes[0].start == .Age { age: 70u8 }
-    assert error_of(s, "income.0.start") != ""
+    let s = demo_state()
+    apply(mut s, .Set("expense.0.start".clone(), "Age 70".clone()))
+    assert s.plan.expenses[0].start == .Age { age: 70u8 }
+    apply(mut s, .Set("expense.0.start".clone(), "whenever".clone()))
+    assert s.plan.expenses[0].start == .Age { age: 70u8 }
+    assert error_of(s, "expense.0.start") != ""
 }
 
 test "enums are set by option index and rejected out of range" {
-    let s = initial_state()
-    apply(mut s, .Set("account.1.kind".clone(), "8".clone()))
-    assert s.plan.accounts[1].kind is .RothIra
+    let s = demo_state()
+    apply(mut s, .Set("account.1.kind".clone(), "4".clone()))
+    assert s.plan.accounts[1].kind is .TraditionalIra
     apply(mut s, .Set("account.1.kind".clone(), "99".clone()))
-    assert s.plan.accounts[1].kind is .RothIra
+    assert s.plan.accounts[1].kind is .TraditionalIra
     assert error_of(s, "account.1.kind") != ""
     apply(mut s, .Toggle("account.1.disabled".clone()))
     assert s.plan.accounts[1].disabled
-    apply(mut s, .Toggle("income.0.inflation".clone()))
-    assert !s.plan.incomes[0].inflation_adjusted
+    apply(mut s, .Toggle("expense.0.inflation".clone()))
+    assert !s.plan.expenses[0].inflation_adjusted
 }
 
 test "adding and removing list rows keeps ids unique and clears stale feedback" {
-    let s = initial_state()
+    let s = demo_state()
     apply(mut s, .Set("account.0.name".clone(), "Renamed".clone()))
     assert s.drafts.len() == 1u64
     apply(mut s, .AddAccount)
@@ -103,10 +121,11 @@ test "adding and removing list rows keeps ids unique and clears stale feedback" 
     assert s.plan.accounts.len() == 4u64
     apply(mut s, .DelAccount(99u64))
     assert s.plan.accounts.len() == 4u64
+    let rules_before = s.plan.contribution_rules.len()
     apply(mut s, .AddRule)
-    assert s.plan.contribution_rules.len() == 4u64
-    apply(mut s, .DelRule(3u64))
-    assert s.plan.contribution_rules.len() == 3u64
+    assert s.plan.contribution_rules.len() == rules_before + 1u64
+    apply(mut s, .DelRule(rules_before))
+    assert s.plan.contribution_rules.len() == rules_before
     apply(mut s, .AddStep)
     assert s.plan.spending.steps.len() == 1u64
     apply(mut s, .DelStep(0u64))
@@ -120,7 +139,7 @@ test "adding and removing list rows keeps ids unique and clears stale feedback" 
 }
 
 test "deleting an account removes the rules that targeted it" {
-    let s = initial_state()
+    let s = demo_state()
     let n = s.plan.contribution_rules.len()
     apply(mut s, .DelAccount(2u64))
     assert s.plan.accounts.len() == 3u64
@@ -128,7 +147,7 @@ test "deleting an account removes the rules that targeted it" {
 }
 
 test "contribution rule amount follows its kind" {
-    let s = initial_state()
+    let s = demo_state()
     apply(mut s, .Set("rule.2.amount_kind".clone(), "0".clone()))
     assert s.plan.contribution_rules[2].amount is .DollarAmount { .. }
     apply(mut s, .Set("rule.2.amount".clone(), "5k".clone()))
@@ -144,7 +163,7 @@ test "contribution rule amount follows its kind" {
 }
 
 test "employer formula edits create and patch the formula" {
-    let s = initial_state()
+    let s = demo_state()
     apply(mut s, .Toggle("rule.1.employer".clone()))
     assert s.plan.contribution_rules[1].employer is .Some(_)
     apply(mut s, .Set("rule.1.match_rate".clone(), "50".clone()))
@@ -166,9 +185,8 @@ test "employer formula edits create and patch the formula" {
 }
 
 test "asset payment switches between cash and loan without losing loan terms" {
-    let s = initial_state()
-    assert s.plan.physical_assets[0].payment is .Loan { .. }
-    apply(mut s, .Set("asset.0.payment".clone(), "0".clone()))
+    let s = demo_state()
+    apply(mut s, .AddAsset)
     assert s.plan.physical_assets[0].payment is .Cash
     apply(mut s, .Set("asset.0.payment".clone(), "1".clone()))
     assert s.plan.physical_assets[0].payment is .Loan { .. }
@@ -179,17 +197,46 @@ test "asset payment switches between cash and loan without losing loan terms" {
     }
 }
 
-test "export and import round-trip the whole plan" {
-    let s = initial_state()
+test "export and import round-trip through the preview and MemoryStore" {
+    let s = demo_state()
     apply(mut s, .Set("plan.name".clone(), "Round trip".clone()))
-    let text = export_json(s)
+    let text = encode_plan(s.plan)
+    let store = MemoryStore {}
+    store.save(text)
+    let .Some(saved) = store.read() else { assert false; return }
     let t = State {}
-    assert import_json(mut t, text)
+    let default_name = t.plan.name.clone()
+    stage_import(mut t, saved)
+    assert t.pending is .Some(_)
+    assert t.plan.name == default_name
+    apply(mut t, .ConfirmImport)
+    assert t.pending is .None
     assert t.plan.name == "Round trip"
     assert t.plan.accounts.len() == 4u64
     assert t.plan.market.inflation == s.plan.market.inflation
-    assert !import_json(mut t, "not json".clone())
-    assert t.plan.name == "Round trip"
+    let before = t.plan.name.clone()
+    stage_import(mut t, "not json".clone())
+    assert t.pending is .None
+    assert t.status != ""
+    assert t.plan.name == before
+    stage_import(mut t, "{\"schema_version\": 99}".clone())
+    assert t.pending is .None
+    assert t.plan.name == before
+}
+
+test "an import stays pending until confirmed or cancelled" {
+    let s = demo_state()
+    let other = planner.core.minimal_plan()
+    let text = encode_plan(other)
+    stage_import(mut s, text)
+    assert s.pending is .Some(_)
+    assert s.plan.name == "Demo plan"
+    let lines = preview_lines(other)
+    assert lines.len() >= 4u64
+    apply(mut s, .CancelImport)
+    assert s.pending is .None
+    assert s.plan.name == "Demo plan"
+    assert s.plan.accounts.len() == 4u64
 }
 
 test "load demo and reset replace the plan and clear feedback" {
@@ -206,7 +253,7 @@ test "load demo and reset replace the plan and clear feedback" {
 }
 
 test "tabs, theme and sections toggle" {
-    let s = initial_state()
+    let s = demo_state()
     apply(mut s, .Tab(Tab.Results))
     assert s.tab is .Results
     assert s.dark
@@ -221,51 +268,42 @@ test "tabs, theme and sections toggle" {
     assert s.open_sel == ""
 }
 
-test "summarize reads a projection's rows" {
-    let rows: Vec<planner.core.YearRow> = []
-    let acc: Vec<planner.core.AccountYear> = []
-    acc.push(planner.core.AccountYear { growth_cents: 500_000, contributions_cents: 100_000 })
-    rows.push(planner.core.YearRow { year: 2026, age: 40, phase: .Accumulation, total_balance_cents: 4_000_000, contributions_cents: 100_000, accounts: acc })
-    let acc2: Vec<planner.core.AccountYear> = []
-    acc2.push(planner.core.AccountYear { growth_cents: 200_000, withdrawals_cents: 300_000 })
-    rows.push(planner.core.YearRow { year: 2027, age: 41, phase: .Retirement, total_balance_cents: 3_800_000, expenses_cents: 900_000, spending_target_cents: 950_000, withdrawals_cents: 300_000, taxes: planner.core.TaxYear { total_tax_cents: 150_000, penalties_cents: 10_000 }, accounts: acc2 })
-    let p = planner.core.Projection { rows: move rows, context: planner.core.RunContext { start_year: 2026, end_year: 2027, start_age: 40, retirement_age: 41, end_age: 41, rules_id: "test" } }
-    let m = summarize(p)
-    assert m.success
-    assert m.portfolio_at_retirement_cents == 4_000_000
-    assert m.final_balance_cents == 3_800_000
-    assert m.lifelong_taxes_cents == 150_000
-    assert m.lifelong_penalties_cents == 10_000
-    assert m.lifetime_growth_cents == 700_000
-    assert m.retirement_spending_cents == 950_000
-    assert m.bankruptcy_age == 0u8
-    assert m.years_to_retirement == 1u8
+test "headline metrics are exactly planner.engine.analyze of the projection" {
+    let s = demo_state()
+    let p = planner.engine.project_fixed(s.plan)
+    assert s.has_projection
+    assert s.projection.rows.len() == p.rows.len()
+    assert s.metrics == planner.engine.analyze(s.plan, p)
+    assert s.issues.len() == planner.core.validate(s.plan).len()
+    apply(mut s, .Set("plan.start_month".clone(), "6".clone()))
+    let p2 = planner.engine.project_fixed(s.plan)
+    assert s.metrics == planner.engine.analyze(s.plan, p2)
 }
 
 test "clicking the theme button flips the theme through the real view input path" {
-    let s = initial_state()
-    let scene = ui.Scene.open<Msg>(4096, 1200.0, 800.0)
+    let s = demo_state()
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
     scene.prefer(.Instant)
     let shell = ui.Window.headless(.Dark)
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
-    let id = ui.key("root").child("topbar").child("theme")
+    let id = ui.key("root").child("main").child("topbar").child("theme")
     scene.input_with(mut s, .Activate { id }, draw, web_on)
     assert !s.dark
 }
 
 test "clicking a section header collapses the section" {
-    let s = initial_state()
-    let scene = ui.Scene.open<Msg>(4096, 1200.0, 800.0)
+    let s = demo_state()
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
     scene.prefer(.Instant)
     let shell = ui.Window.headless(.Dark)
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
-    let id = ui.key("root").child("body").child("split").child("inputs").child("shead")
+    let id = ui.key("root").child("main").child("body").child("split").child("inputs").child("shead")
     scene.input_with(mut s, .Activate { id }, draw, web_on)
     assert !section_open(s, 0u64)
 }
 
 test "results tab draws rows once the projection has data" {
-    let s = initial_state()
+    let s = demo_state()
     let rows: Vec<planner.core.YearRow> = []
     let empty: Vec<planner.core.AccountYear> = []
     for i in 0..6u64 {
@@ -278,25 +316,27 @@ test "results tab draws rows once the projection has data" {
     }
     s.projection = planner.core.Projection { rows: move rows, context: planner.core.RunContext { start_year: 2026, end_year: 2031, start_age: 40, retirement_age: 43, end_age: 45, rules_id: "ui-test" } }
     s.has_projection = true
-    s.metrics = summarize(s.projection)
-    assert s.metrics.bankruptcy_age == 0u8
+    s.metrics = planner.engine.analyze(s.plan, s.projection)
+    s.issues = planner.core.validate(s.plan)
     s.tab = .Results
     let shell = ui.Window.headless(.Light)
-    let scene = ui.Scene.open<Msg>(8192, 1200.0, 800.0)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
     scene.prefer(.Instant)
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
-    let .Some(card) = scene.rect_of(ui.key("root").child("body").child("results").child("table_card")) else { assert false; return }
+    let .Some(card) = scene.rect_of(ui.key("root").child("main").child("body").child("results").child("table_card")) else { assert false; return }
     assert card.w > 100.0
 }
 
 test "a plan with no rows shows the empty projection note on the results tab" {
-    let s = initial_state()
+    let s = State {}
     s.tab = .Results
-    assert !s.has_projection
+    s.issues = planner.core.validate(s.plan)
+    s.has_projection = false
+    assert s.issues.len() > 0u64
     let shell = ui.Window.headless(.Dark)
-    let scene = ui.Scene.open<Msg>(4096, 1200.0, 800.0)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
     scene.prefer(.Instant)
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
-    let .Some(note) = scene.rect_of(ui.key("root").child("body").child("results").child("empty")) else { assert false; return }
+    let .Some(note) = scene.rect_of(ui.key("root").child("main").child("body").child("results").child("empty")) else { assert false; return }
     assert note.h > 20.0
 }

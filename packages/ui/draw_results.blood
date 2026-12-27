@@ -6,6 +6,7 @@ pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens
     let _ = tk
     v.scroll("results", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
         draw_metric_cards(s, mut v, dark)
+        draw_plan_issues(s, mut v, dark)
         if !s.has_projection {
             draw_empty_projection(mut v, dark)
         } else {
@@ -386,7 +387,8 @@ pub fn draw_methodology_tab(s: State, mut v: ui.View<Msg>, dark: bool) {
             bullet(mut v, "m2", "Contributions follow your rules in rank order. A fixed amount is contributed in monthly increments, a percent-of-surplus rule takes that share of what is left after earlier rules, and an employer formula adds its flat share plus its match tiers (capped when you set a cap).", dark)
             bullet(mut v, "m3", "In retirement, withdrawals follow the engine's withdrawal order; Social Security, pensions and other income streams pay from their start time points, growing or staying flat according to the inflation switch.", dark)
             bullet(mut v, "m4", "Spending is either a withdrawal rate applied to the portfolio at retirement, or an annual amount in today's dollars (with optional age-based steps) grossed up for tax.", dark)
-            bullet(mut v, "m5", "Early-withdrawal penalties, RMDs and contribution limits come from the year-versioned rule tables of your country (planner.us / planner.ca); every tax year cites its source year.", dark)
+            bullet(mut v, "m4b", "This build projects fixed returns only: one deterministic path from the market assumptions. Stochastic, historical and Monte Carlo modes are not offered in the UI yet.", dark)
+            bullet(mut v, "m5", "Early-withdrawal penalties, RMDs and contribution limits come from the year-versioned United States federal rule tables (planner.us); every tax year cites its source year. Canadian rules are not in this build.", dark)
             v.label_styled("Dollars and rates", st_h2(mut v, dark))
             bullet(mut v, "m6", "The ledger is nominal: figures include inflation. Headline cards show compact nominal values; the currency symbol is ${sym}.", dark)
             bullet(mut v, "m7", "Rates you type are percentages: 4.5 means 4.5%. Bond share is a percentage 0–100; the rest is stocks.", dark)
@@ -397,7 +399,8 @@ pub fn draw_methodology_tab(s: State, mut v: ui.View<Msg>, dark: bool) {
                 "No projection yet · engine ${planner.engine.engine_version()}"
             }
             para(mut v, "m8", runline, dark)
-            para(mut v, "m9", "Not modelled: state-by-state tax detail beyond the flat state rate, estate and gift tax, AMT, and non-fixed return modes in this screen (they are configured in Tax & simulation but the Plan screen projects fixed returns).", dark)
+            para(mut v, "m9", "Headline cards and totals come from planner.engine.analyze(plan, projection); the Plan check list comes from planner.core.validate(plan). The UI adds up no financial figures of its own.", dark)
+            para(mut v, "m10", "Not modelled in this build: Canadian rules, state-by-state tax detail beyond the flat state rate, estate and gift tax, AMT, and stochastic / historical / Monte Carlo returns.", dark)
         }
     }
 }
@@ -411,7 +414,8 @@ pub fn draw_help_tab(s: State, mut v: ui.View<Msg>, dark: bool) {
             bullet(mut v, "h1", "The demo plan loads on start. Load demo restores it; Reset starts an empty single-member plan.", dark)
             bullet(mut v, "h2", "The Plan tab has inputs on the left and headline results on the right. Click a section header to expand or collapse it; use Add … and Remove to change list rows.", dark)
             bullet(mut v, "h3", "The Results tab shows the metric cards, portfolio, income-vs-spending and tax charts, and the year-by-year table.", dark)
-            bullet(mut v, "h4", "Save writes the whole plan as JSON (desktop app: ~/bloodloss-plan.json). Load reads it back. The browser build keeps the plan in memory for the session only.", dark)
+            bullet(mut v, "h4", "Save writes the whole plan as pretty JSON atomically (desktop app: ~/bloodloss-plan.json). Load reads the file, shows an import preview (name, country, counts, primary age), and only replaces the plan when you press Replace plan.", dark)
+            bullet(mut v, "h4b", "Files larger than 1 MB, malformed JSON and plans from a newer schema version are rejected with a message; older schema versions are upgraded on load. The browser build keeps the plan in memory for the session only.", dark)
             v.label_styled("Field formats", st_h2(mut v, dark))
             bullet(mut v, "h5", "Dollar amounts: 25000, 25,000 or 25k. Blank optional amounts mean \"not set\".", dark)
             bullet(mut v, "h6", "Percentages: type 4.5 for 4.5%. Bond share: 0 to 100.", dark)

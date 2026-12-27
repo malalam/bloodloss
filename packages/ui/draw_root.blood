@@ -7,17 +7,59 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let t = theme_of(dark)
     let vp = v.vp()
     let root = v.style(ui.Style { bg: .Some(t.bg) })
-    v.col("root", ui.Box { h: .Fill, gap: 0.0, style: root }) { mut v =>
-        draw_topbar(s, mut v, dark, tk)
-        v.col("body", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.xy(14.0, 10.0) }) { mut v =>
-            match s.tab {
-                .Plan => draw_plan_tab(s, mut v, dark, tk, vp)
-                .Results => draw_results_tab(s, mut v, dark, tk, vp)
-                .Methodology => draw_methodology_tab(s, mut v, dark)
-                .Help => draw_help_tab(s, mut v, dark)
+    v.stack("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        v.col("main", ui.Box { h: .Fill, gap: 0.0 }) { mut v =>
+            draw_topbar(s, mut v, dark, tk)
+            v.col("body", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.xy(14.0, 10.0) }) { mut v =>
+                match s.tab {
+                    .Plan => draw_plan_tab(s, mut v, dark, tk, vp)
+                    .Results => draw_results_tab(s, mut v, dark, tk, vp)
+                    .Methodology => draw_methodology_tab(s, mut v, dark)
+                    .Help => draw_help_tab(s, mut v, dark)
+                }
+            }
+            draw_footer(s, mut v, dark)
+        }
+        if s.pending is .Some(plan) { draw_import_dialog(s, plan, mut v, dark, tk) }
+    }
+}
+
+/// Import preview: what replacing the current plan would load, confirmed or cancelled.
+fn draw_import_dialog(s: State, plan: planner.core.Plan, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+    let t = theme_of(dark)
+    let scrim = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000u32, 0.55)), overlay: true })
+    let card = v.style(ui.Style {
+        bg: .Some(t.surface), radius: 12.0, border_w: 1.0, border: .Some(t.border), pad: ui.Insets.all(18.0),
+        shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.45,
+    })
+    let lines = preview_lines(plan)
+    v.col("import_backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center, style: scrim }) { mut v =>
+        v.col("import_dialog", ui.Box { w: .Fixed { pt: 600.0 }, h: .Hug, gap: 8.0, style: card }) { mut v =>
+            v.label_styled("Load this plan?", st_title(mut v, dark))
+            for i in 0..lines.len() {
+                v.label_styled(lines[i], st_body(mut v, dark))
+            }
+            for i in 0..s.pending_warnings.len() {
+                v.label_styled(s.pending_warnings[i], st_warn(mut v, dark))
+            }
+            v.label_styled("Loading replaces your current plan. Unsaved edits will be lost.", st_muted(mut v, dark))
+            v.row("actions", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+                ui.kit.button(mut v, "confirm", "Replace plan", ui.kit.ButtonStyle { kind: .Primary }, tk, Msg.ConfirmImport)
+                ui.kit.button(mut v, "cancel", "Cancel", ui.kit.ButtonStyle { kind: .Secondary }, tk, Msg.CancelImport)
             }
         }
-        draw_footer(s, mut v, dark)
+    }
+}
+
+/// Plan check: issues reported by `planner.core.validate` for the current plan.
+fn draw_plan_issues(s: State, mut v: ui.View<Msg>, dark: bool) {
+    if s.issues.len() == 0u64 { return }
+    let st = st_card(mut v, dark)
+    v.col("issues", ui.Box { style: st, gap: 4.0 }) { mut v =>
+        v.label_styled("Plan check — ${s.issues.len()} issue(s) to review", st_h2(mut v, dark))
+        for i in 0..s.issues.len() {
+            v.label_styled("•  ${s.issues[i].message}", st_warn(mut v, dark))
+        }
     }
 }
 
@@ -30,7 +72,10 @@ fn draw_topbar(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
         v.space()
         if !s.status.is_empty() { v.label_styled(s.status, st_muted(mut v, dark)) }
         if s.errors.len() > 0u64 {
-            ui.kit.badge(mut v, "issues", "${s.errors.len()} to fix", .Warn, tk)
+            ui.kit.badge(mut v, "field_errors", "${s.errors.len()} to fix", .Warn, tk)
+        }
+        if s.issues.len() > 0u64 {
+            ui.kit.badge(mut v, "plan_issues", "${s.issues.len()} plan check", .Neutral, tk)
         }
         ui.kit.button(mut v, "theme", if dark { "Light" } else { "Dark" }, ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, tk, Msg.Theme)
         ui.kit.button(mut v, "demo", "Load demo", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, tk, Msg.LoadDemo)
@@ -65,6 +110,7 @@ fn draw_plan_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme,
 
 fn draw_summary_column(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
     draw_metric_cards(s, mut v, dark)
+    draw_plan_issues(s, mut v, dark)
     if !s.has_projection {
         draw_empty_projection(mut v, dark)
         return

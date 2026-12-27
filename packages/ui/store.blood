@@ -1,0 +1,83 @@
+/// The plan document boundary: encode/decode with schema version checks, a preview of what an
+/// import would load, and a tiny in-memory store for tests and the browser session.
+///
+/// Who writes the bytes where:
+///   - desktop: `apps/native/store.blood` (`bloodloss.app.PlanStore`) writes atomically with
+///     `std.sys.Fs.write_atomic` to ~/bloodloss-plan.json and reads it back;
+///   - browser: no persistence (the session keeps the plan in memory only);
+///   - tests: `MemoryStore` below.
+/// Nothing in this file touches the filesystem, so it builds for both native and Wasm.
+namespace planner.ui
+
+pub const MAX_PLAN_BYTES: u64 = 1_000_000
+pub const SCHEMA_VERSION: u32 = 1
+
+/// The outcome of decoding a plan document.
+pub enum Decoded {
+    Loaded { plan: planner.core.Plan, warnings: Vec<str> },
+    Rejected { reason: str },
+}
+
+/// Pretty-printed JSON for saving. Falls back to compact JSON if pretty-printing fails.
+pub fn encode_plan(plan: planner.core.Plan) -> str {
+    let raw = std.json.encode(plan)
+    std.json.format_pretty(raw) catch { _ => return raw }
+}
+
+/// Decode a saved document: reject empty, oversized, malformed and newer-schema files with a
+/// readable reason; migrate older schemas forward and report each migration as a warning.
+pub fn decode_plan(text: str) -> Decoded {
+    let t = text.trim().clone()
+    if t.is_empty() { return .Rejected { reason: "The file is empty" } }
+    if t.len() > MAX_PLAN_BYTES { return .Rejected { reason: "The file is larger than 1 MB" } }
+    let plan = std.json.decode<planner.core.Plan>(t) catch {
+        _ => return .Rejected { reason: "Not a BloodLoss plan file: the JSON does not match the plan schema" }
+    }
+    if plan.schema_version > SCHEMA_VERSION {
+        return .Rejected { reason: "The plan was written by a newer version of BloodLoss (schema ${plan.schema_version})" }
+    }
+    let warnings: Vec<str> = []
+    let migrated = migrate(move plan, mut warnings)
+    .Loaded { plan: migrated, warnings }
+}
+
+/// Brings an older schema version up to `SCHEMA_VERSION`, recording one note per migration.
+/// Schema 1 is the first released schema; later versions add their steps here.
+fn migrate(move plan: planner.core.Plan, mut warnings: Vec<str>) -> planner.core.Plan {
+    if plan.schema_version < SCHEMA_VERSION {
+        warnings.push("Upgraded the plan from schema ${plan.schema_version} to ${SCHEMA_VERSION}")
+        plan.schema_version = SCHEMA_VERSION
+    }
+    move plan
+}
+
+/// Import-preview lines: what "Replace plan" would load (shown before anything is replaced).
+pub fn preview_lines(plan: planner.core.Plan) -> Vec<str> {
+    let lines: Vec<str> = []
+    let sym = planner.core.currency_symbol(plan.country)
+    let country = planner.core.Country.label(plan.country)
+    lines.push("Name: ${plan.name}")
+    lines.push("Country: ${country} · currency ${sym}")
+    lines.push("Starts ${plan.start_year}-${plan.start_month} · ${plan.members.len()} member(s) · ${plan.accounts.len()} account(s) · ${plan.incomes.len()} income(s) · ${plan.expenses.len()} expense(s)")
+    lines.push("${plan.debts.len()} debt(s) · ${plan.physical_assets.len()} physical asset(s) · ${plan.contribution_rules.len()} contribution rule(s)")
+    if plan.members.len() > 0u64 {
+        let m = plan.members[0u64]
+        let age = planner.core.Member.age_at(m, plan.start_year, plan.start_month)
+        lines.push("Primary: ${m.name}, age ${age} in ${plan.start_year}, retires at ${m.retirement_age}, life expectancy ${m.life_expectancy}")
+    }
+    let issues = planner.core.validate(plan)
+    if issues.len() > 0u64 {
+        lines.push("Plan check will list ${issues.len()} issue(s) after loading")
+    }
+    move lines
+}
+
+/// In-memory store for tests and the browser session: nothing is written to disk.
+pub struct MemoryStore { pub text: str = "" }
+
+pub fn MemoryStore.save(mut store: MemoryStore, text: str) { store.text = text.clone() }
+
+pub fn MemoryStore.read(store: MemoryStore) -> Option<str> {
+    if store.text.is_empty() { return .None }
+    .Some(store.text.clone())
+}

@@ -44,6 +44,21 @@ pub fn apply(mut s: State, move msg: Msg) {
         }
         .Save => s.status = "Saving is available in the desktop app"
         .Load => s.status = "Loading is available in the desktop app"
+        .ConfirmImport => {
+            match std.mem.take(mut s.pending) {
+                .Some(plan) => {
+                    let name = plan.name.clone()
+                    replace_plan(mut s, plan)
+                    s.status = "Loaded \"${name}\""
+                }
+                .None => {}
+            }
+        }
+        .CancelImport => {
+            s.pending = .None
+            s.pending_warnings.clear()
+            s.status = "Import cancelled"
+        }
     }
 }
 
@@ -199,7 +214,10 @@ fn set_field(mut s: State, key: str, value: str) {
         "rule" => apply_rule(mut s, key, parts, value)
         _ => {}
     }
-    recompute(mut s)
+    // Only re-project when a compute-affecting value actually changed: label edits and
+    // rejected edits leave the projection and metrics alone.
+    let cosmetic = key == "plan.name" || key == "plan.country"
+    if !cosmetic && error_of(s, key) == "" { recompute(mut s) }
 }
 
 fn toggle_field(mut s: State, key: str) {

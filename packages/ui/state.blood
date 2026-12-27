@@ -24,8 +24,14 @@ pub struct State {
     pub drafts: Vec<Draft> = []
     pub errors: Vec<FieldError> = []
     pub projection: planner.core.Projection = planner.core.Projection {}
+    /// Headline numbers for `projection`, always from `planner.engine.analyze`.
     pub metrics: planner.core.Metrics = planner.core.Metrics {}
+    /// Plan-level findings from `planner.core.validate` (shown as the Plan check list).
+    pub issues: Vec<planner.core.Issue> = []
     pub has_projection: bool = false
+    /// A decoded plan waiting for the user to confirm the import preview.
+    pub pending: Option<planner.core.Plan> = .None
+    pub pending_warnings: Vec<str> = []
     /// Transient status line (saved / loaded / errors).
     pub status: str = ""
 }
@@ -61,23 +67,44 @@ pub enum Msg {
     Reset,
     Save,
     Load,
+    ConfirmImport,
+    CancelImport,
 }
 
-/// The state the apps start from: the built-in demo plan, projected.
+/// The state the apps start from: the core minimal plan (UC-01 start-here checklist),
+/// projected and validated. "Load demo" swaps in `planner.core.demo_us`.
 pub fn initial_state() -> State {
     let s = State {}
-    let s = move s
-    s.plan = demo_plan()
-    recompute(mut s)
+    replace_plan(mut s, planner.core.minimal_plan())
+    s.status = ""
     move s
 }
 
-/// Recompute the projection and headline metrics after any plan change.
+/// Recompute the projection, headline metrics and plan check after any plan change. The
+/// projection and metrics come from `planner.engine`; the UI never computes financial figures.
 pub fn recompute(mut s: State) {
     let p = planner.engine.project_fixed(s.plan)
     s.has_projection = p.rows.len() > 0
     s.projection = move p
-    s.metrics = summarize(s.projection)
+    s.metrics = planner.engine.analyze(s.plan, s.projection)
+    s.issues = planner.core.validate(s.plan)
+}
+
+/// Decode plan text and put it behind the import preview. Nothing is replaced until the user
+/// confirms (`Msg.ConfirmImport`); a rejected document leaves the current plan untouched.
+pub fn stage_import(mut s: State, text: str) {
+    match decode_plan(text) {
+        .Rejected { reason } => {
+            s.pending = .None
+            s.pending_warnings.clear()
+            s.status = reason
+        }
+        .Loaded { plan, warnings } => {
+            s.pending = .Some(plan)
+            s.pending_warnings = move warnings
+            s.status = "Review the plan below and confirm"
+        }
+    }
 }
 
 /// Replace the plan wholesale (load demo / reset / import) and drop stale drafts and errors.
@@ -86,6 +113,8 @@ pub fn replace_plan(mut s: State, move plan: planner.core.Plan) {
     s.drafts.clear()
     s.errors.clear()
     s.open_sel = ""
+    s.pending = .None
+    s.pending_warnings.clear()
     recompute(mut s)
 }
 

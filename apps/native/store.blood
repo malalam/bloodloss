@@ -1,0 +1,29 @@
+/// `bloodloss.app.PlanStore`: the desktop PlanStore adapter. One pretty-printed JSON document
+/// at ~/bloodloss-plan.json, written atomically (`std.sys.Fs.write_atomic`) and read back as
+/// text for `planner.ui.decode_plan` (which enforces the 1 MB cap and schema checks).
+namespace bloodloss.app
+
+pub struct PlanStore { pub path: str }
+
+/// The store at its default location: `$BLOODLOSS_PLAN` when set, else `~/bloodloss-plan.json`.
+pub fn PlanStore.default_path() -> PlanStore needs { std.sys.Env } {
+    match std.sys.Env.var("BLOODLOSS_PLAN") {
+        .Some(path) => PlanStore { path }
+        .None => {
+            let home = std.sys.Env.var("HOME") ?? "."
+            PlanStore { path: "${home}/bloodloss-plan.json" }
+        }
+    }
+}
+
+/// Write `text` atomically (temp file + rename inside std.sys.Fs.write_atomic).
+pub fn PlanStore.save(store: PlanStore, text: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.write_atomic(store.path, std.bytes.of_str(text)) catch { _ => return false }
+    true
+}
+
+/// Read the saved document, or `.None` when the file is missing or unreadable.
+pub fn PlanStore.read(store: PlanStore) -> Option<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(store.path) catch { _ => return .None }
+    .Some(text)
+}
