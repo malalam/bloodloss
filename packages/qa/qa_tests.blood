@@ -974,8 +974,9 @@ test "FR-026: Roth 401(k) employer money goes to a generated pre-tax sub-account
 /// prior_year_income $100,000 -> 2026 clawback 15% x (100,000 - 93,454) = $981.90 = 98,190c.
 /// 2026 income 29,150, age 72 (age credits apply): federal 14% x 29,150 = 4,081 - BPA
 /// 2,303.28 - age credit 1,289.12 = 488.60 = 48,860c; Ontario basic 5.05% x 29,150 = 1,472.08
-/// = 147,208 - BPA 65,594 - age credit 32,027 = 49,587; health premium capped 30,000;
-/// reduction 10,413 -> basic 39,174 -> provincial 69,172c; total 48,860 + 69,172 + 98,190 =
+/// = 147,208 - BPA 65,594 - age credit 32,028 (rounded once in settle) = 49,586; health
+/// premium capped 30,000; reduction 10,414 -> basic 39,172 -> provincial 69,172c;
+/// total 48,860 + 69,172 + 98,190 =
 /// 216,222c. 2027/2028: prior-year income 29,150 -> no clawback -> 118,032c. Leftover to the
 /// bucket: 2,915,000 - tax: 2,698,778 / 5,495,746 / 8,292,714.
 test "CA prior-year income: OAS clawback in year 1 from TaxSettings.prior_year_income_cents" {
