@@ -1010,6 +1010,15 @@ or the `MultiSummary` as JSON.
 process start; a single fixed projection of a 56-year plan takes 0.12 s. `project_many` is
 sequential (no worker pool, progress or cancellation — FR-125).
 
+**Exposed in the UI (FR-101, FR-134, commit `5d9d5ac`)**: settlement notes — a quiet line "Tax
+settlement: all N tax years converged (up to P withdrawal pass(es) per year for tax)." when clean,
+otherwise a card "Tax settlement — K year(s) ended with tax unpaid" listing year / unpaid $ /
+passes; Monte Carlo — a warning line when runs left tax unpaid ("N of M runs settled with unpaid
+tax beyond the $1 tolerance (largest $X)."), an "All simulations (N runs)" table sorted by Final
+balance / Lifetime taxes / Bankruptcy age / Mean return / Early return (High to low / Low to
+high), P10/P50/P90 run buttons, 60 visible rows, and a trial drill-down ("Monte Carlo trial #k —
+single path") showing that trial's stats, cards, settlement notes, charts and yearly table.
+
 **Exposed in the UI** (commit `fe86e63`): the **Tax & simulation** section has simulation-mode
 tabs **Fixed returns / Stochastic / Monte Carlo** (written to `plan.simulation.mode`; historical
 modes are not offered). The screen routes by mode: Fixed returns → `project_fixed`; Stochastic →
@@ -1060,9 +1069,10 @@ Carlo repeatability, settlement convergence, dividend-character and short-return
 QA's own verification record is [`docs/qa/feature-status.md`](qa/feature-status.md) (owner:
 thing4) — it says whether a requirement was independently verified; this page says how the
 calculation works. QA verification snapshot (`docs/qa/feature-status.md`, on engine `16da60e`, 2026-12-27):
-`blood check` ok; `blood test` → 190 picked: **190 passed, 0 failed, 0 skipped** (cli 33, qa 25,
-ui 25 headless); 10 fixtures all green; no open code defects (D1–D5, D7 resolved; D6 info note:
-`withdrawal_start_age` not enforced). Performance measured by QA: one fixed projection of the
+`blood check` ok; `blood test` at that snapshot 190 passed; after UI `5d9d5ac` (settlement notes
+in the UI, Monte Carlo all-simulations table + trial drill-down) `blood test` → 193 picked: **193
+passed, 0 failed, 0 skipped**. 10 fixtures all green; no open code defects (D1–D5, D7 resolved;
+D6 info note: `withdrawal_start_age` not enforced). Performance measured by QA: one fixed projection of the
 56-year demo plan 0.12 s wall; 500 Monte Carlo runs 0.79 s wall (both incl. process start;
 Monte Carlo is sequential — no worker pool/cancellation, FR-125). `docs/qa/feature-status.md` is
 the authoritative verification record.

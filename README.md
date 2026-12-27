@@ -182,12 +182,12 @@ browser (Wasm); light/dark theme.
 | US federal 2026 tax rules (brackets, standard deduction, LTCG stacking, NIIT, Social Security, capital losses, FICA, flat state placeholder, RMDs, contribution limits, early penalties) | **Works** — 30 tests in `packages/us` |
 | Projection engine 0.2.0 — tax reserve pays the year's tax first, fixed/stochastic/Monte Carlo, RNG, settlement notes, metrics | **Works** — `engine_tests.blood` + `mc_tests.blood` (incl. Philox raw-word vectors); physical assets, SWR-target trigger, withdrawal-start-age enforcement and multi-member not implemented |
 | CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`, `mc`) | **Works** — `packages/cli` tests; `mc` prints the Monte Carlo summary or `--json` |
-| UI: screens, native app, browser build | **On `main`** — headless UI tests passing; Fixed / Stochastic / Monte Carlo modes, MC cards + fan chart + yearly bands table, Plan check, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
+| UI: screens, native app, browser build | **On `main`** — Fixed / Stochastic / Monte Carlo modes, MC cards + fan chart + yearly bands table, tax settlement notes, Monte Carlo all-simulations table (sortable) + trial drill-down, Plan check, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
 | QA fixtures + invariants | **On `main`** — 10 fixtures + SS tax cases + invariants/oracles (`docs/qa/feature-status.md` snapshot on engine `16da60e`), all green |
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Rules work in `planner.ca`** (24 tests); the engine still rejects `country = Ca` (`unsupported-country:ca`) until wired (M4) |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`bfb21cc`) | `blood check` ok; `blood test`: 190 picked, **190 passed, 0 failed, 0 skipped** (cli 33, qa 25, ui 25 headless; 10 fixtures green; no open code defects) |
+| `blood check` / `blood test` (`5d9d5ac`) | `blood check` ok; `blood test`: 193 picked, **193 passed, 0 failed, 0 skipped** (10 fixtures green; no open code defects; QA snapshot 190 passed predates the `5d9d5ac` UI additions) |
 
 ## Known limitations
 

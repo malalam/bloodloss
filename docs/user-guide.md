@@ -2,10 +2,9 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `e42033a` (engine 0.2.0): the shared screens (`packages/ui`), the native desktop
+Status at commit `5d9d5ac` (engine 0.2.0): the shared screens (`packages/ui`), the native desktop
 entry (`apps/native`) and the browser build (`apps/web`, Wasm) are on `main`; `blood check`
-passes; `blood test` → 186 passed, 4 failed (QA fixture expectations predating the tax-reserve
-change), 0 skipped. Labels and behaviour below are taken
+passes; `blood test` → 193 picked, 193 passed, 0 failed, 0 skipped. Labels and behaviour below are taken
 from `packages/ui/{draw_root,draw_plan,draw_results,apply,state,store,widgets,enums}.blood`,
 `apps/native/{main,store}.blood` and `apps/web/`. The screens project with
 `planner.engine.project_fixed`, take headline numbers from `planner.engine.analyze` and the check
@@ -188,10 +187,23 @@ A mode line at the top names the engine entry point that ran: `Mode: fixed retur
 deterministic path from the market assumptions`, `Mode: stochastic — seeded trial 0, seed S`,
 `Mode: Monte Carlo — N runs, seed S` (historical → "not available in this build").
 
-Shows the headline cards, Plan check, three charts and the year-by-year table for the current
-plan.
+Shows the headline cards, Plan check, **tax settlement notes**, three charts and the
+year-by-year table for the current plan.
 
-### 4.1 Headline cards
+### 4.1 Tax settlement notes (single-run modes: Fixed returns / Stochastic)
+
+The screens read the settlement notes (`planner.engine.project_*_detailed` → `SettlementNote`
+per tax year) and show:
+
+- a quiet line when every year converged: **"Tax settlement: all N tax years converged (up to P
+  withdrawal pass(es) per year for tax)."**
+- otherwise a card **"Tax settlement — K year(s) ended with tax unpaid"** listing each such year
+  as "• YEAR: unpaid tax $X after N withdrawal pass(es)", with the note "Unpaid residual is tax
+  the settlement could not pay from the portfolio (no money left to withdraw)."
+
+The same notes appear for the drilled-down trial path in Monte Carlo mode (§4.5).
+
+### 4.2 Headline cards
 
 | Card | Value | Sub-line |
 |---|---|---|
@@ -202,7 +214,7 @@ plan.
 
 With no projection the cards show "–".
 
-### 4.2 Charts (Fixed returns / Stochastic modes)
+### 4.3 Charts (Fixed returns / Stochastic modes)
 
 - **Portfolio balance over time** — total + account stack lines, area, retirement marker, with a
   caption of the peak and year/age range.
@@ -211,7 +223,7 @@ With no projection the cards show "–".
 
 All amounts are nominal.
 
-### 4.3 Monte Carlo results (when Simulation mode is Monte Carlo)
+### 4.4 Monte Carlo results (when Simulation mode is Monte Carlo)
 
 - **Monte Carlo cards**: **Probability of success** (`P%`, "N of N runs met every year's
   spending"; tone by band: ≥80% good, ≥50% warning, else danger), **Chance of bankruptcy** ("no
@@ -225,8 +237,26 @@ All amounts are nominal.
   footnote: "Retired = share of runs in the retirement phase that year; Bankrupt = share that ran
   out of money that year. Bands are balances across runs. Rules <rules_id> · retirement age N ·
   seed S".
+- **Tax-residual warning line** when any run left tax unpaid: "N of M runs settled with unpaid tax
+  beyond the $1 tolerance (largest $X)."
 
-### 4.4 Year-by-year projection table
+### 4.5 Monte Carlo: the "All simulations" table and trial drill-down
+
+- **All simulations (N runs)** card: **Sort runs by** tabs — **Final balance · Lifetime taxes ·
+  Bankruptcy age · Mean return · Early return** (clicking the active tab flips the direction) —
+  a **High to low / Low to high** toggle, and buttons **P10 run #k / P50 run #k / P90 run #k**
+  that open the runs behind the final-balance percentiles. Table columns: **Run · Final balance ·
+  Lifetime taxes · Bankrupt age · Mean return · Early return · Result** (Success / Shortfall),
+  showing the first 60 runs with the caption "Showing 60 of N runs — click a row to open that
+  run's path; the P10/P50/P90 buttons open the runs behind the final-balance percentiles."
+- **Trial drill-down** (click a run row or a P# button): breadcrumb + **Back to all runs** button,
+  heading **"Monte Carlo trial #k — single path"**, a stats line "<Success | Shortfall $X> ·
+  final $ · lifetime taxes $ · mean stock return % · early return % · batch N runs, seed S",
+  then the normal metric cards, tax settlement notes, three charts and the year-by-year table for
+  that one path. A trial index reproduces its path exactly (`project_stochastic(plan, seed,
+  trial)`). The footer keeps "Monte Carlo (N runs, seed S)".
+
+### 4.6 Year-by-year projection table (Fixed returns / Stochastic, and inside a trial drill-down)
 
 Columns: **Year, Age, Phase, Balance, Income, Expenses, Taxes, Withdrawals, Shortfall** (compact
 money, nominal). Phase reads "Accumulate", "Retired" or "Shortfall" (bankrupt). A footer
