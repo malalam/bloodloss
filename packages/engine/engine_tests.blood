@@ -770,9 +770,19 @@ test "canada plan is rejected" {
     assert !m.success
     let s = planner.engine.project_many(plan, 5, 1)
     assert s.runs == 0 && s.provider == "rejected:unsupported-country:ca"
-    // US plans are supported.
+    // US plans are supported in the fixed, stochastic and Monte Carlo stochastic modes.
     let us = planner.core.Plan { start_year: 2026, start_month: 1, members: [senior(66)], market: zero_market() }
     assert planner.engine.unsupported_reason(us) is .None
+    // Historical backtest modes have no provider in this build and are rejected visibly.
+    let hist = planner.core.Plan {
+        start_year: 2026, start_month: 1, members: [senior(66)], market: zero_market(),
+        simulation: planner.core.SimulationSettings { mode: .HistoricalReturns },
+    }
+    assert planner.engine.unsupported_reason(hist) is .Some(_)
+    let hp = planner.engine.project_fixed(hist)
+    assert hp.rows.len() == 0 && hp.context.rules_id == "unsupported-simulation-mode"
+    let hm = planner.engine.project_many(hist, 5, 1)
+    assert hm.runs == 0 && hm.provider == "rejected:unsupported-simulation-mode:historical"
 }
 
 // A monthly rate path shorter than the plan is a typed error, not an empty run.
@@ -792,18 +802,22 @@ test "short rate path is a typed error" {
             planner.core.Projection { context: planner.core.RunContext { rules_id: "caught-short-path" } }
         },
         planner.engine.EngineError.UnsupportedCountry => planner.core.Projection { context: planner.core.RunContext { rules_id: "wrong-error" } },
+        planner.engine.EngineError.UnsupportedMode => planner.core.Projection { context: planner.core.RunContext { rules_id: "wrong-error" } },
     }
     assert got.context.rules_id == "caught-short-path"
     // Canada at the same seam is UnsupportedCountry.
     let ca = planner.core.Plan { country: .Ca, start_year: 2026, start_month: 1, members: [senior(67)], market: zero_market() }
     let caught = planner.engine.project_with_rates(ca, planner.engine.fixed_rate_path(ca, 24)) catch {
         planner.engine.EngineError.UnsupportedCountry => planner.core.Projection { context: planner.core.RunContext { rules_id: "caught-country" } },
+        planner.engine.EngineError.UnsupportedMode => planner.core.Projection { context: planner.core.RunContext { rules_id: "wrong-error" } },
         planner.engine.EngineError.ShortRatePath { .. } => planner.core.Projection { context: planner.core.RunContext { rules_id: "wrong-error" } },
     }
     assert caught.context.rules_id == "caught-country"
     // A full-length path runs normally.
     let ok = planner.engine.project_with_rates(plan, planner.engine.fixed_rate_path(plan, months)) catch {
-        _ => planner.core.Projection {},
+        planner.engine.EngineError.UnsupportedCountry => planner.core.Projection {},
+        planner.engine.EngineError.UnsupportedMode => planner.core.Projection {},
+        planner.engine.EngineError.ShortRatePath { .. } => planner.core.Projection {},
     }
     assert ok.rows.len() == 2
 }

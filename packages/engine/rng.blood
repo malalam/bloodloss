@@ -160,6 +160,7 @@ pub fn project_stochastic(plan: planner.core.Plan, seed: u64, trial: u32) -> pla
     let rates = stochastic_rate_path(plan, seed, trial)
     project_with_rates(plan, rates) catch {
         EngineError.UnsupportedCountry => rejected_projection(plan, "unsupported-country:ca"),
+        EngineError.UnsupportedMode => rejected_projection(plan, "unsupported-simulation-mode"),
         EngineError.ShortRatePath { .. } => rejected_projection(plan, "rejected:short-rate-path"),
     }
 }
@@ -169,6 +170,7 @@ pub fn project_stochastic_detailed(plan: planner.core.Plan, seed: u64, trial: u3
     let rates = stochastic_rate_path(plan, seed, trial)
     project_with_rates_detailed(plan, rates) catch {
         EngineError.UnsupportedCountry => DetailedProjection { projection: rejected_projection(plan, "unsupported-country:ca"), settlements: [] },
+        EngineError.UnsupportedMode => DetailedProjection { projection: rejected_projection(plan, "unsupported-simulation-mode"), settlements: [] },
         EngineError.ShortRatePath { .. } => DetailedProjection { projection: rejected_projection(plan, "rejected:short-rate-path"), settlements: [] },
     }
 }

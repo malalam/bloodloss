@@ -17,6 +17,9 @@ pub fn engine_version() -> str { "0.2.0" }
 pub enum EngineError {
     /// The plan's country has no rules implementation yet (Canada: M4).
     UnsupportedCountry,
+    /// The plan requests a simulation mode whose provider is not in this build
+    /// (historical backtest needs a licensed dataset).
+    UnsupportedMode,
     /// A monthly rate path shorter than the plan's simulated months.
     ShortRatePath { need: u64, got: u64 },
 }
@@ -46,6 +49,7 @@ pub fn project_fixed(plan: planner.core.Plan) -> planner.core.Projection {
     let rates = fixed_rate_path(plan, n)
     project_with_rates(plan, rates) catch {
         EngineError.UnsupportedCountry => rejected_projection(plan, "unsupported-country:ca"),
+        EngineError.UnsupportedMode => rejected_projection(plan, "unsupported-simulation-mode"),
         EngineError.ShortRatePath { .. } => rejected_projection(plan, "rejected:short-rate-path"),
     }
 }
@@ -56,6 +60,7 @@ pub fn project_fixed_detailed(plan: planner.core.Plan) -> DetailedProjection {
     let rates = fixed_rate_path(plan, n)
     project_with_rates_detailed(plan, rates) catch {
         EngineError.UnsupportedCountry => DetailedProjection { projection: rejected_projection(plan, "unsupported-country:ca"), settlements: [] },
+        EngineError.UnsupportedMode => DetailedProjection { projection: rejected_projection(plan, "unsupported-simulation-mode"), settlements: [] },
         EngineError.ShortRatePath { .. } => DetailedProjection { projection: rejected_projection(plan, "rejected:short-rate-path"), settlements: [] },
     }
 }

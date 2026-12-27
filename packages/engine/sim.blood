@@ -1058,11 +1058,34 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
 // ---------------------------------------------------------------------------------------------
 
 /// Why a plan cannot be projected by the current rules, or None when it can.
-/// M0 implements the United States only; Canada is rejected until M4.
+/// M0/M1 implement the United States only; Canada is rejected until M4.
 pub fn unsupported_reason(plan: planner.core.Plan) -> Option<str> {
     match plan.country {
-        .Us => .None,
-        .Ca => .Some("Canada rules are not implemented yet (M4)"),
+        .Ca => return .Some("Canada rules are not implemented yet (M4)"),
+        .Us => { }
+    }
+    unsupported_mode(plan)
+}
+
+/// Why the plan's requested simulation mode has no provider in this build, or None.
+/// Fixed returns, seeded stochastic and Monte Carlo stochastic are available; the historical
+/// backtest modes wait for a licensed monthly dataset (FR-121, DECISIONS D-007).
+pub fn unsupported_mode(plan: planner.core.Plan) -> Option<str> {
+    match plan.simulation.mode {
+        .FixedReturns | .StochasticReturns | .MonteCarloStochastic => .None,
+        .HistoricalReturns | .MonteCarloHistorical => .Some("historical return data is not bundled in this build"),
+    }
+}
+
+/// Short tag naming why a plan is rejected, used as `RunContext.rules_id` of a rejected run.
+pub fn rejection_tag(plan: planner.core.Plan) -> str {
+    match plan.country {
+        .Ca => return "unsupported-country:ca",
+        .Us => { }
+    }
+    match plan.simulation.mode {
+        .FixedReturns | .StochasticReturns | .MonteCarloStochastic => "rejected",
+        .HistoricalReturns | .MonteCarloHistorical => "unsupported-simulation-mode:historical",
     }
 }
 
@@ -1090,7 +1113,8 @@ pub fn rejected_projection(plan: planner.core.Plan, why: str) -> planner.core.Pr
 /// plausible-looking empty run for either.
 pub fn project_with_rates(plan: planner.core.Plan, rates: Vec<MonthReturns>) -> planner.core.Projection fails { EngineError } {
     let tb = timebase_of(plan)
-    if unsupported_reason(plan) is .Some(_) { fail .UnsupportedCountry }
+    if plan.country == .Ca { fail .UnsupportedCountry }
+    if unsupported_mode(plan) is .Some(_) { fail .UnsupportedMode }
     if rates.len() < tb.n_months { fail .ShortRatePath { need: tb.n_months, got: rates.len() } }
     let d = run_projection(plan, rates, tb)
     d.projection
@@ -1100,7 +1124,8 @@ pub fn project_with_rates(plan: planner.core.Plan, rates: Vec<MonthReturns>) -> 
 /// and any unpaid residual beyond the $1 tolerance) for FR-101 reporting.
 pub fn project_with_rates_detailed(plan: planner.core.Plan, rates: Vec<MonthReturns>) -> DetailedProjection fails { EngineError } {
     let tb = timebase_of(plan)
-    if unsupported_reason(plan) is .Some(_) { fail .UnsupportedCountry }
+    if plan.country == .Ca { fail .UnsupportedCountry }
+    if unsupported_mode(plan) is .Some(_) { fail .UnsupportedMode }
     if rates.len() < tb.n_months { fail .ShortRatePath { need: tb.n_months, got: rates.len() } }
     run_projection(plan, rates, tb)
 }
