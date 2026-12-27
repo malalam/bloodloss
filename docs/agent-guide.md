@@ -829,7 +829,7 @@ commit `325d810`) and `planner.core.minimal_plan()`; `planner.core.templates()` 
   `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
   `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests
   and return-scenario tests) + `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`,
-  `packages/ui/ui_tests.blood` (headless), `packages/qa/qa_tests.blood` (fixtures + invariants +
+  `packages/ui/ui_tests.blood` (headless, 29), `packages/qa/qa_tests.blood` (fixtures + invariants +
   oracles).
 - **Independent QA fixtures** live in `fixtures/<name>/` (QA-owned): `plan.json` (a `Plan`) and
   `expected.json` — a `planner.qa.Expected` shape with the hand arithmetic in `arithmetic`, a
