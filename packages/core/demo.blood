@@ -38,6 +38,52 @@ pub fn demo_us() -> Plan {
     }
 }
 
+/// "Early retirement" template: age 30 in 2026, retiring at 50, amount-mode spending with
+/// a step down at 75, high savings rate.
+pub fn demo_early_retirement() -> Plan {
+    Plan {
+        name: "Early retirement plan"
+        country: .Us
+        start_year: 2026
+        start_month: 1
+        members: [Member { name: "Primary", birth_year: 1996, birth_month: 6, retirement_age: 50, life_expectancy: 92, salary_cents: 15_000_000, salary_growth_rate: 0.02 }]
+        strategy: .FixedAge { age: 50 }
+        accounts: [
+            Account { id: "acct-401k", name: "401(k)", kind: .Traditional401k, balance_cents: 9_000_000, percent_bonds: 10.0 }
+            Account { id: "acct-roth", name: "Roth IRA", kind: .RothIra, balance_cents: 4_000_000, contribution_basis_cents: .Some(2_500_000), percent_bonds: 0.0 }
+            Account { id: "acct-taxable", name: "Brokerage", kind: .TaxableBrokerage, balance_cents: 12_000_000, cost_basis_cents: .Some(8_000_000), percent_bonds: 0.0 }
+            Account { id: "acct-savings", name: "Savings", kind: .Savings, balance_cents: 3_000_000 }
+        ]
+        incomes: []
+        expenses: [
+            Expense { id: "exp-living", name: "Living expenses", amount_cents: 5_500_000, frequency: .Yearly, start: .Start, end: .Some(.Retirement), inflation_adjusted: true }
+        ]
+        contribution_rules: [
+            ContributionRule {
+                id: "rule-401k", account_id: "acct-401k", rank: 0
+                amount: .DollarAmount { cents: 2_350_000 }
+                employer: .Some(EmployerFormula { match_tiers: [MatchTier { rate: 1.0, up_to_salary_percent: 4.0 }] })
+            }
+            ContributionRule { id: "rule-roth", account_id: "acct-roth", rank: 1, amount: .DollarAmount { cents: 750_000 } }
+            ContributionRule { id: "rule-taxable", account_id: "acct-taxable", rank: 2, amount: .PercentRemaining { percent: 100.0 } }
+        ]
+        leftover: .Save
+        spending: SpendingSettings {
+            mode: .Amount
+            annual_cents: 6_500_000
+            steps: [SpendingStep { from_age: 75, annual_cents: 5_200_000 }]
+        }
+        market: MarketAssumptions { stock_return: 0.075, stock_yield: 0.015, bond_return: 0.045, bond_yield: 0.04, cash_return: 0.035, inflation: 0.025 }
+        tax: TaxSettings { filing_status: .MarriedFilingJointly, state_tax_rate: 0.05 }
+        simulation: SimulationSettings {}
+    }
+}
+
+/// Selectable plan templates (name -> plan).
+pub fn templates() -> Vec<Plan> {
+    [demo_us(), demo_early_retirement(), minimal_plan()]
+}
+
 /// The smallest valid plan: one member, one savings account, no income, no expenses.
 pub fn minimal_plan() -> Plan {
     Plan {

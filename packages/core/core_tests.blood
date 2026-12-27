@@ -74,3 +74,11 @@ test "validation catches bad input" {
     let issues = planner.core.validate(plan)
     assert issues.len() >= 3
 }
+
+test "templates are valid" {
+    let t = planner.core.templates()
+    assert t.len() == 3
+    for p in t { assert planner.core.validate(p.clone()).len() == 0 }
+    let e = planner.core.demo_early_retirement()
+    assert e.spending.mode == .Amount && e.spending.steps.len() == 1
+}
