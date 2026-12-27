@@ -1811,6 +1811,64 @@ test "FR-035: CPP-only stream (no OAS) in the engine" {
     assert proj.rows[2].total_balance_cents == 3_000_000
 }
 
+// ───────────────────────────── CA penalty dispatch (engine e2adc76) ─────────────────────────────
+
+/// The early-withdrawal penalty rate is dispatched by the plan's country (penalty_rate(plan,
+/// kind, age)): a US 401(k) withdrawal at 50 pays the 10% additional tax (IRC 72(t)), a Canadian
+/// RRSP withdrawal at 50 pays none. Retired at 50 (strategy FixedAge 50, one row 2026), zero
+/// market, spend $10,000.
+///   US: need 10,000 -> withdraw W with 10% penalty on every withdrawal until the penalty is
+///     funded: W = 10,000 + 0.1 x W = 11,111.11; the $1-tolerance settlement loop lands at
+///     wd 1,110,996c, penalties 111,096c, federal tax 0 (11,110 < the 16,100 standard
+///     deduction), total tax = penalty, balance 8,889,004c.
+///   CA: withdraw exactly 1,000,000c, penalty 0, federal/provincial tax 0 (income below the
+///     credits), balance 9,000,000c.
+test "CA penalty dispatch: US early withdrawal pays the 10% penalty, a Canadian RRSP withdrawal pays none" {
+    let us = planner.core.Plan {
+        name: "US early"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1976, birth_month: 1, retirement_age: 50, life_expectancy: 51 }]
+        strategy: .FixedAge { age: 50 }
+        accounts: [planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 10_000_000, withdrawal_start_age: .Some(50) }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 1_000_000 }
+        market: zero_market()
+    }
+    let ru = planner.engine.project_fixed(us.clone()).rows[0]
+    assert ru.phase == .Retirement
+    assert absdiff(ru.withdrawals_cents, 1_111_111) <= 300      // 10,000 / 0.9, within the $1 tolerance
+    assert absdiff(ru.taxes.penalties_cents, 111_111) <= 300
+    assert absdiff(ru.taxes.penalties_cents * 10, ru.withdrawals_cents) <= 300
+    assert ru.taxes.federal_tax_cents == 0
+    assert ru.taxes.total_tax_cents == ru.taxes.penalties_cents
+    assert ru.total_balance_cents == 10_000_000 - ru.withdrawals_cents
+
+    let ca = planner.core.Plan {
+        name: "CA early"
+        country: .Ca
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1976, birth_month: 1, retirement_age: 50, life_expectancy: 51, province: .Ontario }]
+        strategy: .FixedAge { age: 50 }
+        accounts: [planner.core.Account { id: "r", name: "RRSP", kind: .Rrsp, balance_cents: 10_000_000 }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 1_000_000 }
+        market: zero_market()
+    }
+    let rc = planner.engine.project_fixed(ca.clone()).rows[0]
+    assert rc.phase == .Retirement
+    assert rc.withdrawals_cents == 1_000_000
+    assert rc.taxes.penalties_cents == 0
+    assert rc.taxes.federal_tax_cents == 0
+    assert rc.taxes.state_tax_cents == 0
+    assert rc.taxes.total_tax_cents == 0
+    assert rc.total_balance_cents == 9_000_000
+
+    // the routing helper itself: US 10% at 50 for 401(k)/IRA, 0 at 60; Canada always 0
+    assert planner.engine.penalty_rate(us.clone(), .Traditional401k, 50) == 0.10
+    assert planner.engine.penalty_rate(us.clone(), .Traditional401k, 60) == 0.0
+    assert planner.engine.penalty_rate(us.clone(), .Hsa, 60) == 0.20
+    assert planner.engine.penalty_rate(ca.clone(), .Rrsp, 50) == 0.0
+    assert planner.engine.penalty_rate(ca.clone(), .Traditional401k, 40) == 0.0
+}
+
 // ───────────────────────────── engine acceptance fixtures ─────────────────────────────
 // Every fixture is described in fixtures/<name>/expected.json (plan + hand arithmetic).
 

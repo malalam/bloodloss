@@ -38,9 +38,9 @@ FINAL snapshot at `a7a0747` + QA commits (CLI country-aware CSV labels; 13-provi
 | Suite | Result |
 |---|---|
 | `blood check` (workspace) | ok |
-| `blood test` (whole workspace) | 349 picked · **349 passed · 0 failed · 0 skipped** |
+| `blood test` (whole workspace) | 350 picked · **350 passed · 0 failed · 0 skipped** |
 | `blood test packages/cli` | 34 passed, 0 failed |
-| `blood test packages/qa` | 79 passed, 0 failed, 0 skipped |
+| `blood test packages/qa` | 80 passed, 0 failed, 0 skipped |
 | `blood test packages/ui` (headless UI, thing3) | 52 passed, 0 failed |
 | `blood run planner.cli.main -- run fixtures/zero-return-savings-drawdown/plan.json` | exact: 5 rows, $20,000/yr, balances 80k/60k/40k/20k/0, success yes |
 | `blood run planner.cli.main -- example` / `validate` / `--json` / `--csv` / `export-csv` | works (manual) |
@@ -144,6 +144,12 @@ QA tests that pass today:
   765,000 FICA) and employer_contributions_roth keeps it in the Roth account (balance
   1,699,996); TaxSettings.prior_year_income_cents drives the year-1 OAS clawback (98,190c ->
   total 216,222c) while later years use the settled net income (118,032c, no clawback).
+- **CA penalty dispatch — engine e2adc76 (pass, 1 test):** early withdrawal at age 50 from a
+  $100,000 account, spending $10,000: US 401(k) withdraws 1,110,996c with a 10% penalty of
+  111,096c (= 10% of the withdrawal, grossed up through the $1-tolerance settlement), federal tax
+  0, total tax = penalty, balance 8,889,004c; Canadian RRSP withdraws exactly 1,000,000c with
+  penalties 0 and tax 0, balance 9,000,000c; penalty_rate(plan, kind, age): US 401(k) 0.10 at
+  50 / 0.0 at 60, HSA 0.20 at 60; CA 0.0 for every kind and age.
 - **CA engine wiring: 13 provinces, CPP-only, OAS clawback (pass, 3 tests + 1 fixture):** the same
   $100,000 Ontario-style pension plan (member 65 in 2026) with the member's province varied over
   all 13 jurisdictions gives exactly the planner.ca.settle oracle values for the first year
@@ -371,7 +377,7 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-075 | P1 | Canadian minimum withdrawals: RRSP/LIRA convert at 71, first minimum at 72, existing RRIF/LIF every year; … | ✅ verified | verified: planner.ca oracles (factors 1/(90-age) to 70; 5.28% at 71 ... 20.00% at 95+; start 72) and the engine fixture ca-rrif-minimums (RRIF and LIRA at 72/73/74: 540,000 / 523,138 / 506,720 each; RRSP first minimum 270,000 at 72 then 261,569 / 253,360; proceeds to the auto savings bucket). RRSP-to-RRIF account conversion itself is not modelled (RRSP simply pays the same factor from 72). |
 | FR-076 | P1 | Withdrawal start ages: per-account start age (default per type, stored only when non-default, validated); … | ◐ partial | defaults exist in `planner.core`; engine does not enforce `withdrawal_start_age` (rmd fixture deliberately sets 80). |
 | FR-077 | P0 | Cost basis & basis ordering: taxable withdrawals realise gains by pro-rata cost basis ratio; Roth withdrawals … | ✅ verified | capital-gains-basis fixture: pro-rata 0.60 basis -> 0.40 of each withdrawal is a realised gain (800,000c per $20,000, tolerance 12c for monthly rounding), basis path holds; retirement-spend-down-order exercises Roth contribution basis (no penalty, no tax) and pre-tax ordinary income. |
-| FR-078 | P0 (US 10%) / P2 (SEPP) | Penalties: 10% early-withdrawal penalty on US pre-tax withdrawals before 59½ (wherever in the order), 10% on … | ◐ partial | penalty rates verified by QA oracle (10% Traditional/Roth at <60, HSA 20% <65, 0% taxable/savings); no QA fixture has an early withdrawal inside a projection. |
+| FR-078 | P0 (US 10%) / P2 (SEPP) | Penalties: 10% early-withdrawal penalty on US pre-tax withdrawals before 59½ (wherever in the order), 10% on … | ✅ verified | verified: penalty-rate oracle (10% Traditional/Roth under 60, HSA 20% under 65, 0% taxable/savings, CA always 0) and the engine dispatch (e2adc76): a US 401(k) withdrawal at 50 withdraws 1,110,996c with a 111,096c penalty grossed up through settlement (total tax = penalty, federal 0) while a Canadian RRSP withdrawal at 50 pays 0 penalty (1,000,000c withdrawn, tax 0); penalty_rate(plan, kind, age) routing checked for US vs CA plans. SEPP/72(t) and Rule of 55 bypasses (P2) not modelled. |
 | FR-079 | P2 | Roth conversions: user-entered conversions and strategy modes (bracket-fill to top of a chosen bracket, fixed … | ◐ partial | verified: planner.us TaxFacts.roth_conversion_cents (5 oracles) and the engine (FixedAmount 20,000 -> federal 611,900c, no penalty, IRA -> Roth move, basis grows; FillBracket 0.12 -> 5,855,000c conversion, tax 580,000c). UI 5d7c7c7 adds Roth-conversion rules (from/to, age range, Fixed amount / Fill bracket, Off/Remove) and a "Roth conv" year-table column (headless tests). P2 parts not modelled: 5-year rule (simplified to immediate basis), pro-rata, ladder, IRMAA-limit / lowest-lifetime-tax / estate strategies. |
 | FR-080 | P1 | Portfolio sufficiency: (a) show "portfolio at retirement / portfolio today" with real equivalent and … | ◐ partial | planner.cli metrics = planner.engine.analyze: portfolio at retirement, final balance (+ today's dollars), success, bankruptcy age, retirement spending (funded Retirement rows) verified against the hand-worked sample and all 10 fixtures; portfolio-needed / sustainable-withdrawal / per-account depletion not started. |
 | FR-081 | P0 | Sequencing/ordering of phases: phase each year is Accumulation / Retirement / Bankrupt (sticky SWR … | ✅ verified | phases verified: Accumulation -> Retirement at age 40/65 in fixtures; Bankrupt from the first short year (shortfall-bankruptcy 2028 age 67). |
