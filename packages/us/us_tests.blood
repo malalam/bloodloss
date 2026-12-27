@@ -898,3 +898,81 @@ test "roth conversion counts in provisional income and MAGI but not NII" {
     assert c.agi_cents == 21_000_000
     assert c.niit_cents == 38_000
 }
+
+
+// --- ACA premium tax credit (FR-104/045) — coverage year 2026 ---------------------------
+// Sources: IRC 36B; 26 CFR 1.36B-1(h) (2026 coverage uses the 2025 HHS poverty guidelines:
+// $15,650 first person + $5,500 each additional, 48 states + DC); IRS Rev. Proc. 2025-25
+// 2026 applicable percentage table (2.10% / 3.14-4.19% / 4.19-6.60% / 6.60-8.44% /
+// 8.44-9.96% / 9.96%, 400% FPL cliff).
+
+test "aca poverty line and percentages" {
+    assert planner.us.FPL_2025_FIRST_2026_CENTS == 1_565_000
+    assert planner.us.FPL_2025_ADDITIONAL_2026_CENTS == 550_000
+    assert planner.us.fpl_100_cents(1, 1.0) == 1_565_000
+    assert planner.us.fpl_100_cents(2, 1.0) == 2_115_000
+    assert planner.us.fpl_100_cents(4, 1.0) == 3_215_000
+    assert planner.us.fpl_100_cents(8, 1.0) == 5_415_000
+    assert planner.us.fpl_100_cents(0, 1.0) == 1_565_000     // family size clamped to >= 1
+    // indexed: 15,650 x 1.1 = 17,215; 5,500 x 1.1 = 6,050 -> family 2 = 23,265
+    assert planner.us.fpl_100_cents(1, 1.1) == 1_721_500
+    assert planner.us.fpl_100_cents(2, 1.1) == 2_326_500
+    // percentages of FPL
+    assert (planner.us.fpl_percent(2_347_500, 1, 1.0) - 150.0).abs() < 1e-9
+    assert (planner.us.fpl_percent(1_565_000, 1, 1.0) - 100.0).abs() < 1e-9
+    assert (planner.us.fpl_percent(0, 1, 1.0) - 0.0).abs() < 1e-9
+}
+
+test "aca applicable percentage table 2026" {
+    // Rev. Proc. 2025-25 section 3.01 initial/final percentages with linear interpolation
+    assert planner.us.aca_applicable_percentage(100.0) == 0.0210
+    assert planner.us.aca_applicable_percentage(132.9) == 0.0210
+    assert planner.us.aca_applicable_percentage(133.0) == 0.0314
+    assert (planner.us.aca_applicable_percentage(141.5) - 0.03665).abs() < 1e-9
+    assert (planner.us.aca_applicable_percentage(150.0) - 0.0419).abs() < 1e-9
+    assert (planner.us.aca_applicable_percentage(175.0) - 0.05395).abs() < 1e-9
+    assert (planner.us.aca_applicable_percentage(200.0) - 0.0660).abs() < 1e-9
+    assert (planner.us.aca_applicable_percentage(225.0) - 0.0752).abs() < 1e-9
+    assert (planner.us.aca_applicable_percentage(250.0) - 0.0844).abs() < 1e-9
+    assert (planner.us.aca_applicable_percentage(275.0) - 0.092).abs() < 1e-9
+    assert (planner.us.aca_applicable_percentage(300.0) - 0.0996).abs() < 1e-9
+    assert (planner.us.aca_applicable_percentage(400.0) - 0.0996).abs() < 1e-9
+}
+
+test "aca premium tax credit amounts" {
+    // Single, income $30,000 (191.69% FPL), benchmark $9,000:
+    // rate = 4.19% + (6.60% - 4.19%) x (41.6933/50) = 6.1996%; required = $1,859.88
+    // credit = $9,000 - $1,859.88 = $7,140.12
+    assert planner.us.aca_required_contribution_cents(3_000_000, 1, 1.0) == 185_988
+    assert planner.us.aca_premium_tax_credit_cents(3_000_000, 1, 900_000, 1.0) == 714_012
+
+    // At exactly 400% FPL ($62,600): 9.96% x 62,600 = $6,234.96 -> credit $2,765.04
+    assert planner.us.aca_premium_tax_credit_cents(6_260_000, 1, 900_000, 1.0) == 276_504
+    // One dollar over 400% ($62,601): cliff -> 0 (2026 reverted law)
+    assert planner.us.aca_premium_tax_credit_cents(6_260_100, 1, 900_000, 1.0) == 0
+    // At exactly 100% FPL ($15,650): 2.10% x 15,650 = $328.65 -> credit $8,671.35
+    assert planner.us.aca_premium_tax_credit_cents(1_565_000, 1, 900_000, 1.0) == 867_135
+    // Below 100% FPL: no credit (Medicaid assumed)
+    assert planner.us.aca_premium_tax_credit_cents(1_500_000, 1, 900_000, 1.0) == 0
+
+    // At exactly 150% FPL ($23,475): 4.19% x 23,475 = $983.60 -> credit $8,016.40
+    assert planner.us.aca_premium_tax_credit_cents(2_347_500, 1, 900_000, 1.0) == 801_640
+    // Family of 4, $100,000 (311.04% FPL, rate 9.96%), benchmark $24,000:
+    // required $9,960 -> credit $14,040
+    assert planner.us.aca_premium_tax_credit_cents(10_000_000, 4, 2_400_000, 1.0) == 1_404_000
+    // Family of 2, $30,000 (141.84% FPL): rate 3.6862% -> required $1,105.87; benchmark $14,000
+    // -> credit $12,894.13
+    assert planner.us.aca_required_contribution_cents(3_000_000, 2, 1.0) == 110_587
+    assert planner.us.aca_premium_tax_credit_cents(3_000_000, 2, 1_400_000, 1.0) == 1_289_413
+
+    // Required contribution never exceeds the credit: benchmark $5,000 at $60,000 income
+    // (383.39% FPL, 9.96% -> required $5,976) -> credit floored at 0
+    assert planner.us.aca_premium_tax_credit_cents(6_000_000, 1, 500_000, 1.0) == 0
+    // Credit can approach the full benchmark premium at low income: $20,000 income
+    // (127.80% FPL, 2.10% -> required $420) with a $20,000 benchmark -> credit $19,580
+    assert planner.us.aca_premium_tax_credit_cents(2_000_000, 1, 2_000_000, 1.0) == 1_958_000
+
+    // Invalid inputs: benchmark 0 -> 0; negative income -> below 100% FPL -> 0
+    assert planner.us.aca_premium_tax_credit_cents(3_000_000, 1, 0, 1.0) == 0
+    assert planner.us.aca_premium_tax_credit_cents(-100_000, 1, 900_000, 1.0) == 0
+}

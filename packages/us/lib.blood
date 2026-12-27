@@ -28,6 +28,9 @@
 ///     rules (ssa.gov; POMS RS 00615.301) - see the section comment below.
 ///   Medicare IRMAA (FR-104): CMS 2026 Part B/Part D premiums and IRMAA brackets (2-year MAGI
 ///     lookback); see the section comment below.
+///   ACA premium tax credit (FR-104/045): IRC 36B, 2026 applicable percentage table from IRS
+///     Rev. Proc. 2025-25, HHS 2025 poverty guidelines (used for the 2026 coverage year); see
+///     the section comment below.
 ///   Early-withdrawal additional taxes: IRC 72(t) 10% before 59.5 (modeled as integer age < 60
 ///     convention agreed with the engine), IRC 223(f)(4) HSA 20% before 65, Roth earnings 10%
 ///     before 59.5 (engine applies the rate to earnings only; IRC 408A(d)(2)).
@@ -810,6 +813,90 @@ pub fn medicare_part_b_premium_cents(magi_two_years_prior_cents: i64, filing_sta
 /// (actual plan premiums vary; the base beneficiary premium is the CMS national benchmark).
 pub fn medicare_part_d_premium_cents(magi_two_years_prior_cents: i64, filing_status: planner.core.FilingStatus, inflation_index: f64) -> i64 {
     medicare_part_d_base_cents(inflation_index) + irmaa_part_d_cents(magi_two_years_prior_cents, filing_status, inflation_index)
+}
+
+// ---------------------------------------------------------------------------------------
+// ACA premium tax credit (FR-104 / FR-045), coverage year 2026
+// Sources:
+//   IRC 36B(b)-(d); Treas. Reg. 26 CFR 1.36B-1(h) (federal poverty line = the HHS poverty
+//     guidelines in effect on the first day of the open enrollment period preceding the
+//     taxable year -> for 2026 coverage the 2025 guidelines apply);
+//   HHS 2025 poverty guidelines (Federal Register, Jan 2025), 48 contiguous states and DC:
+//     $15,650 for a family of 1, plus $5,500 per additional person;
+//   IRS Rev. Proc. 2025-25 (2026 Applicable Percentage Table, section 3.01; the ARPA/IRA
+//     enhanced schedule expired after 2025, so the 2026 table is the pre-ARPA indexed one
+//     with a 400% FPL cliff and a 9.96% top band):
+//       <133% FPL -> 2.10% initial and final (flat)
+//       133% to <150%: 3.14% initial -> 4.19% final
+//       150% to <200%: 4.19% -> 6.60%
+//       200% to <250%: 6.60% -> 8.44%
+//       250% to <300%: 8.44% -> 9.96%
+//       300% to 400%: 9.96% initial and final
+//     with linear interpolation inside each band (IRC 36B(b)(3)(A)(i)).
+//   Scope/simplifications: 48 contiguous states + DC FPL only (Alaska/Hawaii higher, TODO);
+//     household income (= MAGI: AGI + tax-exempt interest + non-taxable Social Security +
+//     foreign earned income exclusion) supplied by the engine; family size supplied by the
+//     engine; benchmark premium (annual second-lowest-cost silver plan premium for the
+//     family) supplied by the engine/user. Eligibility assumed to be 100%-400% of FPL: below
+//     100% FPL returns 0 (Medicaid assumed; the 100%-below PTC exception for lawfully
+//     present immigrants / non-expansion states is not modeled) and above 400% FPL returns 0
+//     (cliff). Employer-coverage affordability, MFS ineligibility, dependents' own
+//     coverage and repayment caps are not modeled.
+// ---------------------------------------------------------------------------------------
+
+/// HHS 2025 poverty guideline, family of 1 (48 contiguous states + DC): $15,650.
+pub const FPL_2025_FIRST_2026_CENTS: i64 = 1_565_000
+
+/// HHS 2025 poverty guideline, each additional person: $5,500.
+pub const FPL_2025_ADDITIONAL_2026_CENTS: i64 = 550_000
+
+/// 100% of the federal poverty line for a family size (>= 1), indexed by inflation_index
+/// (nearest dollar). Base: 2025 HHS guidelines used for the 2026 coverage year.
+pub fn fpl_100_cents(family_size: u8, inflation_index: f64) -> i64 {
+    let n = clamp_i64(family_size.to_i64(), 1, 20)
+    index_cents(FPL_2025_FIRST_2026_CENTS, inflation_index)
+        + (n - 1) * index_cents(FPL_2025_ADDITIONAL_2026_CENTS, inflation_index)
+}
+
+/// Household income as a percentage of the federal poverty line (e.g. 150.0 = 150% FPL).
+pub fn fpl_percent(household_income_cents: i64, family_size: u8, inflation_index: f64) -> f64 {
+    let fpl = fpl_100_cents(family_size, inflation_index)
+    if fpl <= 0 { return 0.0 }
+    pos(household_income_cents).to_f64() / fpl.to_f64() * 100.0
+}
+
+/// 2026 applicable percentage (decimal of household income) from the Rev. Proc. 2025-25 table,
+/// linearly interpolated inside each band by FPL percentage. For income above 400% FPL the
+/// top band rate 9.96% is returned (the credit is zero there; see aca_premium_tax_credit_cents).
+pub fn aca_applicable_percentage(fpl_pct: f64) -> f64 {
+    if fpl_pct < 133.0 { return 0.0210 }
+    if fpl_pct < 150.0 { return 0.0314 + (0.0419 - 0.0314) * (fpl_pct - 133.0) / 17.0 }
+    if fpl_pct < 200.0 { return 0.0419 + (0.0660 - 0.0419) * (fpl_pct - 150.0) / 50.0 }
+    if fpl_pct < 250.0 { return 0.0660 + (0.0844 - 0.0660) * (fpl_pct - 200.0) / 50.0 }
+    if fpl_pct < 300.0 { return 0.0844 + (0.0996 - 0.0844) * (fpl_pct - 250.0) / 50.0 }
+    0.0996
+}
+
+/// Annual required contribution (cents) = applicable percentage x household income, for
+/// household income between 100% and 400% of FPL; 0 outside that range (no credit).
+pub fn aca_required_contribution_cents(household_income_cents: i64, family_size: u8, inflation_index: f64) -> i64 {
+    let pct_fpl = fpl_percent(household_income_cents, family_size, inflation_index)
+    if pct_fpl < 100.0 || pct_fpl > 400.0 { return 0 }
+    let rate = aca_applicable_percentage(pct_fpl)
+    round_cents(rate * pos(household_income_cents).to_f64())
+}
+
+/// Annual ACA premium tax credit (cents):
+///   credit = benchmark_premium - applicable_percentage x household_income, floored at 0
+/// (and therefore never more than the benchmark premium). Zero when household income is
+/// below 100% of FPL (Medicaid assumed) or above 400% of FPL (2026 law cliff).
+/// Inputs: household income (= MAGI, see header), family size, annual benchmark premium
+/// (second-lowest-cost silver plan for the family), inflation_index.
+pub fn aca_premium_tax_credit_cents(household_income_cents: i64, family_size: u8, benchmark_premium_cents: i64, inflation_index: f64) -> i64 {
+    let pct_fpl = fpl_percent(household_income_cents, family_size, inflation_index)
+    if pct_fpl < 100.0 || pct_fpl > 400.0 { return 0 }
+    let required = aca_required_contribution_cents(household_income_cents, family_size, inflation_index)
+    pos(pos(benchmark_premium_cents) - required)
 }
 
 // ---------------------------------------------------------------------------------------
