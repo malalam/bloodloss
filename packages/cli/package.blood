@@ -2,8 +2,10 @@ Package {
     name: "planner.cli"
     version: "0.1.0"
     entry: "planner.cli.main"
+    caps: [.Fs, .Stdio, .Env, .Process, .Net, .Tty, .Clock, .Random, .Db, .Scheduler]
     deps: [
         Dep { name: "planner.core", source: .Path { path: "../core" } }
         Dep { name: "planner.engine", source: .Path { path: "../engine" } }
+        Dep { name: "csv", source: .Blood }
     ]
 }

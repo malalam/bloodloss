@@ -237,69 +237,10 @@ pub fn real_cents(cents: i64, inflation_index: f64) -> i64 {
 
 // ───────────────────────────── metrics ─────────────────────────────
 
-/// Aggregate a projection's rows into the key metrics. Definitions (also in docs/qa/feature-status.md):
-///   success                 no Bankrupt row and total shortfall == 0
-///   retirement_age          the run context's retirement age (primary member)
-///   years_to_retirement     retirement_age - start_age (0 if already retired)
-///   portfolio_at_retirement end-of-year total balance of the last Accumulation row; when there
-///                           is no Accumulation row (already retired), the first row's balance
-///   final_balance           last row's total balance
-///   bankruptcy_age          age of the first Bankrupt row (0 = none)
-///   lifelong_taxes          sum of rows' taxes.total_tax_cents
-///   lifelong_penalties      sum of rows' taxes.penalties_cents
-///   lifetime_growth         sum of every AccountYear.growth_cents
-///   lifetime_contributions  sum of rows' contributions_cents
-///   lifetime_withdrawals    sum of rows' withdrawals_cents
-///   total_shortfall         sum of rows' shortfall_cents
-///   retirement_spending     sum of rows' expenses_cents over Retirement-phase rows
-pub fn metrics_of(proj: planner.core.Projection) -> planner.core.Metrics {
-    let m = planner.core.Metrics {}
-    if proj.rows.len() == 0 { return m }
-    m.retirement_age = proj.context.retirement_age
-    m.years_to_retirement = if proj.context.retirement_age > proj.context.start_age { proj.context.retirement_age - proj.context.start_age } else { 0 }
-    let first_balance = proj.rows[0].total_balance_cents
-    let last_accum_balance: i64 = 0
-    let saw_accum = false
-    let bankrupt = false
-    let taxes: i64 = 0
-    let penalties: i64 = 0
-    let growth: i64 = 0
-    let contributions: i64 = 0
-    let withdrawals: i64 = 0
-    let shortfall: i64 = 0
-    let retirement_spending: i64 = 0
-    let final_balance: i64 = 0
-    for r in proj.rows {
-        taxes += r.taxes.total_tax_cents
-        penalties += r.taxes.penalties_cents
-        contributions += r.contributions_cents
-        withdrawals += r.withdrawals_cents
-        shortfall += r.shortfall_cents
-        for a in r.accounts { growth += a.growth_cents }
-        if r.phase == .Accumulation {
-            saw_accum = true
-            last_accum_balance = r.total_balance_cents
-        } else if r.phase == .Retirement {
-            retirement_spending += r.expenses_cents
-        } else {
-            if !bankrupt {
-                bankrupt = true
-                m.bankruptcy_age = r.age
-            }
-        }
-        final_balance = r.total_balance_cents
-    }
-    m.portfolio_at_retirement_cents = if saw_accum { last_accum_balance } else { first_balance }
-    m.final_balance_cents = final_balance
-    m.success = !bankrupt && shortfall == 0
-    m.lifelong_taxes_cents = taxes
-    m.lifelong_penalties_cents = penalties
-    m.lifetime_growth_cents = growth
-    m.lifetime_contributions_cents = contributions
-    m.lifetime_withdrawals_cents = withdrawals
-    m.total_shortfall_cents = shortfall
-    m.retirement_spending_cents = retirement_spending
-    m
+/// The key metrics for a projection: `planner.engine.analyze(plan, proj)` (the same numbers the UI
+/// and the CLI report; definitions live with the engine and in docs/qa/feature-status.md).
+pub fn metrics_of(plan: planner.core.Plan, proj: planner.core.Projection) -> planner.core.Metrics {
+    planner.engine.analyze(plan, proj)
 }
 
 // ───────────────────────────── table & summary ─────────────────────────────
@@ -351,7 +292,7 @@ priv fn bankrupt_suffix(age: u8) -> str {
 
 pub fn render_metrics(plan: planner.core.Plan, proj: planner.core.Projection) -> str {
     let sym = planner.core.currency_symbol(plan.country)
-    let m = metrics_of(proj)
+    let m = metrics_of(plan, proj)
     let out = ""
     let success_text = if m.success {
         "yes".clone()
@@ -359,6 +300,10 @@ pub fn render_metrics(plan: planner.core.Plan, proj: planner.core.Projection) ->
         let a = dollars_whole(m.total_shortfall_cents, sym)
         let b = bankrupt_suffix(m.bankruptcy_age)
         "no — shortfall ${a} in total${b}"
+    } else if m.bankruptcy_age != 0 {
+        "no — portfolio depleted at age ${m.bankruptcy_age}"
+    } else if m.final_balance_cents <= 0 {
+        "no — portfolio ends at ${dollars_whole(m.final_balance_cents, sym)}"
     } else {
         "no".clone()
     }
@@ -418,53 +363,48 @@ pub fn render_summary(plan: planner.core.Plan, proj: planner.core.Projection) ->
 
 // ───────────────────────────── CSV ─────────────────────────────
 
-/// One CSV field per FR-152: spreadsheet-formula neutralisation on text cells (plain numbers are
-/// left alone), RFC 4180 quoting when the field has a comma, quote, CR or LF.
+/// One CSV field per FR-152: spreadsheet-formula neutralisation on text cells (plain numbers
+/// are left alone), then RFC 4180 quoting by Blood's `csv` package (`csv.write_field`).
 pub fn csv_field(s: str) -> str {
-    if s.is_empty() { return "".clone() }
-    let trimmed = s.trim()
-    let numeric = std.num.parse_f64(trimmed) catch {
-        std.Malformed { .. } => return csv_text_field(s),
+    let out = std.bytes.Bytes.new()
+    append_field(mut out, s)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn append_field(mut out: std.bytes.Bytes, s: str) {
+    if s.is_empty() { return }
+    let opts = csv.Options.rfc4180()
+    let numeric = std.num.parse_f64(s.trim()) catch {
+        std.Malformed { .. } => {
+            let c = s.byte(0)
+            let risky = c == '=' || c == '+' || c == '-' || c == '@' || c == '\t' || c == '\r'
+            if risky {
+                let guarded = "'${s}"
+                csv.write_field(mut out, guarded, opts)
+            } else {
+                csv.write_field(mut out, s, opts)
+            }
+            return
+        },
     }
     let _ = numeric
-    csv_quote(s)
+    csv.write_field(mut out, s, opts)
 }
 
-priv fn csv_text_field(s: str) -> str {
-    let c = s.byte(0)
-    let risky = c == '=' || c == '+' || c == '-' || c == '@' || c == '\t' || c == '\r'
-    if risky {
-        let body = "'${s}"
-        return csv_quote(body)
-    }
-    csv_quote(s)
-}
-
-priv fn csv_quote(s: str) -> str {
-    let needs = false
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if b == ',' || b == '"' || b == '\n' || b == '\r' { needs = true }
-    }
-    if !needs { return s.clone() }
-    let out = "\""
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if b == '"' { out.push("\"\"") } else { out.push_byte(b) }
-    }
-    out.push("\"")
-    out
-}
-
-/// Join fields into one CRLF-terminated CSV record.
-pub fn csv_row(fields: Vec<str>) -> str {
-    let out = ""
+priv fn append_row(mut out: std.bytes.Bytes, fields: Vec<str>) {
     for i in 0..fields.len() {
-        if i > 0 { out.push(",") }
-        out.push(csv_field(fields[i]))
+        if i > 0 { out.push_byte(',') }
+        append_field(mut out, fields[i])
     }
-    out.push("\r\n")
-    out
+    out.push_byte(0x0D)
+    out.push_byte(0x0A)
+}
+
+/// Join fields into one CRLF-terminated CSV record (fields quoted by `csv.write_field`).
+pub fn csv_row(fields: Vec<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    append_row(mut out, fields)
+    std.text.from_utf8_lossy(out.view_of())
 }
 
 /// The header labels of the yearly-rows CSV (FR-152: raw numbers, cents and 10-dp rates).
@@ -517,10 +457,15 @@ pub fn account_balances_cell(r: planner.core.YearRow) -> str {
 }
 
 /// Year rows as CSV per FR-152: UTF-8 BOM, CRLF, header first, raw numbers, then a blank line
-/// and a `# key: value` metadata block. Deterministic (no timestamp).
+/// and a `# key: value` metadata block. Field quoting is Blood's `csv.write_field`. Deterministic
+/// (no timestamp).
 pub fn projection_csv(plan: planner.core.Plan, proj: planner.core.Projection) -> str {
-    let out = "\u{FEFF}"
-    out.push(csv_row(csv_header()))
+    let out = std.bytes.Bytes.new()
+    // UTF-8 BOM
+    out.push_byte(0xEF)
+    out.push_byte(0xBB)
+    out.push_byte(0xBF)
+    append_row(mut out, csv_header())
     for r in proj.rows {
         let t = r.taxes
         let f: Vec<str> = []
@@ -555,9 +500,10 @@ pub fn projection_csv(plan: planner.core.Plan, proj: planner.core.Projection) ->
         f.push(fixed_dec(r.cash_return, 10))
         f.push(fixed_dec(r.inflation, 10))
         f.push(account_balances_cell(r))
-        out.push(csv_row(f))
+        append_row(mut out, f)
     }
-    out.push("\r\n")
+    out.push_byte(0x0D)
+    out.push_byte(0x0A)
     let currency = if plan.country == .Us { "USD".clone() } else { "CAD".clone() }
     let name = std.text.show(plan.name)
     let country = plan.country.label()
@@ -565,34 +511,42 @@ pub fn projection_csv(plan: planner.core.Plan, proj: planner.core.Projection) ->
     let sy = std.text.show(proj.context.start_year)
     let ey = std.text.show(proj.context.end_year)
     let rows_n = std.text.show(proj.rows.len())
-    out.push(csv_meta("BloodLoss yearly rows export v1"))
-    out.push(csv_meta("plan: ${name}"))
-    out.push(csv_meta("country: ${country}"))
-    out.push(csv_meta("currency: ${currency}"))
-    out.push(csv_meta("rules_id: ${rules}"))
-    out.push(csv_meta("start_year: ${sy}"))
-    out.push(csv_meta("end_year: ${ey}"))
-    out.push(csv_meta("rows: ${rows_n}"))
-    out.push(csv_meta("units: money in integer cents; rates and the inflation factor are decimals (10 dp); the inflation factor is cumulative with plan start = 1"))
-    out.push(csv_meta("generated by: planner.cli ${VERSION}"))
-    out
+    append_meta(mut out, "BloodLoss yearly rows export v1")
+    append_meta(mut out, "plan: ${name}")
+    append_meta(mut out, "country: ${country}")
+    append_meta(mut out, "currency: ${currency}")
+    append_meta(mut out, "rules_id: ${rules}")
+    append_meta(mut out, "start_year: ${sy}")
+    append_meta(mut out, "end_year: ${ey}")
+    append_meta(mut out, "rows: ${rows_n}")
+    append_meta(mut out, "units: money in integer cents; rates and the inflation factor are decimals (10 dp); the inflation factor is cumulative with plan start = 1")
+    append_meta(mut out, "generated by: planner.cli ${VERSION}")
+    std.text.from_utf8_lossy(out.view_of())
 }
 
-/// One metadata line: `# key: value`, with any CR/LF in the value flattened to spaces so the
-/// block stays one record per line.
-priv fn csv_meta(line: str) -> str {
-    let out = "# "
+/// One metadata line: `# key: value`, CRLF-terminated, with any CR/LF in the text flattened to
+/// spaces so the block stays one record per line.
+priv fn append_meta(mut out: std.bytes.Bytes, line: str) {
+    out.push_byte('#')
+    out.push_byte(' ')
     for i in 0..line.len() {
         let b = line.byte(i)
-        if b == '\r' || b == '\n' { out.push(" ") } else { out.push_byte(b) }
+        if b == '\r' || b == '\n' { out.push_byte(' ') } else { out.push_byte(b) }
     }
-    out.push("\r\n")
-    out
+    out.push_byte(0x0D)
+    out.push_byte(0x0A)
 }
 
 // ───────────────────────────── commands (pure) ─────────────────────────────
 
+/// Largest accepted plan document in bytes (FR-151: reject larger than 1 MB on import).
+pub const MAX_PLAN_BYTES: u64 = 1_048_576
+
 pub fn decode_plan(text: str) -> Result<planner.core.Plan, str> {
+    if text.len() > MAX_PLAN_BYTES {
+        let n = std.text.show(text.len())
+        return .Err("plan document is ${n} bytes; the limit is 1 MB (${MAX_PLAN_BYTES} bytes, FR-151)")
+    }
     let plan = std.json.decode<planner.core.Plan>(text) catch { e => {
         let msg = e.format()
         return .Err("not a valid plan JSON: ${msg}")

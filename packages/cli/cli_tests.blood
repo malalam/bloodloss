@@ -42,13 +42,13 @@ priv fn sample_projection() -> planner.core.Projection {
             planner.core.YearRow {
                 year: 2028, age: 37, phase: .Retirement, total_balance_cents: 210_000
                 accounts: [planner.core.AccountYear { account: 0, balance_cents: 210_000 }]
-                expenses_cents: 60_000, withdrawals_cents: 60_000
+                expenses_cents: 60_000, withdrawals_cents: 60_000, spending_target_cents: 60_000
                 taxes: planner.core.TaxYear { total_tax_cents: 5_000, penalties_cents: 500 }
                 inflation_index: 1.1
             }
             planner.core.YearRow {
                 year: 2029, age: 38, phase: .Bankrupt, total_balance_cents: 0
-                expenses_cents: 60_000, shortfall_cents: 60_000, inflation_index: 1.15
+                expenses_cents: 60_000, shortfall_cents: 60_000, spending_target_cents: 60_000, inflation_index: 1.15
             }
         ]
         context: planner.core.RunContext { start_year: 2026, end_year: 2029, start_age: 35, retirement_age: 37, end_age: 38, rules_id: "test-rules" }
@@ -140,7 +140,8 @@ test "real_cents deflates by the inflation index" {
 }
 
 test "metrics_of agrees with the hand-worked sample" {
-    let m = planner.cli.metrics_of(sample_projection())
+    let plan = planner.core.Plan { accounts: [planner.core.Account { id: "a", name: "A", kind: .Savings, balance_cents: 1_000 }] }
+    let m = planner.cli.metrics_of(plan, sample_projection())
     // context: start age 35, retirement age 37 -> 2 years to retirement
     assert m.retirement_age == 37
     assert m.years_to_retirement == 2
@@ -158,13 +159,14 @@ test "metrics_of agrees with the hand-worked sample" {
     assert m.lifetime_contributions_cents == 10_000
     assert m.lifetime_withdrawals_cents == 60_000
     assert m.total_shortfall_cents == 60_000
-    // only Retirement-phase rows count as retirement spending (2028: 60_000)
-    assert m.retirement_spending_cents == 60_000
+    // planner.engine.analyze: retirement spending = sum of spending_target_cents over every
+    // non-Accumulation row: 2028 (60_000) + 2029 (60_000) = 120_000
+    assert m.retirement_spending_cents == 120_000
     assert !m.success
 }
 
 test "metrics_of on an empty projection is all zeroes" {
-    let m = planner.cli.metrics_of(planner.core.Projection {})
+    let m = planner.cli.metrics_of(planner.core.Plan {}, planner.core.Projection {})
     assert m.retirement_age == 0
     assert m.final_balance_cents == 0
     assert m.bankruptcy_age == 0
@@ -333,7 +335,7 @@ test "validate: broken JSON and broken fields give clear errors (exit 1)" {
     let plan_json = "{\"name\":\"Bad\",\"members\":[{\"name\":\"P\",\"birth_year\":1991,\"retirement_age\":95,\"life_expectancy\":80}]}"
     let out = planner.cli.cmd_validate_json(plan_json)
     assert out.code == 1
-    assert out.stderr.contains("Retirement age must be below life expectancy")
+    assert out.stderr.contains("Retirement age must not be beyond life expectancy")
 }
 
 test "run: text output on the example plan (engine stub gives a 0-row projection)" {
@@ -388,4 +390,31 @@ test "export-csv command equals run --csv" {
     let b = planner.cli.cmd_run_json(json, .Csv)
     assert a.code == 0 && b.code == 0
     assert a.stdout == b.stdout
+}
+
+test "validate: a plan document over 1 MB is rejected (FR-151 import size guard)" {
+    let big = ""
+    for _ in 0..1_100_000 { big.push("x") }
+    assert big.len() > planner.cli.MAX_PLAN_BYTES
+    let out = planner.cli.cmd_validate_json(big)
+    assert out.code == 1
+    assert out.stderr.contains("plan document is")
+    assert out.stderr.contains("the limit is 1 MB")
+    // the same gate protects run and mc (no engine call on an oversized document)
+    let run = planner.cli.cmd_run_json("", .Text)
+    assert run.code == 1
+    assert run.stderr.contains("not a valid plan JSON")
+}
+
+test "validate: a Canadian account kind inside a US plan is rejected (country compatibility)" {
+    let plan_json = "{\"name\":\"Cross\",\"country\":\"Us\",\"members\":[{\"name\":\"P\",\"birth_year\":1991,\"retirement_age\":65,\"life_expectancy\":90}],\"accounts\":[{\"id\":\"r\",\"name\":\"RRSP\",\"kind\":\"Rrsp\",\"balance_cents\":1000}]}"
+    let out = planner.cli.cmd_validate_json(plan_json)
+    assert out.code == 1
+    assert out.stderr.contains("RRSP is not a")
+    assert out.stderr.contains("account type")
+    // and the CA plan with a US 401(k) is rejected the other way round
+    let ca_json = "{\"name\":\"Cross\",\"country\":\"Ca\",\"members\":[{\"name\":\"P\",\"birth_year\":1991,\"retirement_age\":65,\"life_expectancy\":90}],\"accounts\":[{\"id\":\"k\",\"name\":\"401k\",\"kind\":\"Traditional401k\",\"balance_cents\":1000}]}"
+    let out2 = planner.cli.cmd_validate_json(ca_json)
+    assert out2.code == 1
+    assert out2.stderr.contains("account type")
 }
