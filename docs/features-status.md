@@ -25,6 +25,8 @@ real GPU window — recorded as a QA limitation).
 
 Last updated: commit `3e993b1` (CLI `--scenario` on run/export-csv + CSV `# scenario` metadata; QA doc at `3e993b1`: 352 passed, qa 80, cli 36, ui 52) on `d68920d` (CA penalty dispatch test). `blood check` ok; **`blood test` 352 picked → 352 passed, 0 failed, 0 skipped**; engine version 0.3.0. QA verdict column: **33 ✅ verified / 64 ◐ partial / 2 ⏸ deferred / 21 ⬜ not started / 0 ✖**.
 
+**Canada M4 implementation vs remaining review notes (architect `dd94d3b`):** implemented end to end in the engine, CLI and UI (`ca-2026.v1`, `docs/methodology.md` §11) — federal + 13 provincial/territorial tables, age amounts, CPP/OAS + recovery tax (`TaxYear.oas_clawback_cents`), RRIF/RRSP minimums, limits, even-split couple (`TaxSettings.income_splitting`), country/province selector + CPP/OAS fields in the UI. Closed since the first review: OAS clawback mapped into `TaxYear`, couple split no longer reuses MFJ, `FilingStatus` comment fixed (`1c2d8df`), CSV labels country-aware (`Net Income (cents)` / `Provincial Tax (cents)`, `a40444b`), early-penalty country routing (`e2adc76`), `MultiSummary` country/province (`98bb41a`), visual top-bar inset (`44827be`). Remaining notes: provincial/net-income labeling on the remaining UI/export surfaces, single-primary province + couple scope (one province per CA tax unit, primary member's; single member simulated), M4 fixture coverage (7 CA acceptance fixtures + 8 rule oracles).
+
 On `main` (commit `da2b019`, engine `98bb41a`, engine version **0.3.0**): `planner.core` (plan
 model incl. `Province`, Canada member fields `province` / `cpp_*` / `oas_*`, US `ss_*`,
 `GlidePath`, `WithdrawalStrategy`, `RothConversion`, `Account.contribution_end_age` /
