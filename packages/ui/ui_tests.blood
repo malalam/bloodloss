@@ -980,3 +980,50 @@ test "Monte Carlo region label follows the summary's country and province" {
         .None => assert false
     }
 }
+
+test "the Report tab renders a light print-friendly report (FR-153)" {
+    let s = demo_state()
+    s.tab = .Report
+    let lines = report_input_lines(s)
+    assert lines.len() > 8u64
+    assert lines[0u64].contains("Plan: Demo plan")
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(32768, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(cov) = scene.rect_of(ui.key("root").child("main").child("body").child("report").child("report_cover")) else { assert false; return }
+    assert cov.h > 40.0
+    let .Some(inp) = scene.rect_of(ui.key("root").child("main").child("body").child("report").child("report_inputs")) else { assert false; return }
+    assert inp.h > 100.0
+    // Monte Carlo plans get the summary cards and the bands table
+    apply(mut s, .Set("sim.sims".clone(), "8".clone()))
+    apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    let scene2 = ui.Scene.open<Msg>(32768, 1200.0, 800.0)
+    scene2.prefer(.Instant)
+    let _ = scene2.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(mct) = scene2.rect_of(ui.key("root").child("main").child("body").child("report").child("report_mc_table")) else { assert false; return }
+    assert mct.h > 60.0
+    // a plan with no projection shows the calm empty note
+    let blank = State {}
+    blank.tab = .Report
+    let scene3 = ui.Scene.open<Msg>(32768, 1200.0, 800.0)
+    scene3.prefer(.Instant)
+    let _ = scene3.step_with(blank, mut shell, ui.OutlineText {}, draw)
+    let .Some(em) = scene3.rect_of(ui.key("root").child("main").child("body").child("report").child("report_empty")) else { assert false; return }
+    assert em.h > 20.0
+}
+
+test "opening the explain dialog moves keyboard focus to its Close button (FR-164)" {
+    let p = demo_state()
+    let shell = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(p, mut shell, ui.OutlineText {}, draw)
+    let card_id = ui.key("root").child("main").child("body").child("split").child("summary").child("cards").child("c_retire")
+    scene.input_with(mut p, .Activate { id: card_id }, draw, web_on)
+    assert p.explain == .Some(0u64)
+    let _ = scene.step_with(p, mut shell, ui.OutlineText {}, draw)
+    assert scene.focused() == explain_close_id()
+    apply(mut p, .ExplainClose)
+    assert p.explain is .None
+}

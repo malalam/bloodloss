@@ -250,11 +250,11 @@ fn ui_divider(mut v: ui.View<Msg>, key: str, dark: bool) {
 
 /// Tab strip index helpers.
 pub fn tab_index(t: Tab) -> u64 {
-    match t { .Plan => 0u64, .Results => 1u64, .Methodology => 2u64, .Help => 3u64 }
+    match t { .Plan => 0u64, .Results => 1u64, .Methodology => 2u64, .Help => 3u64, .Report => 4u64 }
 }
 
 pub fn tab_at(ix: u64) -> Tab {
-    match ix { 0u64 => .Plan, 1u64 => .Results, 2u64 => .Methodology, _ => .Help }
+    match ix { 0u64 => .Plan, 1u64 => .Results, 2u64 => .Methodology, 3u64 => .Help, _ => .Report }
 }
 
-pub const TAB_LABELS: [str; 4] = ["Plan", "Results", "Methodology", "Help"]
+pub const TAB_LABELS: [str; 5] = ["Plan", "Results", "Methodology", "Help", "Report"]

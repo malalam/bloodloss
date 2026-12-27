@@ -132,6 +132,7 @@ fn section_head(mut v: ui.View<Msg>, ix: u64, title: str, summary: str, open: bo
     let st = st_section_head(mut v, dark)
     v.row("shead", ui.Box { style: st, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
         v.on_click(Msg.ToggleSection(ix))
+        v.describe_click_label(if open { "Collapse ${title}" } else { "Expand ${title}" })
         let t = pal_of(dark)
         let chev_st = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD), color: .Some(t.accent) })
         v.label_styled(if open { "▾" } else { "▸" }, chev_st)

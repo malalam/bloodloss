@@ -121,15 +121,25 @@ pub fn apply(mut s: State, move msg: Msg) {
     }
 }
 
-/// Native `on` for `ui.app.run`: applies the message and discards commands.
-pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    let _ = cmds.len()
-    apply(mut s, move msg)
+/// Focus target of the explain dialog's Close button (used to move keyboard focus into the modal).
+pub fn explain_close_id() -> ui.Id {
+    ui.key("root").child("explain_backdrop").child("explain_dialog").child("actions").child("close")
 }
 
-/// Web `on` for `ui.web.Surface`: applies the message and returns the commands unchanged.
-pub fn web_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+/// Native `on` for `ui.app.run`: applies the message; opening the explain panel moves focus to
+/// its Close button so keyboard users land inside the dialog.
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let wants_focus = msg is .Explain(_)
     apply(mut s, move msg)
+    if wants_focus { cmds.focus(explain_close_id()) }
+}
+
+/// Web `on` for `ui.web.Surface`: applies the message and returns the commands (with the same
+/// dialog focus move).
+pub fn web_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let wants_focus = msg is .Explain(_)
+    apply(mut s, move msg)
+    if wants_focus { cmds.focus(explain_close_id()) }
     move cmds
 }
 
@@ -502,7 +512,7 @@ fn apply_tax(mut s: State, key: str, parts: Vec<str>, text: str) {
             .Some(c) => s.plan.tax.aca_benchmark_premium_cents = c
             .None => {}
         }
-        "aca_family" => match int_or_err(mut s, key, text, 1, 12) {
+        "aca_family" => match int_or_err(mut s, key, text, 1, 15) {
             .Some(n) => s.plan.tax.aca_family_size = n.to_u8()
             .None => {}
         }

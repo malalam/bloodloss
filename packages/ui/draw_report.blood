@@ -1,0 +1,218 @@
+/// FR-153 report view: a print-friendly, light-palette report of the plan — cover, inputs,
+/// headline figures, tables and methodology. Draws with the light palette and no motion so the
+/// page reads like a printed report; the web build can print the page from the browser.
+namespace planner.ui
+
+/// Text lines describing the plan inputs for the report.
+pub fn report_input_lines(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    let p = s.plan
+    let sym = planner.core.currency_symbol(p.country)
+    out.push("Plan: ${p.name} · ${planner.core.Country.label(p.country)}${report_province(s)} · currency ${sym}")
+    out.push("Start: ${p.start_year}-${p.start_month} · strategy: ${profile_strategy_text(s)} · leftover: ${match p.leftover { .Spend => "Spend", .Save => "Save" }}")
+    for m in p.members {
+        let line = "Member: ${m.name} · born ${m.birth_year}-${m.birth_month} · retires at ${m.retirement_age} · life expectancy ${m.life_expectancy} · salary ${planner.core.format_money(m.salary_cents, sym)}/yr"
+        out.push(line)
+    }
+    let acc_n: u64 = 0
+    for a in p.accounts {
+        if !a.disabled {
+            acc_n += 1u64
+            out.push("Account: ${a.name} (${planner.core.AccountKind.label(a.kind)}) · ${planner.core.format_money(a.balance_cents, sym)} · ${planner.core.format_rate(a.percent_bonds / 100.0, 0)}% bonds")
+        }
+    }
+    for i in p.incomes {
+        if !i.disabled {
+            out.push("Income: ${i.name} (${planner.core.IncomeKind.label(i.kind)}) · ${planner.core.format_money(i.amount_cents, sym)} ${frequency_word(i.frequency)} · from ${timepoint_text(i.start)}")
+        }
+    }
+    match p.spending.mode {
+        .WithdrawalRate => out.push("Retirement spending: withdrawal rate ${planner.core.format_rate(p.spending.withdrawal_rate, 1)}% of the portfolio at retirement"),
+        .Amount => out.push("Retirement spending: ${planner.core.format_money(p.spending.annual_cents, sym)}/yr in today's dollars (${p.spending.steps.len()} age-based step(s))"),
+    }
+    for e in p.expenses {
+        if !e.disabled {
+            out.push("Expense: ${e.name} · ${planner.core.format_money(e.amount_cents, sym)} ${frequency_word(e.frequency)} · from ${timepoint_text(e.start)}")
+        }
+    }
+    for d in p.debts {
+        if !d.disabled {
+            out.push("Debt: ${d.name} · ${planner.core.format_money(d.balance_cents, sym)} at ${planner.core.format_rate(d.apr, 2)}% · ${planner.core.format_money(d.monthly_payment_cents, sym)}/mo")
+        }
+    }
+    for a in p.physical_assets {
+        if !a.disabled {
+            out.push("Asset: ${a.name} · purchase ${planner.core.format_money(a.purchase_price_cents, sym)} · appreciation ${planner.core.format_rate(a.appreciation_rate, 1)}%/yr")
+        }
+    }
+    for r in p.contribution_rules {
+        if !r.disabled {
+            let amount = match r.amount {
+                .DollarAmount { cents } => "${planner.core.format_money(cents, sym)}/yr".clone()
+                .PercentRemaining { percent } => "${planner.core.format_rate(percent / 100.0, 1)}% of surplus".clone()
+                .Unlimited => "statutory limits".clone()
+            }
+            out.push("Contribution rule: ${r.account_id} · ${amount} · rank ${r.rank}")
+        }
+    }
+    for c in p.roth_conversions {
+        if c.enabled {
+            let amount = match c.amount {
+                .FixedAmount { cents } => "${planner.core.format_money(cents, sym)}/yr".clone()
+                .FillBracket { rate } => "fill bracket up to ${planner.core.format_rate(rate, 1)}%".clone()
+            }
+            out.push("Roth conversion: ages ${c.from_age}–${c.to_age} · ${amount}")
+        }
+    }
+    let m = p.market
+    out.push("Market: stocks ${planner.core.format_rate(m.stock_return, 1)}% (yield ${planner.core.format_rate(m.stock_yield, 1)}%) · bonds ${planner.core.format_rate(m.bond_return, 1)}% (yield ${planner.core.format_rate(m.bond_yield, 1)}%) · cash ${planner.core.format_rate(m.cash_return, 1)}% · inflation ${planner.core.format_rate(m.inflation, 1)}%")
+    match p.glide_path {
+        .Some(g) => out.push("Glide path: bond allocation shifts to ${planner.core.format_rate(g.target_bond_percent / 100.0, 0)}% by age ${g.end_age}")
+        .None => {}
+    }
+    let taxline = "Tax: ${profile_filing_text(s)} · flat sub-national rate ${planner.core.format_rate(p.tax.state_tax_rate, 1)}%"
+    out.push(taxline)
+    if p.include_medicare { out.push("Health: Medicare Part B+D premiums included from age 65".clone()) }
+    if p.include_aca_credit { out.push("Health: ACA premium tax credit included before 65 (benchmark ${planner.core.format_money(p.tax.aca_benchmark_premium_cents, sym)}/yr, family ${p.tax.aca_family_size})".clone()) }
+    out.push("Simulation: ${simulation_word(p.simulation.mode)} · ${report_mode(s)}")
+    out.push("Checks: ${s.issues.len()} plan issue(s) · ${limit_warnings(s).len()} contribution-limit warning(s)")
+    let _ = acc_n
+    move out
+}
+
+fn report_mode(s: State) -> str {
+    match s.plan.simulation.mode {
+        .FixedReturns => "fixed returns".clone()
+        .StochasticReturns => "stochastic (seed ${s.plan.simulation.seed})".clone()
+        .MonteCarloStochastic => "Monte Carlo (${s.plan.simulation.sims} runs, seed ${s.plan.simulation.seed})".clone()
+        .HistoricalReturns | .MonteCarloHistorical => "historical backtest (unavailable)".clone()
+    }
+}
+
+fn report_province(s: State) -> str {
+    match s.projection.context.province {
+        .Some(p) => if s.plan.country is .Ca { " · ${province_label(p)}".clone() } else { "".clone() }
+        .None => "".clone()
+    }
+}
+
+fn frequency_word(f: planner.core.Frequency) -> str {
+    match f { .OneTime => "one-time", .Yearly => "/yr", .Quarterly => "/quarter", .Monthly => "/mo", .Biweekly => "/2wk", .Weekly => "/wk" }
+}
+
+fn profile_strategy_text(s: State) -> str {
+    match s.plan.strategy {
+        .FixedAge { age } => "retire at ${age}".clone()
+        .SwrTarget { rate } => "retire at ${planner.core.format_rate(rate, 1)}% withdrawal rate".clone()
+    }
+}
+
+fn profile_filing_text(s: State) -> str {
+    let f = match s.plan.tax.filing_status { .Single => "Single", .MarriedFilingJointly => "Married filing jointly", .HeadOfHousehold => "Head of household" }
+    if s.plan.country is .Ca && s.plan.tax.income_splitting { "${f} · even income split".clone() } else { f.clone() }
+}
+
+fn simulation_word(m: planner.core.SimulationMode) -> str {
+    match m {
+        .FixedReturns => "fixed returns".clone()
+        .StochasticReturns => "stochastic (seeded)".clone()
+        .MonteCarloStochastic => "Monte Carlo (stochastic)".clone()
+        .HistoricalReturns => "historical backtest".clone()
+        .MonteCarloHistorical => "Monte Carlo (historical)".clone()
+    }
+}
+
+fn report_line(mut v: ui.View<Msg>, key: str, text: str, dark: bool) {
+    v.text(key, text, st_body(mut v, dark))
+}
+
+pub fn draw_report_tab(s: State, mut v: ui.View<Msg>, vp: ui.Size) {
+    // The report always uses the light palette, whatever the app theme is.
+    let dark = false
+    let w = full_chart_width(vp)
+    v.scroll("report", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+        let cover_st = st_card(mut v, dark)
+        v.col("report_cover", ui.Box { style: cover_st, gap: 6.0 }) { mut v =>
+            v.label_styled("BloodLoss — retirement plan report", st_title(mut v, dark))
+            v.label_styled(s.plan.name, st_h2(mut v, dark))
+            let rules = if s.projection.context.rules_id.is_empty() { "-" } else { s.projection.context.rules_id }
+            v.label_styled("Mode ${report_mode(s)} · Rules ${rules} · ${profiles_stamp(s)}", st_muted(mut v, dark))
+            v.label_styled("Planning estimates only — not tax, legal or investment advice. Nominal dollars; figures are projections from the plan's market assumptions.", st_muted(mut v, dark))
+        }
+        let inputs_st = st_card(mut v, dark)
+        let lines = report_input_lines(s)
+        v.col("report_inputs", ui.Box { style: inputs_st, gap: 4.0 }) { mut v =>
+            v.label_styled("Plan inputs", st_h2(mut v, dark))
+            for i in 0..lines.len() { report_line(mut v, "in", lines[i], dark) }
+        }
+        if s.mc is .Some(mc) {
+            v.col("report_figs", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
+                v.label_styled("Monte Carlo summary", st_h2(mut v, dark))
+                draw_mc_cards(s, mc, mut v, dark)
+            }
+            draw_report_mc_table(s, mc, mut v, dark)
+        } else if !s.has_projection {
+            v.col("report_empty", ui.Box { style: st_card(mut v, dark), gap: 4.0 }) { mut v =>
+                v.label_styled("No projection in this plan", st_h2(mut v, dark))
+                if !s.blocked.is_empty() { v.label_styled(s.blocked, st_warn(mut v, dark)) }
+            }
+        } else {
+            v.col("report_figs", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
+                v.label_styled("Headline figures", st_h2(mut v, dark))
+                draw_metric_cards(s, mut v, dark)
+            }
+            draw_year_table(s, mut v, dark)
+        }
+        let meth_st = st_card(mut v, dark)
+        v.col("report_method", ui.Box { style: meth_st, gap: 4.0 }) { mut v =>
+            v.label_styled("Methodology", st_h2(mut v, dark))
+            report_line(mut v, "m1", "Monthly ledger with annual tax settlement. Each account earns its allocation's blended return (bonds vs stocks; cash for savings). Contributions follow the rules in rank order; withdrawals follow the plan's withdrawal order; spending is the withdrawal-rate or amount target grossed up for tax.", dark)
+            report_line(mut v, "m2", "Headline figures come from planner.engine.analyze; the plan check comes from planner.core.validate. Portfolio at retirement = balances at the start of the calendar year retirement begins. Success = reaches the retirement age with no spending shortfall in any year.", dark)
+            report_line(mut v, "m3", "Taxes use the year-versioned rule tables: planner.us for United States federal rules, planner.ca for Canadian federal and provincial rules (RRSP/RRIF minimums, CPP/OAS). Monte Carlo figures are percentiles and probabilities over the seeded runs.", dark)
+            let constants = "Engine ${planner.engine.engine_version()} · US rules ${planner.us.rules_id()} · CA rules ${planner.ca.rules_id()} · default return scenario spread ±${planner.core.format_rate(planner.engine.DEFAULT_SCENARIO_SPREAD, 1)} pts"
+            report_line(mut v, "m4", constants, dark)
+            let _ = w
+        }
+    }
+}
+
+fn profiles_stamp(s: State) -> str {
+    let country = match s.plan.country { .Us => "United States".clone(), .Ca => "Canada".clone() }
+    "${country} · Start ${s.plan.start_year}-${s.plan.start_month} · Scenario ${scenario_name(s.scenario)}"
+}
+
+/// Compact Monte Carlo bands table for the report.
+fn draw_report_mc_table(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, dark: bool) {
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let yrs = mc.years
+    let st = st_card(mut v, dark)
+    v.col("report_mc_table", ui.Box { style: st, gap: 6.0 }) { mut v =>
+        v.label_styled("Monte Carlo — yearly bands (${mc.runs} runs)", st_h2(mut v, dark))
+        let head_st = st_table_head(mut v, dark)
+        v.row("th", ui.Box { style: head_st, h: .Hug, gap: 4.0 }) { mut v =>
+            let hl = st_caption(mut v, dark)
+            let hr = st_num_header(mut v, dark)
+            tcell(mut v, "year", "Year", MC_YEAR, hl)
+            tcell(mut v, "age", "Age", MC_AGE, hr)
+            tcell(mut v, "mean", "Mean balance", MC_MEAN, hr)
+            tcell(mut v, "p10", "P10", MC_P10, hr)
+            tcell(mut v, "p50", "P50", MC_P50, hr)
+            tcell(mut v, "p90", "P90", MC_P90, hr)
+            tcell(mut v, "tax", "Mean taxes", MC_TAX, hr)
+        }
+        for i in 0..yrs.len() {
+            let num = st_num(mut v, dark)
+            let body = st_body(mut v, dark)
+            let row_st = st_zebra(mut v, dark, i)
+            v.row_ix(i, ui.Box { style: row_st, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                tcell(mut v, "year", "${yrs[i].year}", MC_YEAR, body)
+                tcell(mut v, "age", "${yrs[i].age}", MC_AGE, num)
+                tcell(mut v, "mean", planner.core.format_compact(yrs[i].mean_balance_cents, sym), MC_MEAN, num)
+                tcell(mut v, "p10", planner.core.format_compact(yrs[i].p10_balance_cents, sym), MC_P10, num)
+                tcell(mut v, "p50", planner.core.format_compact(yrs[i].p50_balance_cents, sym), MC_P50, num)
+                tcell(mut v, "p90", planner.core.format_compact(yrs[i].p90_balance_cents, sym), MC_P90, num)
+                tcell(mut v, "tax", planner.core.format_compact(yrs[i].mean_taxes_cents, sym), MC_TAX, num)
+            }
+        }
+    }
+}

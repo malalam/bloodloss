@@ -162,6 +162,7 @@ fn metric_card(mut v: ui.View<Msg>, key: str, title: str, value: str, sub: str, 
     })
     v.col(key, ui.Box { style: st, w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
         v.on_click(Msg.Explain(fig))
+        v.describe_click_label("Explain ${title}")
         v.label_styled(title, st_caption(mut v, dark))
         v.text("v", value, st_metric(mut v, dark))
         let sub_st = if tone == 1u64 { st_ok(mut v, dark) } else if tone == 2u64 { st_danger(mut v, dark) } else if tone == 3u64 { st_warn(mut v, dark) } else { st_muted(mut v, dark) }

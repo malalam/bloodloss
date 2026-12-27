@@ -18,6 +18,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                     .Results => draw_results_tab(s, mut v, dark, tk, vp)
                     .Methodology => draw_methodology_tab(s, mut v, dark)
                     .Help => draw_help_tab(s, mut v, dark)
+                    .Report => draw_report_tab(s, mut v, vp)
                 }
             }
             draw_footer(s, mut v, dark)

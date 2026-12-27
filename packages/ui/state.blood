@@ -3,7 +3,7 @@
 namespace planner.ui
 
 @derive(Copy, Eq, Show)
-pub enum Tab { Plan, Results, Methodology, Help }
+pub enum Tab { Plan, Results, Methodology, Help, Report }
 
 /// One in-progress text edit: while a draft exists for a field key the form shows the raw
 /// text the user typed instead of the canonical formatting of the stored value.
