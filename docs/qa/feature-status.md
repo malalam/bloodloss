@@ -38,7 +38,7 @@ FINAL snapshot at `a7a0747` + QA commits (CLI country-aware CSV labels; 13-provi
 | Suite | Result |
 |---|---|
 | `blood check` (workspace) | ok |
-| `blood test` (whole workspace) | 348 picked · **348 passed · 0 failed · 0 skipped** |
+| `blood test` (whole workspace) | 349 picked · **349 passed · 0 failed · 0 skipped** |
 | `blood test packages/cli` | 34 passed, 0 failed |
 | `blood test packages/qa` | 79 passed, 0 failed, 0 skipped |
 | `blood test packages/ui` (headless UI, thing3) | 52 passed, 0 failed |
