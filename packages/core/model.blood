@@ -286,7 +286,11 @@ pub struct TaxSettings {
     /// OAS means-test income halved); HeadOfHousehold is treated as Single for Canada.
     pub filing_status: FilingStatus = .Single,
     /// Flat placeholder state rate on ordinary income; full state modules are a later slice.
+    /// Ignored for Canada (the province comes from `members[0].province`).
     pub state_tax_rate: f64 = 0.0,
+    /// Canada: prior-year net income for the first simulated year's OAS recovery tax.
+    /// `None` lets the engine fall back to the first year's own net income.
+    pub prior_year_income_cents: Option<i64> = .None,
 }
 
 @derive(Copy, Eq, Show, std.Json)

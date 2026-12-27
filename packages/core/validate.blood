@@ -58,11 +58,12 @@ pub fn validate(plan: Plan) -> Vec<Issue> {
         if !account_matches_country(a.kind, plan.country) {
             issues.push(issue("account ${a.id}", "${a.kind.label()} is not a ${plan.country} account type"))
         }
-        if a.cost_basis_cents is .Some(cb) && (cb < 0 || cb > a.balance_cents) {
-            issues.push(issue("account ${a.id}", "Cost basis must be between 0 and the balance"))
+        // Basis may exceed the balance (an underwater position): realized losses are allowed.
+        if a.cost_basis_cents is .Some(cb) && cb < 0 {
+            issues.push(issue("account ${a.id}", "Cost basis cannot be negative"))
         }
-        if a.contribution_basis_cents is .Some(cb) && (cb < 0 || cb > a.balance_cents) {
-            issues.push(issue("account ${a.id}", "Contribution basis must be between 0 and the balance"))
+        if a.contribution_basis_cents is .Some(cb) && cb < 0 {
+            issues.push(issue("account ${a.id}", "Contribution basis cannot be negative"))
         }
     }
     // incomes

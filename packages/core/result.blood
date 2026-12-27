@@ -14,7 +14,10 @@ pub struct TaxYear {
     pub federal_tax_cents: i64 = 0,
     pub capital_gains_tax_cents: i64 = 0,
     pub niit_cents: i64 = 0,
+    /// Sub-national tax: US flat state tax, or Canada provincial/territorial tax.
     pub state_tax_cents: i64 = 0,
+    /// Canada: OAS recovery tax (clawback) included in `total_tax_cents`.
+    pub oas_clawback_cents: i64 = 0,
     pub payroll_tax_cents: i64 = 0,
     pub penalties_cents: i64 = 0,
     pub total_tax_cents: i64 = 0,
