@@ -13,7 +13,7 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
 > Last review: commit `98bb41a` (engine: opt-in Medicare/IRMAA + ACA credit, MultiSummary
 > country/province) on QA `e1d7e94`; `us-federal-2026.v1`, `ca-2026.v1`. `blood check` ok;
-> `blood test` → **315 picked: 315 passed, 0 failed, 0 skipped**.
+> `blood test` → **319 picked: 319 passed, 0 failed, 0 skipped** (ui 45). Engine version **0.3.0** (`5ba29fb`).
 > Implemented: `planner.core` (Province + Canada member fields incl. `ss_*`, `GlidePath`,
 > `WithdrawalStrategy`, `RothConversion`, `Account.contribution_end_age` /
 > `employer_contributions_roth`, `TaxSettings.prior_year_income_cents` / `income_splitting` /

@@ -563,7 +563,7 @@ What exists in `planner.engine` today (`packages/engine/` — **implemented, eng
 
 | Function | Status | Contract |
 |---|---|---|
-| `engine_version() -> str` | works | `"0.2.0"` (the UI footer/help and the CLI report show it) |
+| `engine_version() -> str` | works | `"0.3.0"` (M4 Canada + P2 features, `5ba29fb`) (the UI footer/help and the CLI report show it) |
 | `project_fixed(plan) -> planner.core.Projection` | works | deterministic fixed-return monthly projection using `plan.market`; tax via `planner.us` (US) or `planner.ca` (Canada) — both countries run (commit `a20c746`). **Fixed-provider gate**: only `simulation.mode == FixedReturns` runs (plus historical modes, which are then rejected); `StochasticReturns` / `MonteCarloStochastic` are rejected as `mode-mismatch:use-stochastic-entry` (use `project_single` / `project_many`). A rejected plan returns an empty projection whose `context.rules_id` is the rejection tag (`"unsupported-simulation-mode:historical"`, `"mode-mismatch:use-stochastic-entry"`, `"rejected:short-rate-path"`) |
 | `project_single(plan) -> planner.core.Projection` | works | follows `plan.simulation.mode`: `FixedReturns` → fixed; `StochasticReturns` → one seeded trial (trial 0, `plan.simulation.seed`); `MonteCarloStochastic` → rejected `mode-mismatch:use-project-many`; `HistoricalReturns` → rejected `unsupported-simulation-mode:historical` |
 | `project_fixed_detailed(plan) -> DetailedProjection` | works | the same + `settlements: Vec<SettlementNote>` — one `{ year, passes, residual_cents }` per tax year (FR-101) |
@@ -856,11 +856,11 @@ commit `325d810`) and `planner.core.minimal_plan()`; `planner.core.templates()` 
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace (315 picked, **315 passed, 0 failed, 0 skipped** at `98bb41a`).
+  the whole workspace (319 picked, **319 passed, 0 failed, 0 skipped** at `5d7c7c7`, ui 45).
   `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
   `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests
   and return-scenario tests) + `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`,
-  `packages/ui/ui_tests.blood` (headless, 41), `packages/qa/qa_tests.blood` (fixtures + invariants +
+  `packages/ui/ui_tests.blood` (headless, 45), `packages/qa/qa_tests.blood` (fixtures + invariants +
   oracles).
 - **Independent QA fixtures** live in `fixtures/<name>/` (QA-owned): `plan.json` (a `Plan`) and
   `expected.json` — a `planner.qa.Expected` shape with the hand arithmetic in `arithmetic`, a

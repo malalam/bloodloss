@@ -2,10 +2,10 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `98bb41a` (engine 0.2.0 + Canada + scenarios + age-65+ credits + explainability +
-plans/templates + opt-in Medicare/ACA): the shared screens (`packages/ui`), the native desktop
-entry (`apps/native`) and the browser build (`apps/web`, Wasm) are on `main`; `blood check` passes;
-`blood test` → 315 picked, 315 passed, 0 failed, 0 skipped; the UI headless suite has 41 tests.
+Status at commit `5d7c7c7` (engine **0.3.0**): the shared screens (`packages/ui`), the native
+desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm) are on `main`; `blood
+check` passes; `blood test` → 319 picked, 319 passed, 0 failed, 0 skipped; the UI headless suite
+has 45 tests.
 
 **Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
 and flows below are unchanged; the look is:
@@ -80,7 +80,7 @@ memory for the session only** — there is no file save/load and no persistence 
 |---|---|
 | **Top bar** | **BloodLoss** title · **Plan name** field (edits `plan.name` live) · the four tabs **Plan · Results · Methodology · Help** · the status line (last action's feedback) · **"N to fix"** badge (inline field validation errors) · **"N plan check"** badge (`planner.core.validate` issues) · **Light/Dark** theme toggle (shows the theme it switches to) · **Load demo** · **Save** · **Load** · **Reset** |
 | **Body** | The active tab, or the **import preview dialog** ("Load this plan?") while a loaded file waits for confirmation |
-| **Footer** | "Planning estimates only — not tax, legal or investment advice.  Nominal dollars ($)  ·  United States  ·  Start 2026-1  ·  <Fixed returns | Stochastic (seed S) | Monte Carlo (N runs, seed S)>  ·  Scenario <Conservative | Expected | Optimistic>  ·  Rules <rules_id>" (rules id `us-federal-2026.v1` or `ca-2026.v1`) |
+| **Footer** | "Planning estimates only — not tax, legal or investment advice.  Nominal dollars ($)  ·  United States [· Province]  ·  Start 2026-1  ·  <Fixed returns | Stochastic (seed S) | Monte Carlo (N runs, seed S)>  ·  Scenario <Conservative | Expected | Optimistic>  ·  Rules <rules_id>" (Canada adds the province; rules id `us-federal-2026.v1` or `ca-2026.v1`) |
 
 The dark theme is the default; **Light/Dark** switches the palette for the session.
 
@@ -126,9 +126,11 @@ assets, rules) an **Off** toggle that disables the item without deleting it.
   (with a target withdrawal rate). *The engine currently retires at the fixed age; an SWR-target
   strategy falls back to the member's retirement age (planned).*
 - **Members** (**Add member** / **Remove**): **Name**, **Birth month**, **Birth year**,
-  **Retirement age**, **Life expectancy**, **Salary $/yr** (today's dollars), **Real raise %/yr**.
-  The first member is the primary: ages, retirement and life-expectancy time points and the
-  simulation horizon refer to it.
+  **Retirement age**, **Life expectancy**, **Salary $/yr** (today's dollars), **Real raise %/yr**;
+  for US plans also **Social Security $/yr at FRA (0 = none)**, **SS claim age (62-70)** and the
+  benefit kind (**Retired worker / Spouse / Survivor**) — the engine pays that benefit from the
+  claim age with the early/late adjustment. The first member is the primary: ages, retirement and
+  life-expectancy time points and the simulation horizon refer to it.
 
 ### 3.1a "Prepare your simulation" checklist and warnings
 
@@ -145,6 +147,15 @@ success)"), with suggestions such as "Retire two or more years later than age N"
 target withdrawal rate below R%", "Spend less in retirement: lower the withdrawal rate below R%"
 or "…lower the annual amount (currently $X)", "Add a contribution rule in Contribution rules"
 and "Contribute more, or add a contribution rule with a higher amount or % of surplus".
+
+### 3.1b Roth conversions (US plans — "Roth conversions" section)
+
+The eighth Plan section **Roth conversions** (Canadian plans ignore these rules; a note says so):
+**Add rule** / **Remove** / **Off** toggle per rule — **From (pre-tax account)** dropdown (or "First
+enabled pre-tax" when blank), **To (Roth account)** dropdown (or "First enabled Roth"), **From
+age**, **To age**, and the amount rule **Fixed amount** (`cents`) or **Fill bracket up to rate %**
+(converts as much as keeps the top ordinary marginal rate at or below that US bracket). The yearly
+table gains a **Roth conv** column; conversions happen at year-end (see methodology §10.11).
 
 ### 3.2 Accounts
 
@@ -221,8 +232,9 @@ the target at that age, then held (Savings accounts ignore it).
 ### 3.8 Tax & simulation
 
 **Filing status** (Single / Married filing jointly / Head of household), **Flat state tax rate
-%**, **Prior-year income $ (OAS clawback)** (Canada year-1 OAS recovery tax input; blank = none),
-and **Simulation mode** tabs: **Fixed returns / Stochastic / Monte Carlo** (written to
+%**, **Taxed as a couple — even income split** switch (Canada: writes `tax.income_splitting`;
+ignored for US), **Prior-year income $ (OAS clawback)** (Canada year-1 OAS recovery tax input;
+blank = none), and **Simulation mode** tabs: **Fixed returns / Stochastic / Monte Carlo** (written to
 `plan.simulation.mode`). The screen routes by mode: Fixed returns → one deterministic path;
 Stochastic → one seeded trial (trial 0 with the plan's **Random seed**); Monte Carlo →
 `project_many` with the plan's **Runs (Monte Carlo)** and **Random seed**. Historical backtest
