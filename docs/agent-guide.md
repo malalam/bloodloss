@@ -624,17 +624,17 @@ command name is `args[0]`, as shown above.
 | Command | Behaviour |
 |---|---|
 | `example` | Prints a realistic demo plan (`planner.core.demo_us()`) as pretty JSON to stdout. No arguments. |
-| `validate <plan.json>` | Decodes the file, checks `schema_version == 1`, then runs `planner.core.validate`. Valid: prints `valid: <name> — <Country>, N member(s), N account(s), N income(s), N expense(s), N debt(s), N contribution rule(s)` and exits 0. Invalid: prints one `error: <field>: <message>` line per problem plus `<n> problem(s) found; the plan is not valid` to **stderr** and exits 1. A JSON syntax/type error prints `error: not a valid plan JSON: <details>` and exits 1. |
+| `validate <plan.json>` | Decodes the file (documents over **1 MB = 1,048,576 bytes** are rejected — FR-151), checks `schema_version == 1`, then runs `planner.core.validate`. Valid: prints `valid: <name> — <Country>, N member(s), N account(s), N income(s), N expense(s), N debt(s), N contribution rule(s)` on stdout and exits 0. Invalid: prints one `error: <field>: <message>` line per problem plus `<N> problem(s) found; the plan is not valid` to **stderr** and exits 1. A JSON syntax/type error prints `error: not a valid plan JSON: <details>` and exits 1. Country/account-kind mismatches are rejected both ways (US plan with RRSP; CA plan with 401(k)). |
 | `run <plan.json> [--json \| --csv]` | Validates the plan, then runs `planner.engine.project_single(plan)` (dispatches on `simulation.mode`: FixedReturns → fixed path; StochasticReturns → seeded trial 0; a `MonteCarloStochastic` plan is rejected with `rules_id = "mode-mismatch:use-project-many"` — use `mc`) and prints, by default, a readable report; `--json` prints the `Projection` as pretty JSON; `--csv` prints the yearly-rows CSV (same format as `export-csv`). Invalid plan → same errors as `validate`, exit 1. |
 | `export-csv <plan.json> <out.csv>` | Runs the projection and writes the yearly-rows CSV to `<out.csv>`; prints `wrote <out.csv>`. |
-| `mc <plan.json> [--sims N] [--seed S] [--json]` | Monte Carlo: validates the plan, runs `planner.engine.project_many(plan, sims, seed)` and prints a text summary by default (header `BloodLoss Monte Carlo — <plan>`, `Runs N · seed S · rng <provider> · rng version V`, then Metrics: Probability of success `P% (successes/runs runs)`, Chance of retiring, Chance of bankruptcy, Final balance median / mean / P10..P90, Portfolio at retirement mean, Lifetime taxes mean (penalties), Total shortfall mean, Bankruptcy age min/max/mean, Runs with tax residual, then a Yearly percentiles table: Year, Age, P10, P50, P90 total balance) or the `MultiSummary` as pretty JSON with `--json`. `--sims` must be 1..10000; `--seed` must be > 0; both default to the plan's `simulation.sims` / `simulation.seed`. A rejected plan exits 1 (`error: the plan cannot be simulated: <provider>`). |
+| `mc <plan.json> [--sims N] [--seed S] [--json]` | Monte Carlo: validates the plan, runs `planner.engine.project_many(plan, sims, seed)` and prints a text summary by default (`BloodLoss Monte Carlo — <plan>`, `Runs N · seed S · rng stochastic-philox4x32-10/v1 · rng version 1`, then Metrics: Probability of success `X% (k/N runs)`, Chance of retiring, Chance of bankruptcy, Final balance median / mean / P10..P90, Portfolio at retirement mean, Lifetime taxes mean (penalties), Total shortfall mean, Bankruptcy age min/max/mean, Runs with tax residual, then `Yearly percentiles (total balance, nominal)` table: Year, Age, P10, P50, P90) or the `MultiSummary` (type `planner.core.MultiSummary`) as pretty JSON with `--json`. `--sims` 1..10000 (default `plan.simulation.sims`); `--seed` > 0 (default `plan.simulation.seed`). Same `(plan, sims, seed)` → byte-identical output. Invalid plan exits 1; a rejected plan (e.g. Canada) exits 1 with `error: the plan cannot be simulated: rejected:…`. |
 | `version` | Prints `bloodloss planner.cli 0.1.0`. |
 | `help` | Prints the usage text. |
 
-**Exit codes**: `0` success · `1` invalid plan, rejected plan or runtime failure (cannot
-read/write file, bad JSON) · `2` usage error (unknown command/option, missing or extra argument,
-bad `--sims`/`--seed`; message on stderr plus `Run 'planner.cli help' for usage.`). (`3` "not
-implemented yet" is reserved; no command uses it any more.)
+**Exit codes**: `0` ok · `1` invalid plan, rejected/failed projection or unreadable file (bad
+JSON) · `2` usage error (unknown command/flag, bad `--sims`/`--seed`, missing or extra argument;
+message on stderr plus `Run 'planner.cli help' for usage.`). `3` "not implemented yet" is no
+longer produced (`mc` is implemented).
 
 ### `run` text report
 
@@ -662,10 +662,9 @@ Metrics
   Retirement spending        $X
 ```
 
-Table columns (whole dollars, nominal): year, age, phase (`Accumulation` | `Retirement` |
-`Bankrupt`), total balance, income, expenses ("Spend"), withdrawals, total taxes, shortfall.
-With an empty projection the report prints `(no rows: planner.engine returned an empty
-projection — the engine is still a stub)`.
+Table columns (whole dollars, nominal): **Year, Age, Phase, Balance, Income, Spend, Withdrawals,
+Taxes, Shortfall** (phase reads `Accumulation` | `Retirement` | `Bankrupt`). A rejected plan is
+reported before any table (exit 1 with the rejection tag as `context.rules_id`).
 
 **Metric definitions**: `planner.cli.metrics_of(plan, projection)` delegates to
 `planner.engine.analyze` (commit `66044eb`) — the same definitions as the UI (see
