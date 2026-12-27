@@ -30,6 +30,22 @@ QA verdict column merged from [`docs/qa/feature-status.md`](qa/feature-status.md
 ✅ verified / 65 ◐ partial / 25 ⬜ not started / 0 ✖**; thing4 to refresh for `a7a0747` (FR-153 →
 ✅).
 
+**Canada M4 implementation vs remaining acceptance checks (architect, latest design-review-002):**
+implemented end-to-end in the engine, CLI and UI (country / province selector, CPP/OAS fields,
+income-splitting toggle; `ca-2026.v1`; `docs/methodology.md` §11). Resolved since the first
+review: `TaxYear.oas_clawback_cents` carries the OAS recovery tax, and the couple split comes from
+`TaxSettings.income_splitting` (not `filing_status` MFJ). Still open from the review's must-fix
+list: the sub-national tax **CSV/UI export label** (CSV column and some UI text still say
+"State Tax" — should read provincial/territorial for Canada), an explicit CA early-penalty
+dispatch check (engine dispatches penalties by country — US `early_penalty_rate`, CA 0), the
+province/member scope note (one province per CA tax unit, primary member's; single member
+simulated) and the stale `FilingStatus` doc comment in `model.blood` (MFJ = US joint brackets;
+Canada uses `income_splitting`).
+
+**FR-124 acceptance note:** return scenarios are implemented in the engine (`998f328`) and the UI
+(view-only switch; caption + footer stamp); **recording the scenario and spread in CSV/JSON
+exports is still an acceptance requirement** (the CSV metadata block does not include it).
+
 On `main` (commit `da2b019`, engine `98bb41a`, engine version **0.3.0**): `planner.core` (plan
 model incl. `Province`, Canada member fields `province` / `cpp_*` / `oas_*`, US `ss_*`,
 `GlidePath`, `WithdrawalStrategy`, `RothConversion`, `Account.contribution_end_age` /
@@ -170,7 +186,7 @@ Rows without an override are **⬜ not started**. Owner column = package owner f
 | FR-140 | P1 (clone plan) / P2 (true compare) | Scenarios: create scenario variants of a plan (override facts like retirement date, spending, all... | ui + engine | UI: Clone plan (d89a4c1); no side-by-side scenario comparison yet | — | ◐ plan cloning works; true scenario variants/compare view not started | ◐ partial |
 | FR-141 | P2 | Undo history: full-plan snapshot before each mutation (max ~10), undo with ⌘Z/Ctrl+Z, restore new... | ui + engine | — | — | ⬜ not started | ⬜ not started |
 | FR-142 | P2 | Onboarding: first-run tour explaining dashboard / simulator / insights / resources; demo plan sho... | ui + engine | — | — | ⬜ not started | ⬜ not started |
-| FR-150 | P0 | Local persistence with autosave on change, schema version + migrations, all-or-nothing multi-key ... | ui + apps/native | apps/native PlanStore: pretty JSON written atomically (std.sys.Fs.write_atomic) to $BLOODLOSS_PLAN or ~/bloodloss-plan.json; planner.ui store (encode_plan, decode_plan with schema-version check + migration warnings, preview_lines, import preview dialog); **browser: in-memory only (no persistence)** | ui_tests.blood; manual run | ◐ **native-only — browser persistence DEFERRED by lead (2026-12-27)**, logged as a stretch item (JS-host shim around `ui.web`: load plan at startup + snapshot on change); desktop atomic single-slot save/load + schema checks + import preview work; browser keeps state in memory (no localStorage/IndexedDB), no autosave/multi-key store/cross-tab coherence; FR-150 stays ◐; browser persistence is DEFERRED (native-only for now, stretch item; lead 2026-12-27) | ◐ partial |
+| FR-150 | P0 | Local persistence with autosave on change, schema version + migrations, all-or-nothing multi-key ... | ui + apps/native | apps/native PlanStore: pretty JSON written atomically (std.sys.Fs.write_atomic) to $BLOODLOSS_PLAN or ~/bloodloss-plan.json; planner.ui store (encode_plan, decode_plan with schema-version check + migration warnings, preview_lines, import preview dialog); **browser: in-memory only (no persistence)** | ui_tests.blood; manual run | ◐ **native-only — browser persistence DEFERRED by lead (2026-12-27)**, logged as a stretch item (JS-host shim around `ui.web`: load plan at startup + snapshot on change); desktop atomic single-slot save/load + schema checks + import preview work; browser keeps state in memory (no localStorage/IndexedDB), no autosave/multi-key store/cross-tab coherence; FR-150 stays ◐ | ◐ partial |
 | FR-151 | P0 | JSON save/load: dated pretty-printed file of the whole plan + schema version + timestamp; load va... | ui + apps/native + cli | planner.ui.store: encode_plan (pretty JSON), decode_plan (rejects empty / >1 MB / malformed / newer schema; migrates older schema with warnings), preview_lines + import preview dialog (Replace plan / Cancel); CLI decode_plan rejects >1 MB | ui_tests.blood; cli_tests.blood | ◐ whole-plan JSON save/load, 1 MB cap, preview dialog, schema checks work; no dated filename/timestamp, no clipboard, no file picker | ◐ partial |
 | FR-152 | P1 | CSV export of the active table view: RFC 4180, UTF-8 BOM, CRLF, header first, raw numbers (curren... | cli | planner.cli.projection_csv: quoting via Blood csv package (csv.write_field), UTF-8 BOM, CRLF, header first, raw numbers, real + inflation factor columns, metadata block | cli_tests.blood: "projection_csv: BOM, header, exact row, metadata block, CRLF", "csv_field ..." | ◐ works in CLI (single active-view export); UI CSV export not started | ◐ partial |
 | FR-153 | P1 | Print / Save-as-PDF report: cover, plan inputs, summary with charts, accumulation, retirement, ta... | ui | In-app Report tab (641d465, enlarged a7a0747: all year rows, no inner scroll, derivation block, print hint); **Save report** (desktop ghost button) writes a self-contained printable HTML report (`planner.ui.report_html`: cover, inputs, figures with derivations, all rows / MC bands, methodology; inline CSS, no scripts) atomically to $BLOODLOSS_REPORT or ~/bloodloss-report.html; browser print stylesheet keeps the app surface (Cmd/Ctrl+P → PDF); light palette, no motion; no PDF generated by the app | ui_tests.blood (report_html tests incl. CA and MC variants) | ✅ print-friendly Report view + self-contained HTML report export + browser print stylesheet implemented (no PDF writer — use browser/system print) | ⬜ not started |
