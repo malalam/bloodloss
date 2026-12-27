@@ -1,0 +1,639 @@
+/// Hand-computed tests for the projection engine (M0: fixed returns, US federal via planner.us).
+/// Each test states its arithmetic in a comment. Expected values are derived independently of
+/// the engine's code (direct arithmetic / closed forms), not by re-running the loop.
+namespace planner.engine_tests
+
+fn zero_market() -> planner.core.MarketAssumptions {
+    planner.core.MarketAssumptions {
+        stock_return: 0.0, stock_yield: 0.0, bond_return: 0.0, bond_yield: 0.0, cash_return: 0.0, inflation: 0.0,
+    }
+}
+
+fn absdiff(a: i64, b: i64) -> i64 { if a > b { a - b } else { b - a } }
+
+/// Retirement-age member: born 1961-01, retires at 65 (so already retired at 2026-01).
+fn senior(life_expectancy: u8) -> planner.core.Member {
+    planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: life_expectancy }
+}
+
+/// Working member: born 1990-01, retires at 65.
+fn worker(life_expectancy: u8) -> planner.core.Member {
+    planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: life_expectancy }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Drawdown: zero return, zero inflation, Amount-mode spending from a Roth account.
+//   Roth 1,000,000 cents with 1,000,000 contribution basis; retire 2030-01 (age 60), live to 65.
+//   Plan starts 2026-01 -> 9 calendar years: 4 accumulation (2026..2029), 5 retirement (2030..2034).
+//   Spending 100,000 cents/yr (today's dollars, inflation 0) -> 8,333/month -> 99,996/yr.
+//   Withdrawals: 5 x 99,996 = 499,980 (Roth basis, no tax) -> final 1,000,000 - 499,980 = 500,020.
+// ---------------------------------------------------------------------------------------------
+test "drawdown zero return" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1970, birth_month: 1, retirement_age: 60, life_expectancy: 65 }],
+        accounts: [planner.core.Account { id: "r", name: "Roth IRA", kind: .RothIra, balance_cents: 1_000_000, contribution_basis_cents: .Some(1_000_000) }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 100_000 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 9
+    assert proj.rows[0].year == 2026 && proj.rows[8].year == 2034
+    assert proj.rows[3].phase == .Accumulation
+    assert proj.rows[4].phase == .Retirement && proj.rows[4].age == 60
+    assert proj.rows[4].spending_target_cents == 99_996
+    assert proj.rows[4].accounts[0].withdrawals_cents == 99_996
+    assert proj.rows[4].taxes.total_tax_cents == 0
+    assert proj.rows[8].total_balance_cents == 500_020
+    assert proj.context.start_age == 56 && proj.context.retirement_age == 60 && proj.context.end_age == 64
+    let m = planner.engine.analyze(plan, proj)
+    assert m.success
+    assert m.portfolio_at_retirement_cents == 1_000_000
+    assert m.final_balance_cents == 500_020
+    assert m.years_to_retirement == 4
+    assert m.lifetime_withdrawals_cents == 499_980
+    assert m.retirement_spending_cents == 5 * 99_996
+    assert m.lifetime_growth_cents == 0
+}
+
+// ---------------------------------------------------------------------------------------------
+// One year of accumulation: 12 x 100,000 contributions into a Savings account earning 5%/yr
+// effective monthly (m = 1.05^(1/12) - 1 = 0.0040741...). Returns are posted to the opening
+// balance each month, then the contribution is added (monthly rounding to the cent):
+//   final = 1,227,258, growth = 27,258 (computed independently from the recurrence).
+// Income is a tax-free stream of 1,200,000/yr -> 100,000/month feeds the contributions.
+// ---------------------------------------------------------------------------------------------
+test "contribution growth" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [worker(37)],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings }],
+        incomes: [planner.core.IncomeStream { id: "gift", name: "Gift", kind: .TaxFree, amount_cents: 1_200_000, frequency: .Yearly }],
+        contribution_rules: [planner.core.ContributionRule { id: "c", account_id: "s", rank: 1, amount: .DollarAmount { cents: 1_200_000 } }],
+        market: planner.core.MarketAssumptions { stock_return: 0.0, stock_yield: 0.0, bond_return: 0.0, bond_yield: 0.0, cash_return: 0.05, inflation: 0.0 },
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 1
+    let r = proj.rows[0].accounts[0]
+    assert r.contributions_cents == 1_200_000
+    assert r.balance_cents == 1_227_258
+    assert r.growth_cents == 27_258
+    assert proj.rows[0].income_cents == 1_200_000
+    assert proj.rows[0].phase == .Accumulation
+    // Interest earned on the cash account is reported as taxable interest, but stays below the
+    // standard deduction, so no tax is due and nothing is withdrawn.
+    assert proj.rows[0].taxes.total_tax_cents == 0
+    assert proj.rows[0].withdrawals_cents == 0
+    assert absdiff(proj.rows[0].stock_return * 1_000_000.0).to_i64() == 0
+    assert absdiff(proj.rows[0].cash_return * 1_000_000.0 - 50_000).to_i64() <= 1
+}
+
+// ---------------------------------------------------------------------------------------------
+// Contribution waterfall: one month (Dec 2026), surplus 100,000.
+//   rank 1: DollarAmount 600,000/yr -> 50,000 to A1                       (remaining 50,000)
+//   rank 2: DollarAmount 300,000/yr -> 25,000 to A1, capped at max_balance 65,000 -> 15,000
+//           (remaining 35,000)
+//   rank 3: PercentRemaining 50% -> 17,500 to A2                          (remaining 17,500)
+//   rank 4: DollarAmount 900,000/yr -> 75,000 wanted to A3, takes 17,500 (remaining 0)
+// ---------------------------------------------------------------------------------------------
+test "contribution waterfall" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 12,
+        members: [worker(37)],
+        accounts: [
+            planner.core.Account { id: "a1", name: "A1", kind: .TaxableBrokerage },
+            planner.core.Account { id: "a2", name: "A2", kind: .TaxableBrokerage },
+            planner.core.Account { id: "a3", name: "A3", kind: .Savings },
+        ],
+        incomes: [planner.core.IncomeStream { id: "gift", name: "Gift", kind: .TaxFree, amount_cents: 1_200_000, frequency: .Yearly }],
+        contribution_rules: [
+            planner.core.ContributionRule { id: "r1", account_id: "a1", rank: 1, amount: .DollarAmount { cents: 600_000 } },
+            planner.core.ContributionRule { id: "r2", account_id: "a1", rank: 2, amount: .DollarAmount { cents: 300_000 }, max_balance_cents: .Some(65_000) },
+            planner.core.ContributionRule { id: "r3", account_id: "a2", rank: 3, amount: .PercentRemaining { percent: 50.0 } },
+            planner.core.ContributionRule { id: "r4", account_id: "a3", rank: 4, amount: .DollarAmount { cents: 900_000 } },
+        ],
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 1
+    let accts = proj.rows[0].accounts
+    assert accts[0].contributions_cents == 65_000 && accts[0].balance_cents == 65_000
+    assert accts[1].contributions_cents == 17_500 && accts[1].balance_cents == 17_500
+    assert accts[2].contributions_cents == 17_500 && accts[2].balance_cents == 17_500
+    assert proj.rows[0].contributions_cents == 100_000
+    assert proj.rows[0].income_cents == 100_000
+}
+
+// One month, surplus 100,000, no rules, leftover Save, no Savings account:
+// the auto "Extra savings" bucket (slot index = number of plan accounts) receives 100,000.
+test "leftover save into extra savings bucket" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 12,
+        members: [worker(37)],
+        accounts: [planner.core.Account { id: "a1", name: "A1", kind: .TaxableBrokerage }],
+        incomes: [planner.core.IncomeStream { id: "gift", name: "Gift", kind: .TaxFree, amount_cents: 1_200_000, frequency: .Yearly }],
+        leftover: .Save,
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let accts = proj.rows[0].accounts
+    assert accts.len() == 2
+    assert accts[1].account == 1
+    assert accts[1].balance_cents == 100_000 && accts[1].contributions_cents == 100_000
+    assert proj.rows[0].total_balance_cents == 100_000
+}
+
+// Same month with leftover Spend: nothing is saved, the 100,000 counts as discretionary spending.
+test "leftover spend" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 12,
+        members: [worker(37)],
+        accounts: [planner.core.Account { id: "a1", name: "A1", kind: .TaxableBrokerage }],
+        incomes: [planner.core.IncomeStream { id: "gift", name: "Gift", kind: .TaxFree, amount_cents: 1_200_000, frequency: .Yearly }],
+        leftover: .Spend,
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows[0].total_balance_cents == 0
+    assert proj.rows[0].expenses_cents == 100_000
+    assert proj.rows[0].accounts.len() == 1
+}
+
+// Income-linked rules: one month, two tax-free streams X (50,000) and Y (30,000).
+//   rule to A1 linked to X, wants 50,000 -> limited to X's 50,000 -> 50,000
+//   rule to A2 linked to Y, wants 50,000 -> limited to Y's 30,000 -> 30,000
+test "contribution income linkage" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 12,
+        members: [worker(37)],
+        accounts: [
+            planner.core.Account { id: "a1", name: "A1", kind: .TaxableBrokerage },
+            planner.core.Account { id: "a2", name: "A2", kind: .TaxableBrokerage },
+        ],
+        incomes: [
+            planner.core.IncomeStream { id: "x", name: "X", kind: .TaxFree, amount_cents: 600_000, frequency: .Yearly },
+            planner.core.IncomeStream { id: "y", name: "Y", kind: .TaxFree, amount_cents: 360_000, frequency: .Yearly },
+        ],
+        contribution_rules: [
+            planner.core.ContributionRule { id: "r1", account_id: "a1", rank: 1, amount: .DollarAmount { cents: 600_000 }, income_id: .Some("x") },
+            planner.core.ContributionRule { id: "r2", account_id: "a2", rank: 2, amount: .DollarAmount { cents: 600_000 }, income_id: .Some("y") },
+        ],
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let accts = proj.rows[0].accounts
+    assert accts[0].contributions_cents == 50_000
+    assert accts[1].contributions_cents == 30_000
+    assert proj.rows[0].income_cents == 80_000
+}
+
+// Employer formula: one month, salary 120,000/yr -> 1,000,000/month.
+//   employee: 1,200,000/yr -> 100,000 (10% of monthly salary)
+//   employer: flat 1% of salary = 10,000; match tiers 100% of first 3% + 50% of next 2%:
+//     employee rate 10% -> 3% x 1.0 + 2% x 0.5 = 4% of 1,000,000 = 40,000; employer total 50,000.
+test "employer match and flat contribution" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 12,
+        members: [planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: 37, salary_cents: 12_000_000 }],
+        accounts: [planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k }],
+        contribution_rules: [planner.core.ContributionRule {
+            id: "r", account_id: "k", rank: 1, amount: .DollarAmount { cents: 1_200_000 },
+            employer: .Some(planner.core.EmployerFormula {
+                flat_salary_percent: 1.0,
+                match_tiers: [planner.core.MatchTier { rate: 1.0, up_to_salary_percent: 3.0 }, planner.core.MatchTier { rate: 0.5, up_to_salary_percent: 5.0 }],
+            }),
+        }],
+        leftover: .Spend,
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let a = proj.rows[0].accounts[0]
+    assert proj.rows[0].income_cents == 1_000_000
+    assert a.contributions_cents == 100_000
+    assert a.employer_cents == 50_000
+    assert proj.rows[0].contributions_cents == 150_000
+    // Employee pre-tax deferrals reduce taxable wages.
+    assert proj.rows[0].expenses_cents == 900_000
+}
+
+// ---------------------------------------------------------------------------------------------
+// Inflation, Amount mode with spending steps, and inflation-adjusted vs fixed income.
+//   Already retired at 2026-01 (born 1961-01, age 65), lives to 67 -> 2026 and 2027.
+//   Inflation 12%/yr effective monthly: cpi(month k) = 1.12^(k/12): 2026-01 = 1.0, 2027-01 = 1.12.
+//   Spending Amount 120,000 today's dollars: monthly = round(10,000 x cpi):
+//     2026 total = 126,465; 2027 total = 141,641 (computed independently).
+//   Inflation-adjusted stream 12,000/yr monthly -> 1,000/mo x cpi.
+//   Fixed-nominal stream 1,200,000/yr (inflation_adjusted false) -> 100,000/mo never changes.
+// ---------------------------------------------------------------------------------------------
+test "inflation index and streams" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(67)],
+        accounts: [planner.core.Account { id: "r", name: "Roth", kind: .RothIra, balance_cents: 50_000_000, contribution_basis_cents: .Some(50_000_000) }],
+        incomes: [
+            planner.core.IncomeStream { id: "adj", name: "Adj", kind: .TaxFree, amount_cents: 12_000, frequency: .Yearly },
+            planner.core.IncomeStream { id: "fix", name: "Fix", kind: .TaxFree, amount_cents: 1_200_000, frequency: .Yearly, inflation_adjusted: false },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 120_000 },
+        market: planner.core.MarketAssumptions { stock_return: 0.0, stock_yield: 0.0, bond_return: 0.0, bond_yield: 0.0, cash_return: 0.0, inflation: 0.12 },
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 2
+    assert proj.rows[0].spending_target_cents == 126_465
+    assert proj.rows[1].spending_target_cents == 141_641
+    assert absdiff(proj.rows[0].inflation_index * 1_000_000.0 - 1_120_000.0).to_i64() <= 60
+    assert absdiff(proj.rows[1].inflation_index * 1_000_000.0 - 1_254_400.0).to_i64() <= 80
+    // 2026 income: adjusted stream sum over k=0..11 of round(1000 x 1.12^(k/12)) = 12,644,
+    // plus the fixed-nominal stream 1,200,000.
+    assert proj.rows[0].income_cents == 12_644 + 1_200_000
+    // 2027: adjusted stream inflated by 1.12 -> 14,164 + 1,200,000 fixed; no step applies.
+    assert proj.rows[1].income_cents == 14_164 + 1_200_000
+}
+
+// Spending steps in Amount mode: steps at or below the retirement age are ignored; among the
+// steps reached, the latest from_age applies.
+test "spending steps" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(70)],
+        accounts: [planner.core.Account { id: "r", name: "Roth", kind: .RothIra, balance_cents: 90_000_000, contribution_basis_cents: .Some(90_000_000) }],
+        spending: planner.core.SpendingSettings {
+            mode: .Amount, annual_cents: 120_000,
+            steps: [
+                planner.core.SpendingStep { from_age: 65, annual_cents: 999_996 },
+                planner.core.SpendingStep { from_age: 67, annual_cents: 600_000 },
+                planner.core.SpendingStep { from_age: 68, annual_cents: 480_000 },
+            ],
+        },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    // born 1961-01: age 65 in 2026, 66 in 2027, 67 in 2028, 68 in 2029, 69 in 2030.
+    assert proj.rows.len() == 4
+    assert proj.rows[0].spending_target_cents == 119_996   // step 65 ignored -> base 120,000/yr
+    assert proj.rows[1].spending_target_cents == 119_996
+    assert proj.rows[2].spending_target_cents == 599_976   // from age 67: 600,000/yr
+    assert proj.rows[3].spending_target_cents == 479_988   // from age 68: 480,000/yr
+}
+
+// Stream timing: Monthly stream ending at Date{2027,1} pays 12 times in 2026; a OneTime stream
+// starting Date{2027,3} pays once; an Age{66} stream starts in 2027-01 (born 1961-01).
+test "stream time points" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(63)],
+        accounts: [planner.core.Account { id: "r", name: "Roth", kind: .RothIra, balance_cents: 50_000_000, contribution_basis_cents: .Some(50_000_000) }],
+        incomes: [
+            planner.core.IncomeStream { id: "a", name: "A", kind: .TaxFree, amount_cents: 100_000, frequency: .Monthly, start: .Start, end: .Some(.Date { year: 2027, month: 1 }) },
+            planner.core.IncomeStream { id: "b", name: "B", kind: .TaxFree, amount_cents: 100_000, frequency: .OneTime, start: .Date { year: 2027, month: 3 } },
+            planner.core.IncomeStream { id: "c", name: "C", kind: .TaxFree, amount_cents: 252_000, frequency: .Quarterly, start: .Age { age: 66 } },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 3
+    // 2026: stream a pays 12 x 100,000; c has not started; b is in the future.
+    assert proj.rows[0].income_cents == 1_200_000
+    // 2027: a stopped (end is exclusive), b pays once in March, c pays 12 x (252,000 x 4 / 12) = 1,008,000.
+    assert proj.rows[1].income_cents == 1_008_000 + 100_000
+    // 2028: only c.
+    assert proj.rows[2].income_cents == 1_008_000
+}
+
+// ---------------------------------------------------------------------------------------------
+// RMDs: born 1950-01 -> RMD start age from planner.us.rmd_start_age(1950); at age 76 the divisor
+// is planner.us.rmd_divisor(76). Traditional IRA 2,650,000, zero returns; the RMD is withdrawn
+// in January into cash and (leftover Save, no Savings account) lands in the extra bucket.
+// Tax on the RMD is funded by further withdrawals from the same account, so:
+//   withdrawals = rmd + total_tax (within the $1 settlement tolerance).
+// ---------------------------------------------------------------------------------------------
+test "required minimum distribution" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1950, birth_month: 1, retirement_age: 60, life_expectancy: 79 }],
+        accounts: [planner.core.Account { id: "ira", name: "Traditional IRA", kind: .TraditionalIra, balance_cents: 2_650_000 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 3
+    let div = planner.us.rmd_divisor(76)
+    assert div > 0.0
+    let rmd = planner.engine.round_cents(2_650_000.0 / div)
+    let r0 = proj.rows[0]
+    let ira = r0.accounts[0]
+    assert ira.withdrawals_cents >= rmd
+    assert absdiff(ira.withdrawals_cents, rmd + r0.taxes.total_tax_cents) <= 100
+    assert ira.balance_cents == 2_650_000 - ira.withdrawals_cents
+    // The RMD proceeds (and nothing else) are saved in the extra bucket.
+    assert r0.accounts.len() == 2 && r0.accounts[1].account == 1
+    assert r0.accounts[1].balance_cents >= rmd
+    // Large pre-tax withdrawals before age 60 never happen here: no early penalty.
+    assert r0.taxes.penalties_cents == 0
+    // Age 79 in 2029 is the last simulated month (life expectancy is the exclusive end).
+    assert proj.rows[2].year == 2028
+}
+
+// ---------------------------------------------------------------------------------------------
+// Basis and realized gains: taxable brokerage 1,000,000 with cost basis 900,000, zero returns.
+// Spending 60,000/yr (5,000/month): each month 10% of the balance is basis -> 4,500 basis,
+// 500 gain -> 12 x 500 = 6,000 realized long-term gain; basis ends 846,000; balance 940,000.
+// 6,000 of gains is below the standard deduction -> no tax, no extra withdrawals.
+// ---------------------------------------------------------------------------------------------
+test "taxable basis pro rata gains" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(66)],
+        accounts: [planner.core.Account { id: "b", name: "Brokerage", kind: .TaxableBrokerage, balance_cents: 1_000_000, cost_basis_cents: .Some(900_000) }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 60_000 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 1
+    let a = proj.rows[0].accounts[0]
+    assert a.withdrawals_cents == 60_000
+    assert a.realized_gains_cents == 6_000
+    assert a.balance_cents == 940_000
+    assert proj.rows[0].taxes.total_tax_cents == 0
+    assert proj.rows[0].taxes.penalties_cents == 0
+}
+
+// ---------------------------------------------------------------------------------------------
+// Early-access order (under 59.5, not retired): cash -> taxable -> Roth basis -> 401(k) -> ...
+//   born 1990-01 (age 36 in 2026), plan 2026 only (life expectancy 37).
+//   Accounts: Savings 100,000; Taxable 100,000 (basis 100,000); Roth IRA 100,000 (basis 60,000);
+//             401(k) 100,000; 403(b) 100,000; Traditional IRA 100,000; Roth 401(k) 100,000
+//             (basis 0); HSA 100,000.
+//   Expenses: 20,000/month -> 240,000/yr (no inflation).
+//   Order: Savings 100,000, Taxable 100,000, Roth basis 40,000 -> 240,000 done. No gains, no
+//   taxable withdrawals -> no tax -> nothing else touched.
+// ---------------------------------------------------------------------------------------------
+test "early access withdrawal order" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [worker(37)],
+        accounts: [
+            planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 100_000 },
+            planner.core.Account { id: "t", name: "Brokerage", kind: .TaxableBrokerage, balance_cents: 100_000, cost_basis_cents: .Some(100_000) },
+            planner.core.Account { id: "r", name: "Roth IRA", kind: .RothIra, balance_cents: 100_000, contribution_basis_cents: .Some(60_000) },
+            planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 100_000 },
+            planner.core.Account { id: "b", name: "403(b)", kind: .Traditional403b, balance_cents: 100_000 },
+            planner.core.Account { id: "i", name: "IRA", kind: .TraditionalIra, balance_cents: 100_000 },
+            planner.core.Account { id: "rk", name: "Roth 401(k)", kind: .Roth401k, balance_cents: 100_000, contribution_basis_cents: .Some(0) },
+            planner.core.Account { id: "h", name: "HSA", kind: .Hsa, balance_cents: 100_000 },
+        ],
+        expenses: [planner.core.Expense { id: "e", name: "Living", amount_cents: 20_000, frequency: .Monthly }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 1
+    let accts = proj.rows[0].accounts
+    assert accts[0].withdrawals_cents == 100_000 && accts[0].balance_cents == 0
+    assert accts[1].withdrawals_cents == 100_000 && accts[1].balance_cents == 0
+    assert accts[2].withdrawals_cents == 40_000 && accts[2].balance_cents == 60_000
+    assert accts[3].withdrawals_cents == 0 && accts[3].balance_cents == 100_000
+    assert accts[4].withdrawals_cents == 0
+    assert accts[5].withdrawals_cents == 0
+    assert accts[6].withdrawals_cents == 0
+    assert accts[7].withdrawals_cents == 0
+    assert proj.rows[0].taxes.total_tax_cents == 0
+    assert proj.rows[0].shortfall_cents == 0
+}
+
+// Early-access order continues into pre-tax accounts (and beyond) once cash, taxable and Roth
+// basis are exhausted: 401(k) -> 403(b) -> IRA -> other pre-tax. The amounts withdrawn are
+// recorded in that order (whatever tax planner.us settles for them).
+test "early access order reaches pre-tax accounts in order" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [worker(37)],
+        accounts: [
+            planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 40_000 },
+            planner.core.Account { id: "b", name: "403(b)", kind: .Traditional403b, balance_cents: 40_000 },
+            planner.core.Account { id: "i", name: "IRA", kind: .TraditionalIra, balance_cents: 40_000 },
+            planner.core.Account { id: "h", name: "HSA", kind: .Hsa, balance_cents: 40_000 },
+        ],
+        expenses: [planner.core.Expense { id: "e", name: "Living", amount_cents: 5_000, frequency: .Monthly }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let accts = proj.rows[0].accounts
+    // December's expense needs 5,000; the year draws 60,000 of expenses. Each month withdraws
+    // 5,000 in order: 401(k) is drained first (8 months), then 403(b), then IRA, then HSA.
+    assert accts[0].withdrawals_cents == 40_000
+    assert accts[1].withdrawals_cents == 40_000
+    // 60,000 of spending + tax withdrawals: at least the 60,000 itself came from pre-tax money.
+    assert accts[0].balance_cents == 0 && accts[1].balance_cents == 0
+    assert accts[0].withdrawals_cents + accts[1].withdrawals_cents + accts[2].withdrawals_cents + accts[3].withdrawals_cents >= 60_000
+}
+
+// ---------------------------------------------------------------------------------------------
+// Retirement order (retired, 60+): bracket fill from pre-tax first. Spending 60,000/yr
+// (5,000/month); the household has no other income, so up to the top of the 12% bracket every
+// withdrawal comes from the 401(k) before Roth, cash or taxable accounts are touched.
+// ---------------------------------------------------------------------------------------------
+test "retirement order bracket fill from pre-tax" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(66)],
+        accounts: [
+            planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 10_000_000 },
+            planner.core.Account { id: "r", name: "Roth IRA", kind: .RothIra, balance_cents: 10_000_000, contribution_basis_cents: .Some(10_000_000) },
+            planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 },
+            planner.core.Account { id: "t", name: "Brokerage", kind: .TaxableBrokerage, balance_cents: 10_000_000, cost_basis_cents: .Some(10_000_000) },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 60_000 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let accts = proj.rows[0].accounts
+    // 60,000 withdrawal from the 401(k) is far below the deduction + 12% bracket top.
+    // Its tax is funded by further 401(k) withdrawals (still below the bracket top).
+    assert accts[0].withdrawals_cents >= 60_000
+    assert absdiff(accts[0].withdrawals_cents, 60_000 + proj.rows[0].taxes.total_tax_cents) <= 100
+    assert accts[1].withdrawals_cents == 0
+    assert accts[2].withdrawals_cents == 0
+    assert accts[3].withdrawals_cents == 0
+    assert proj.rows[0].taxes.penalties_cents == 0
+    assert proj.rows[0].shortfall_cents == 0
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shortfall and bankruptcy: retired, no assets, no income, 120,000/yr spending target
+// (10,000/month) for 3 years -> shortfall 360,000, phase Bankrupt from the first year.
+// ---------------------------------------------------------------------------------------------
+test "shortfall and bankruptcy" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(68)],
+        accounts: [planner.core.Account { id: "r", name: "Roth", kind: .RothIra, balance_cents: 0 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 120_000 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 3
+    assert proj.rows[0].shortfall_cents == 120_000
+    assert proj.rows[0].phase == .Bankrupt
+    assert proj.rows[2].phase == .Bankrupt
+    assert proj.rows[2].shortfall_cents == 120_000
+    let m = planner.engine.analyze(plan, proj)
+    assert !m.success
+    assert m.total_shortfall_cents == 360_000
+    assert m.bankruptcy_age == 65
+    assert m.final_balance_cents == 0
+}
+
+// Withdrawal-rate spending: retired at start with 1,000,000 Roth, rate 4% -> 40,000/yr
+// = 3,333/month -> 39,996/yr; zero inflation and zero returns -> 920,008 after two years.
+test "withdrawal rate spending mode" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(67)],
+        accounts: [planner.core.Account { id: "r", name: "Roth", kind: .RothIra, balance_cents: 1_000_000, contribution_basis_cents: .Some(1_000_000) }],
+        spending: planner.core.SpendingSettings { mode: .WithdrawalRate, withdrawal_rate: 0.04 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows[0].spending_target_cents == 39_996
+    assert proj.rows[0].withdrawals_cents == 39_996
+    assert proj.rows[1].spending_target_cents == 39_996
+    assert proj.rows[1].total_balance_cents == 920_008
+    let m = planner.engine.analyze(plan, proj)
+    assert m.portfolio_at_retirement_cents == 1_000_000
+    assert m.success
+}
+
+// Withholding is credited at settlement: a pension stream with 50% withholding and no
+// spending never triggers a tax-payment withdrawal (the withholding covers the bill and
+// any excess comes back as a refund).
+test "withholding refund path" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(63)],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 0 }],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .Pension, amount_cents: 500_000, frequency: .Yearly, withholding_rate: 0.5 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows[0].income_cents == 500_000
+    assert proj.rows[0].taxes.withholding_cents == 250_000
+    assert proj.rows[0].withdrawals_cents == 0
+    assert proj.rows[0].shortfall_cents == 0
+    // Income plus refund flow into the Savings account (leftover Save): at least the income.
+    assert proj.rows[0].accounts[0].balance_cents >= 500_000
+    let refund = 250_000 - proj.rows[0].taxes.total_tax_cents
+    let expected = if refund > 0 { 500_000 + refund } else { 500_000 }
+    assert absdiff(proj.rows[0].accounts[0].balance_cents, expected) <= 100
+}
+
+// Debt: 1,000,000 balance at 0% APR paying 100,000/month is repaid in 10 months.
+// With no income and a cash account of 2,000,000, the payment comes from savings.
+test "debt monthly payment from savings" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 12,
+        members: [worker(37)],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 2_000_000 }],
+        debts: [planner.core.Debt { id: "d", name: "Loan", balance_cents: 1_000_000, apr: 0.0, monthly_payment_cents: 100_000 }],
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows[0].expenses_cents == 100_000
+    assert proj.rows[0].withdrawals_cents == 100_000
+    assert proj.rows[0].accounts[0].balance_cents == 1_900_000
+}
+
+// Determinism: the same plan projected twice gives byte-identical JSON.
+test "determinism" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 3,
+        members: [planner.core.Member { birth_year: 1970, birth_month: 6, retirement_age: 62, life_expectancy: 70, salary_cents: 9_000_000 }],
+        accounts: [
+            planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 4_000_000, percent_bonds: 20.0 },
+            planner.core.Account { id: "b", name: "Brokerage", kind: .TaxableBrokerage, balance_cents: 1_000_000, cost_basis_cents: .Some(700_000), percent_bonds: 10.0 },
+            planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 500_000 },
+        ],
+        incomes: [planner.core.IncomeStream { id: "ss", name: "Social Security", kind: .SocialSecurity, amount_cents: 2_400_000, frequency: .Yearly, start: .Age { age: 67 } }],
+        expenses: [planner.core.Expense { id: "e", name: "Living", amount_cents: 4_800_000, frequency: .Yearly }],
+        contribution_rules: [planner.core.ContributionRule {
+            id: "r", account_id: "k", rank: 1, amount: .DollarAmount { cents: 1_000_000 },
+            employer: .Some(planner.core.EmployerFormula { flat_salary_percent: 3.0, match_tiers: [planner.core.MatchTier { rate: 0.5, up_to_salary_percent: 6.0 }] }),
+        }],
+        spending: planner.core.SpendingSettings { mode: .WithdrawalRate, withdrawal_rate: 0.04 },
+    }
+    let a = planner.engine.project_fixed(plan.clone())
+    let b = planner.engine.project_fixed(plan)
+    assert std.json.encode(a) == std.json.encode(b)
+}
+
+// Conservation and sanity on a mixed plan: for every account and year,
+//   closing = opening + contributions + employer + growth - withdrawals,
+// and total_balance equals the sum of the account balances.
+test "conservation across a mixed projection" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 7,
+        members: [planner.core.Member { birth_year: 1968, birth_month: 4, retirement_age: 64, life_expectancy: 78, salary_cents: 11_000_000 }],
+        accounts: [
+            planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 9_000_000, percent_bonds: 30.0 },
+            planner.core.Account { id: "r", name: "Roth IRA", kind: .RothIra, balance_cents: 2_000_000, contribution_basis_cents: .Some(1_500_000), percent_bonds: 10.0 },
+            planner.core.Account { id: "b", name: "Brokerage", kind: .TaxableBrokerage, balance_cents: 3_000_000, cost_basis_cents: .Some(2_000_000), percent_bonds: 20.0 },
+            planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 1_000_000 },
+            planner.core.Account { id: "h", name: "HSA", kind: .Hsa, balance_cents: 500_000, percent_bonds: 0.0 },
+        ],
+        incomes: [
+            planner.core.IncomeStream { id: "ss", name: "Social Security", kind: .SocialSecurity, amount_cents: 2_600_000, frequency: .Yearly, start: .Age { age: 67 } },
+            planner.core.IncomeStream { id: "pen", name: "Pension", kind: .Pension, amount_cents: 1_200_000, frequency: .Monthly, start: .Retirement, inflation_adjusted: false },
+        ],
+        expenses: [planner.core.Expense { id: "e", name: "Living", amount_cents: 5_400_000, frequency: .Yearly }],
+        contribution_rules: [planner.core.ContributionRule {
+            id: "rk", account_id: "k", rank: 1, amount: .DollarAmount { cents: 1_500_000 },
+            employer: .Some(planner.core.EmployerFormula { flat_salary_percent: 0.0, match_tiers: [planner.core.MatchTier { rate: 1.0, up_to_salary_percent: 4.0 }] }),
+        }],
+        spending: planner.core.SpendingSettings { mode: .WithdrawalRate, withdrawal_rate: 0.045 },
+        market: planner.core.MarketAssumptions { stock_return: 0.07, stock_yield: 0.015, bond_return: 0.04, bond_yield: 0.035, cash_return: 0.03, inflation: 0.025 },
+    }
+    let proj = planner.engine.project_fixed(plan.clone())
+    assert proj.rows.len() >= 20
+    let opened: Vec<i64> = [9_000_000, 2_000_000, 3_000_000, 1_000_000, 500_000]
+    for y in 0..proj.rows.len() {
+        let row = proj.rows[y]
+        let sum: i64 = 0
+        for j in 0..row.accounts.len() {
+            let a = row.accounts[j]
+            if a.account < 5 {
+                let expect = opened[a.account] + a.contributions_cents + a.employer_cents + a.growth_cents - a.withdrawals_cents
+                assert a.balance_cents == expect
+                opened[a.account] = a.balance_cents
+            }
+            sum += a.balance_cents
+        }
+        assert row.total_balance_cents == sum
+        assert row.total_balance_cents >= 0
+        assert row.shortfall_cents >= 0
+    }
+    let m = planner.engine.analyze(plan, proj)
+    assert m.portfolio_at_retirement_cents > 0
+    assert m.lifelong_taxes_cents >= 0
+}
+
+// An already-retired plan with zero assets still produces rows and a shortfall it cannot pay.
+test "already retired zero balance plan" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(66)],
+        accounts: [],
+        incomes: [planner.core.IncomeStream { id: "ss", name: "Social Security", kind: .SocialSecurity, amount_cents: 2_400_000, frequency: .Yearly }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 3_600_000 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 1
+    assert proj.rows[0].phase == .Retirement
+    assert proj.rows[0].income_cents == 2_400_000
+    assert proj.rows[0].spending_target_cents == 3_600_000
+    assert proj.rows[0].shortfall_cents >= 1_200_000
+    assert proj.rows[0].total_balance_cents == 0
+}

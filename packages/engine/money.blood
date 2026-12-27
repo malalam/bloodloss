@@ -1,0 +1,27 @@
+/// Money and rate helpers shared by the engine. All money is integer cents, all rates are
+/// decimal fractions. Rounding policy (ARCH D-005): nearest cent, ties away from zero, applied
+/// only at posting boundaries (each account posting, each scheduled amount, each tax total).
+namespace planner.engine
+
+/// Round to the nearest cent, ties away from zero.
+pub fn round_cents(x: f64) -> i64 {
+    if x >= 0.0 { (x + 0.5).to_i64() } else { (x - 0.5).to_i64() }
+}
+
+/// Effective monthly rate from an annual rate: (1 + annual)^(1/12) - 1.
+pub fn to_monthly(annual: f64) -> f64 {
+    std.f64.pow(1.0 + annual, 1.0 / 12.0) - 1.0
+}
+
+pub fn imin(a: i64, b: i64) -> i64 { if a < b { a } else { b } }
+pub fn imax(a: i64, b: i64) -> i64 { if a > b { a } else { b } }
+
+pub fn fclamp(x: f64, lo: f64, hi: f64) -> f64 {
+    if x < lo { lo } else if x > hi { hi } else { x }
+}
+
+/// Absolute month number for a calendar month: year * 12 + (month - 1).
+pub fn abs_month(year: i32, month: u8) -> i64 {
+    let m: i64 = if month < 1 { 1 } else if month > 12 { 12 } else { month.to_i64() }
+    year.to_i64() * 12 + (m - 1)
+}

@@ -1,0 +1,38 @@
+/// Return providers for the engine. A provider emits one `MonthReturns` per simulated month:
+/// nominal annualised market assumptions (the engine converts each to an effective monthly rate
+/// with (1 + r)^(1/12) - 1 and blends the asset classes by the account's allocation).
+///
+/// M0 ships the fixed provider only (deterministic). The stochastic provider (M1) draws one set
+/// of annual assumptions per simulated calendar year from the seeded counter-based generator.
+namespace planner.engine
+
+/// Annualised nominal market assumptions in force for one simulated month.
+@derive(Copy, Show)
+pub struct MonthReturns {
+    pub stock_return: f64 = 0.07,
+    pub stock_yield: f64 = 0.015,
+    pub bond_return: f64 = 0.04,
+    pub bond_yield: f64 = 0.035,
+    pub cash_return: f64 = 0.03,
+    pub inflation: f64 = 0.025,
+}
+
+/// The plan's own fixed assumptions, as one `MonthReturns`.
+pub fn fixed_month_returns(plan: planner.core.Plan) -> MonthReturns {
+    MonthReturns {
+        stock_return: plan.market.stock_return,
+        stock_yield: plan.market.stock_yield,
+        bond_return: plan.market.bond_return,
+        bond_yield: plan.market.bond_yield,
+        cash_return: plan.market.cash_return,
+        inflation: plan.market.inflation,
+    }
+}
+
+/// A flat path of fixed returns, one entry per simulated month.
+pub fn fixed_rate_path(plan: planner.core.Plan, n_months: u64) -> Vec<MonthReturns> {
+    let v: Vec<MonthReturns> = Vec.with_capacity(n_months)
+    let r = fixed_month_returns(plan)
+    for _ in 0..n_months { v.push(r) }
+    v
+}

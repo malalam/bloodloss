@@ -1,0 +1,1026 @@
+/// The monthly projection loop (M0: deterministic, fixed returns, US federal rules via planner.us).
+///
+/// Order of operations inside one simulated month (docs/features.md FR-070, ARCHITECTURE.md):
+///   1. calendar month; at the start of a calendar year snapshot the opening portfolio and CPI
+///   2. retirement transition check (primary reaches the retirement age)
+///   3. RMDs on pre-tax accounts — in the first simulated month of each tax year
+///   4. market returns and yields on every account (allocation-blended; expected_return
+///      overrides the allocation while the household is still in accumulation)
+///   5. income (salary while working, income streams)
+///   6. expenses (expense entities, plus the retirement spending target)
+///   7. debts (monthly accrual and payment)
+///   8. surplus/deficit: repay carried shortfall, then contribution waterfall rules (accumulation
+///      only) and the leftover rule; a deficit is funded by withdrawals in the documented order
+///   9. inflation index advance; on the last month of a tax year: iterative tax settlement,
+///      tax-payment withdrawals, refund/leftover routing, annual row capture and resets
+///
+/// M0 stubs (documented, reported to the lead): physical assets are not simulated; debts accrue
+/// interest on the declining balance (monthly compounding) for both `Simple` and `Compound`;
+/// self-employment income is ordinary income without SE tax; employer money for a Roth 401(k)
+/// lands in the same account (no generated pre-tax sub-account).
+namespace planner.engine
+
+/// Per-account running state (cents).
+@derive(Copy, Show)
+struct Slot { balance: i64 = 0, basis: i64 = 0 }
+
+/// Per-account activity inside the current tax year.
+@derive(Copy, Show)
+struct AcctYtd {
+    contributions: i64 = 0,
+    employer: i64 = 0,
+    withdrawals: i64 = 0,
+    growth: i64 = 0,
+    realized_gains: i64 = 0,
+}
+
+/// Household activity inside the current tax year (all cents, nominal).
+@derive(Show)
+struct Ytd {
+    wages: i64 = 0,
+    pre_tax_deferrals: i64 = 0,
+    withholding: i64 = 0,
+    tax_deferred_withdrawals: i64 = 0,
+    other_ordinary: i64 = 0,
+    interest: i64 = 0,
+    qual_div: i64 = 0,
+    social_security: i64 = 0,
+    realized_ltcg: i64 = 0,
+    early_penalty: i64 = 0,
+    income_total: i64 = 0,
+    expenses: i64 = 0,
+    spending_target: i64 = 0,
+    shortfall: i64 = 0,
+    withdrawals_total: i64 = 0,
+}
+
+/// Resolved timeline of the plan in absolute months (year * 12 + month - 1).
+@derive(Copy, Show)
+struct Timebase {
+    start_abs: i64 = 0,
+    retire_abs: i64 = 0,
+    end_abs: i64 = 0,
+    n_months: u64 = 0,
+    birth_abs: i64 = 0,
+    birth_year: i32 = 0,
+    ret_age: u8 = 0,
+    life_exp: u8 = 0,
+    start_age: u8 = 0,
+    eff_ret_age: u8 = 0,
+    has_member: bool = false,
+}
+
+/// All mutable state of one projection run.
+struct Sim {
+    tb: Timebase,
+    n_plan_accounts: u64,
+    slots: Vec<Slot>,
+    slot_ytd: Vec<AcctYtd>,
+    extra_used: bool,
+    debt_bal: Vec<i64>,
+    rule_order: Vec<u64>,
+    cpi: f64,
+    year_start_cpi: f64,
+    year_start_bal: i64,
+    retired: bool,
+    /// Portfolio at retirement: total balance at the start of the retirement year
+    /// (end of the previous calendar year; the initial portfolio if already retired at start).
+    port_ret: i64,
+    /// CPI at that same moment; SWR spending grows from here.
+    cpi_ret: f64,
+    ytd: Ytd,
+    incomes_ytd: Vec<i64>,
+    rules_ytd: Vec<i64>,
+    employer_ytd: Vec<i64>,
+    carry_loss: i64,
+    shortfall_carry: i64,
+    bankrupt: bool,
+    yr_stock: f64,
+    yr_bond: f64,
+    yr_cash: f64,
+    yr_infl: f64,
+    rows: Vec<planner.core.YearRow>,
+}
+
+/// Funding order used by withdrawals. `retired && age >= 60` selects the US retirement order
+/// (FR-071); everything else uses the early-access order. Age convention: an age of 60 or more
+/// means the 59.5 boundary has been passed (age is only known in whole years).
+@derive(Copy, Eq, Show)
+pub enum WithdrawOrder { Retirement, EarlyAccess }
+
+fn order_for(age: u8, retired: bool) -> WithdrawOrder {
+    if retired && age >= 60 { .Retirement } else { .EarlyAccess }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Calendar helpers
+// ---------------------------------------------------------------------------------------------
+
+fn age_at_abs(tb: Timebase, abs: i64) -> u8 {
+    if !tb.has_member { return 0 }
+    if abs <= tb.birth_abs { return 0 }
+    let a = (abs - tb.birth_abs) / 12
+    if a > 150 { return 150 }
+    a.to_u8()
+}
+
+/// Resolve a plan TimePoint to an absolute month using the primary member's timeline.
+fn resolve_tp(tb: Timebase, tp: planner.core.TimePoint) -> i64 {
+    match tp {
+        .Start => tb.start_abs,
+        .Retirement => tb.retire_abs,
+        .LifeExpectancy => tb.end_abs,
+        .Date { year, month } => abs_month(year, month),
+        .Age { age } => tb.birth_abs + age.to_i64() * 12,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Slot helpers
+// ---------------------------------------------------------------------------------------------
+
+fn slot_enabled(plan: planner.core.Plan, slot: u64) -> bool {
+    if slot < plan.accounts.len() { !plan.accounts[slot].disabled } else { true }
+}
+
+fn slot_kind(plan: planner.core.Plan, slot: u64) -> planner.core.AccountKind {
+    if slot < plan.accounts.len() { plan.accounts[slot].kind } else { .Savings }
+}
+
+fn slot_treatment(plan: planner.core.Plan, slot: u64) -> planner.core.TaxTreatment {
+    slot_kind(plan, slot).tax_treatment()
+}
+
+/// Index of the slot that receives "save the leftover" money: the first enabled Savings account,
+/// else the auto "Extra savings" bucket appended after the plan's accounts.
+fn savings_slot(plan: planner.core.Plan, n_plan_accounts: u64) -> u64 {
+    for i in 0..plan.accounts.len() {
+        if !plan.accounts[i].disabled && plan.accounts[i].kind == planner.core.AccountKind.Savings { return i }
+    }
+    n_plan_accounts
+}
+
+fn total_balance(st: Sim, plan: planner.core.Plan) -> i64 {
+    let t: i64 = 0
+    for i in 0..st.slots.len() {
+        if slot_enabled(plan, i) { t += st.slots[i].balance }
+    }
+    t
+}
+
+/// The primary member's nominal monthly salary (0 when retired, no salary or no member).
+fn monthly_salary(st: Sim, plan: planner.core.Plan, t: u64) -> i64 {
+    if st.retired || plan.members.len() == 0 { return 0 }
+    let annual_today = plan.members[0].salary_cents
+    if annual_today <= 0 { return 0 }
+    let g = plan.members[0].salary_growth_rate
+    let real_growth = std.f64.pow(1.0 + g, t.to_f64() / 12.0)
+    round_cents(annual_today.to_f64() * st.cpi * real_growth / 12.0)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Initialisation
+// ---------------------------------------------------------------------------------------------
+
+/// The plan's timeline in absolute months (see Timebase).
+fn timebase_of(plan: planner.core.Plan) -> Timebase {
+    let has_member = plan.members.len() > 0
+    let birth_year: i32 = if has_member { plan.members[0].birth_year } else { plan.start_year }
+    let birth_month: u8 = if has_member { plan.members[0].birth_month } else { 1 }
+    let member_ret_age: u8 = if has_member { plan.members[0].retirement_age } else { 65 }
+    let life_exp: u8 = if has_member { plan.members[0].life_expectancy } else { 90 }
+    let ret_age: u8 = match plan.strategy {
+        .FixedAge { age } => age,
+        .SwrTarget { rate } => { let _ = rate; member_ret_age }
+    }
+    let birth_abs = abs_month(birth_year, birth_month)
+    let start_abs = abs_month(plan.start_year, plan.start_month)
+    let retire_abs = birth_abs + ret_age.to_i64() * 12
+    let end_abs = birth_abs + life_exp.to_i64() * 12
+    let n_months: u64 = if end_abs > start_abs { (end_abs - start_abs).to_u64() } else { 0 }
+    let probe = Timebase { birth_abs: birth_abs, has_member: has_member }
+    let start_age = age_at_abs(probe, start_abs)
+    let eff_ret_age = if start_age > ret_age { start_age } else { ret_age }
+    Timebase {
+        start_abs: start_abs,
+        retire_abs: retire_abs,
+        end_abs: end_abs,
+        n_months: n_months,
+        birth_abs: birth_abs,
+        birth_year: birth_year,
+        ret_age: ret_age,
+        life_exp: life_exp,
+        start_age: start_age,
+        eff_ret_age: eff_ret_age,
+        has_member: has_member,
+    }
+}
+
+/// Number of months the plan simulates (0 when the plan starts at or after life expectancy).
+pub fn plan_months(plan: planner.core.Plan) -> u64 {
+    timebase_of(plan).n_months
+}
+
+fn sim_init(plan: planner.core.Plan) -> Sim {
+    let tb = timebase_of(plan)
+
+    let n_plan = plan.accounts.len()
+    let slots: Vec<Slot> = Vec.with_capacity(n_plan + 1)
+    let slot_ytd: Vec<AcctYtd> = Vec.with_capacity(n_plan + 1)
+    for i in 0..n_plan {
+        let a = plan.accounts[i]
+        let tr = a.kind.tax_treatment()
+        let basis: i64 = 0
+        if tr == planner.core.TaxTreatment.Taxable {
+            basis = a.cost_basis_cents ?? a.balance_cents
+        } else if tr == planner.core.TaxTreatment.Roth {
+            // Roth contribution basis: only direct contributions are penalty-free before 59.5.
+            basis = a.contribution_basis_cents ?? 0
+        }
+        slots.push(Slot { balance: a.balance_cents, basis: basis })
+        slot_ytd.push(AcctYtd {})
+    }
+    slots.push(Slot { balance: 0, basis: 0 })
+    slot_ytd.push(AcctYtd {})
+
+    let debt_bal: Vec<i64> = Vec.with_capacity(plan.debts.len())
+    for i in 0..plan.debts.len() { debt_bal.push(plan.debts[i].balance_cents) }
+
+    // Contribution rules ordered by (rank, declaration index) — deterministic tie break.
+    let rule_order: Vec<u64> = Vec.with_capacity(plan.contribution_rules.len())
+    for i in 0..plan.contribution_rules.len() { rule_order.push(i) }
+    rule_order.sort_by { a, b =>
+        let ra = plan.contribution_rules[a].rank
+        let rb = plan.contribution_rules[b].rank
+        if ra < rb { std.Ordering.Less } else if ra > rb { std.Ordering.Greater } else if a < b { std.Ordering.Less } else if a > b { std.Ordering.Greater } else { std.Ordering.Equal }
+    }
+
+    let incomes_ytd: Vec<i64> = Vec.filled(plan.incomes.len(), 0)
+    let rules_ytd: Vec<i64> = Vec.filled(plan.contribution_rules.len(), 0)
+    let employer_ytd: Vec<i64> = Vec.filled(plan.contribution_rules.len(), 0)
+
+    Sim {
+        tb: tb,
+        n_plan_accounts: n_plan,
+        slots: slots,
+        slot_ytd: slot_ytd,
+        extra_used: false,
+        debt_bal: debt_bal,
+        rule_order: rule_order,
+        cpi: 1.0,
+        year_start_cpi: 1.0,
+        year_start_bal: 0,
+        retired: false,
+        port_ret: 0,
+        cpi_ret: 1.0,
+        ytd: Ytd {},
+        incomes_ytd: incomes_ytd,
+        rules_ytd: rules_ytd,
+        employer_ytd: employer_ytd,
+        carry_loss: 0,
+        shortfall_carry: 0,
+        bankrupt: false,
+        yr_stock: 1.0,
+        yr_bond: 1.0,
+        yr_cash: 1.0,
+        yr_infl: 1.0,
+        rows: Vec.with_capacity(tb.n_months / 12 + 2),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tax facts
+// ---------------------------------------------------------------------------------------------
+
+/// TaxFacts for the tax year in progress from the year-to-date accumulators.
+/// `inflation_index` indexes the planner.us tables from RULES_YEAR by the plan's inflation.
+fn build_facts(st: Sim, plan: planner.core.Plan, year: i32) -> planner.us.TaxFacts {
+    let exp_years = (year - planner.us.RULES_YEAR).to_f64()
+    planner.us.TaxFacts {
+        year: year,
+        filing_status: plan.tax.filing_status,
+        wages_cents: st.ytd.wages,
+        pre_tax_deferrals_cents: st.ytd.pre_tax_deferrals,
+        withholding_cents: st.ytd.withholding,
+        tax_deferred_withdrawals_cents: st.ytd.tax_deferred_withdrawals,
+        other_ordinary_income_cents: st.ytd.other_ordinary,
+        interest_and_nonqualified_dividends_cents: st.ytd.interest,
+        qualified_dividends_cents: st.ytd.qual_div,
+        social_security_cents: st.ytd.social_security,
+        realized_ltcg_cents: st.ytd.realized_ltcg,
+        realized_stcg_cents: 0,
+        capital_loss_carryover_in_cents: st.carry_loss,
+        early_penalty_cents: st.ytd.early_penalty,
+        state_tax_rate: plan.tax.state_tax_rate,
+        inflation_index: std.f64.pow(1.0 + plan.market.inflation, exp_years),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Withdrawals
+// ---------------------------------------------------------------------------------------------
+
+/// Withdraw up to `want` from one slot, applying the tax character of that account kind:
+///  - Pretax: ordinary income (tax_deferred_withdrawals) + early-withdrawal penalty rate;
+///  - Taxable: pro-rata cost basis, the gain portion is realized long-term capital gain;
+///  - Roth: contribution basis first (tax-free), then earnings (ordinary income + penalty
+///    only while under 59.5 — age < 60);
+///  - HSA: tax-free from 65 (qualified medical assumption, M0); under 65 ordinary income +
+///    penalty rate;
+///  - Cash (Savings): nothing (interest is taxed as it accrues).
+fn take(mut st: Sim, plan: planner.core.Plan, slot: u64, want: i64, age: u8) -> i64 {
+    if want <= 0 { return 0 }
+    if !slot_enabled(plan, slot) { return 0 }
+    let avail = st.slots[slot].balance
+    if avail <= 0 { return 0 }
+    let amount = imin(want, avail)
+    let tr = slot_treatment(plan, slot)
+    let kind = slot_kind(plan, slot)
+    if tr == planner.core.TaxTreatment.Pretax {
+        st.ytd.tax_deferred_withdrawals += amount
+        let rate = planner.us.early_penalty_rate(kind, age)
+        if rate > 0.0 { st.ytd.early_penalty += round_cents(amount.to_f64() * rate) }
+    } else if tr == planner.core.TaxTreatment.Taxable {
+        let basis = st.slots[slot].basis
+        let bt = round_cents(amount.to_f64() * (basis.to_f64() / avail.to_f64()))
+        bt = imin(imax(bt, 0), imin(basis, amount))
+        let gains = amount - bt
+        st.slots[slot].basis = basis - bt
+        st.ytd.realized_ltcg += gains
+        st.slot_ytd[slot].realized_gains += gains
+    } else if tr == planner.core.TaxTreatment.Roth {
+        let basis = st.slots[slot].basis
+        let from_basis = imin(imax(basis, 0), amount)
+        st.slots[slot].basis = basis - from_basis
+        let earnings = amount - from_basis
+        if earnings > 0 && age < 60 {
+            st.ytd.other_ordinary += earnings
+            let rate = planner.us.early_penalty_rate(kind, age)
+            if rate > 0.0 { st.ytd.early_penalty += round_cents(earnings.to_f64() * rate) }
+        }
+    } else if tr == planner.core.TaxTreatment.Hsa {
+        if age < 65 {
+            st.ytd.other_ordinary += amount
+            let rate = planner.us.early_penalty_rate(kind, age)
+            if rate > 0.0 { st.ytd.early_penalty += round_cents(amount.to_f64() * rate) }
+        }
+    }
+    st.slots[slot].balance = avail - amount
+    st.slot_ytd[slot].withdrawals += amount
+    st.ytd.withdrawals_total += amount
+    amount
+}
+
+/// Withdraw up to `want` from every enabled slot of one tax treatment, in account order.
+fn take_group(mut st: Sim, plan: planner.core.Plan, tr: planner.core.TaxTreatment, want: i64, age: u8) -> i64 {
+    if want <= 0 { return 0 }
+    let got: i64 = 0
+    for i in 0..st.slots.len() {
+        if got >= want { break }
+        if slot_treatment(plan, i) != tr { continue }
+        got += take(mut st, plan, i, want - got, age)
+    }
+    got
+}
+
+/// Withdraw up to `want` from accounts of one kind, in account order.
+fn take_kind(mut st: Sim, plan: planner.core.Plan, kind: planner.core.AccountKind, want: i64, age: u8) -> i64 {
+    if want <= 0 { return 0 }
+    let got: i64 = 0
+    for i in 0..plan.accounts.len() {
+        if got >= want { break }
+        if plan.accounts[i].disabled || plan.accounts[i].kind != kind { continue }
+        got += take(mut st, plan, i, want - got, age)
+    }
+    got
+}
+
+/// Pre-tax accounts that are not 401(k)/403(b)/IRA (kept for non-US kinds; no-op for US M0).
+fn take_pretax_other(mut st: Sim, plan: planner.core.Plan, want: i64, age: u8) -> i64 {
+    if want <= 0 { return 0 }
+    let got: i64 = 0
+    for i in 0..st.slots.len() {
+        if got >= want { break }
+        if slot_treatment(plan, i) != planner.core.TaxTreatment.Pretax { continue }
+        let k = slot_kind(plan, i)
+        if k == planner.core.AccountKind.Traditional401k || k == planner.core.AccountKind.Traditional403b || k == planner.core.AccountKind.TraditionalIra { continue }
+        got += take(mut st, plan, i, want - got, age)
+    }
+    got
+}
+
+/// Roth contribution basis only (early-access order step 3): never touches earnings.
+fn take_roth_basis(mut st: Sim, plan: planner.core.Plan, want: i64, age: u8) -> i64 {
+    if want <= 0 { return 0 }
+    let got: i64 = 0
+    for i in 0..st.slots.len() {
+        if got >= want { break }
+        if slot_treatment(plan, i) != planner.core.TaxTreatment.Roth { continue }
+        let b = imin(st.slots[i].basis, st.slots[i].balance)
+        if b <= 0 { continue }
+        got += take(mut st, plan, i, imin(want - got, b), age)
+    }
+    got
+}
+
+/// Fallback: withdraw from whatever is left, in account order.
+fn take_everything(mut st: Sim, plan: planner.core.Plan, want: i64, age: u8) -> i64 {
+    if want <= 0 { return 0 }
+    let got: i64 = 0
+    for i in 0..st.slots.len() {
+        if got >= want { break }
+        if !slot_enabled(plan, i) { continue }
+        if st.slots[i].balance <= 0 { continue }
+        got += take(mut st, plan, i, want - got, age)
+    }
+    got
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bracket fill (FR-071: fill the low bracket — pre-tax up to the top of the 12% bracket)
+// ---------------------------------------------------------------------------------------------
+
+/// True when adding `add` cents of pre-tax withdrawal keeps the top ordinary marginal rate at or
+/// below 12%, as reported by planner.us.settle for the year-to-date facts.
+fn bracket_ok(plan: planner.core.Plan, facts0: planner.us.TaxFacts, add: i64) -> bool {
+    let _ = plan
+    let f = planner.us.TaxFacts { tax_deferred_withdrawals_cents: facts0.tax_deferred_withdrawals_cents + add, ..facts0 }
+    let r = planner.us.settle(f)
+    r.marginal_rate <= 0.12 + 0.000000001
+}
+
+/// The largest pre-tax withdrawal (<= cap) that does not push ordinary income above the top of
+/// the 12% bracket. Solved by bisection on planner.us.settle, $1 resolution.
+fn bracket_fill_room(st: Sim, plan: planner.core.Plan, year: i32, cap: i64) -> i64 {
+    let avail: i64 = 0
+    for i in 0..st.slots.len() {
+        if !slot_enabled(plan, i) { continue }
+        if slot_treatment(plan, i) != planner.core.TaxTreatment.Pretax { continue }
+        if st.slots[i].balance > 0 { avail += st.slots[i].balance }
+    }
+    let hi = imin(cap, avail)
+    if hi <= 0 { return 0 }
+    let facts = build_facts(st, plan, year)
+    if bracket_ok(plan, facts, hi) { return hi }
+    let room = loop (n: u64 = 0, lo: i64 = 0, h: i64 = hi) {
+        if n >= 60 || h - lo <= 100 { break lo }
+        let mid = lo + (h - lo + 1) / 2
+        if bracket_ok(plan, facts, mid) { continue(n + 1, mid, h) } else { continue(n + 1, lo, mid - 1) }
+    }
+    room
+}
+
+// ---------------------------------------------------------------------------------------------
+// Funding a need
+// ---------------------------------------------------------------------------------------------
+
+/// Raise up to `need` cents through the documented withdrawal order. Returns the amount raised;
+/// the shortfall (need - raised) is the caller's responsibility.
+///
+/// Retirement order (FR-071, retired and past 59.5):
+///   1. bracket fill from pre-tax  2. Roth (basis first)  3. cash (Savings)  4. taxable
+///   5. HSA  6. remaining pre-tax  7. anything else left.
+/// Early-access order (FR-071 under 59.5, and pre-retirement deficits):
+///   1. cash (Savings)  2. taxable  3. Roth contribution basis  4. 401(k)  5. 403(b)
+///   6. traditional IRA  7. other pre-tax  8. Roth earnings  9. HSA  10. anything else left.
+fn fund_need(mut st: Sim, plan: planner.core.Plan, need: i64, age: u8, retired: bool, year: i32) -> i64 {
+    if need <= 0 { return 0 }
+    let raised: i64 = 0
+    match order_for(age, retired) {
+        .Retirement => {
+            let room = bracket_fill_room(st, plan, year, need)
+            if room > 0 { raised += take_group(mut st, plan, planner.core.TaxTreatment.Pretax, room, age) }
+            if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Roth, need - raised, age) }
+            if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Cash, need - raised, age) }
+            if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Taxable, need - raised, age) }
+            if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Hsa, need - raised, age) }
+            if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Pretax, need - raised, age) }
+            if raised < need { raised += take_everything(mut st, plan, need - raised, age) }
+        }
+        .EarlyAccess => {
+            raised += take_group(mut st, plan, planner.core.TaxTreatment.Cash, need - raised, age)
+            if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Taxable, need - raised, age) }
+            if raised < need { raised += take_roth_basis(mut st, plan, need - raised, age) }
+            if raised < need { raised += take_kind(mut st, plan, planner.core.AccountKind.Traditional401k, need - raised, age) }
+            if raised < need { raised += take_kind(mut st, plan, planner.core.AccountKind.Traditional403b, need - raised, age) }
+            if raised < need { raised += take_kind(mut st, plan, planner.core.AccountKind.TraditionalIra, need - raised, age) }
+            if raised < need { raised += take_pretax_other(mut st, plan, need - raised, age) }
+            if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Roth, need - raised, age) }
+            if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Hsa, need - raised, age) }
+            if raised < need { raised += take_everything(mut st, plan, need - raised, age) }
+        }
+    }
+    raised
+}
+
+// ---------------------------------------------------------------------------------------------
+// Returns, income, expenses, debts
+// ---------------------------------------------------------------------------------------------
+
+/// Apply this month's market growth and recognize taxable yield income. Balances grow by the
+/// total return; the yield portion is reported as interest / qualified dividends only for
+/// taxable and cash accounts (dividends inside pre-tax/Roth/HSA accounts are not taxed until
+/// withdrawn). `expected_return` overrides the allocation-blended return in accumulation.
+fn apply_returns(mut st: Sim, plan: planner.core.Plan, rs: MonthReturns, in_accum: bool) {
+    let cash_m = to_monthly(rs.cash_return)
+    let stock_ym = to_monthly(rs.stock_yield)
+    let bond_ym = to_monthly(rs.bond_yield)
+    for i in 0..st.slots.len() {
+        if !slot_enabled(plan, i) { continue }
+        let bal = st.slots[i].balance
+        if bal <= 0 { continue }
+        let tr = slot_treatment(plan, i)
+        let r_m = cash_m
+        if tr == planner.core.TaxTreatment.Cash {
+            st.ytd.interest += round_cents(bal.to_f64() * cash_m)
+        } else {
+            let pb: f64 = 0.0
+            let ovr: Option<f64> = .None
+            if i < plan.accounts.len() {
+                pb = fclamp(plan.accounts[i].percent_bonds / 100.0, 0.0, 1.0)
+                if in_accum { ovr = plan.accounts[i].expected_return }
+            }
+            let sw = 1.0 - pb
+            let r_ann = pb * rs.bond_return + sw * rs.stock_return
+            if ovr is .Some(e) { r_m = to_monthly(e) } else { r_m = to_monthly(r_ann) }
+            if tr == planner.core.TaxTreatment.Taxable {
+                st.ytd.interest += round_cents(bal.to_f64() * pb * bond_ym)
+                st.ytd.qual_div += round_cents(bal.to_f64() * sw * stock_ym)
+            }
+        }
+        let g = round_cents(bal.to_f64() * r_m)
+        st.slots[i].balance = bal + g
+        st.slot_ytd[i].growth += g
+    }
+}
+
+/// Nominal payment of a stream for the month at absolute month `abs` that starts at `start_abs`.
+///  - Periodic frequencies are prorated monthly: amount x payments_per_year / 12.
+///  - OneTime pays the full amount once, in its first active month.
+///  - inflation_adjusted amounts grow with the cumulative CPI index and the real growth rate
+///    (compounded from the plan start); fixed-nominal amounts never change.
+fn stream_month_amount(amount_cents: i64, freq: planner.core.Frequency, infl_adj: bool, growth: f64, abs: i64, start_abs: i64, t: u64, cpi: f64) -> i64 {
+    if amount_cents <= 0 { return 0 }
+    if freq == planner.core.Frequency.OneTime && abs != start_abs { return 0 }
+    let factor = 1.0
+    if infl_adj { factor = cpi * std.f64.pow(1.0 + growth, t.to_f64() / 12.0) }
+    let per_month = if freq == planner.core.Frequency.OneTime {
+        amount_cents.to_f64()
+    } else {
+        amount_cents.to_f64() * freq.payments_per_year() / 12.0
+    }
+    round_cents(per_month * factor)
+}
+
+/// Nominal monthly retirement spending target from `plan.spending` (0 before retirement).
+///  - WithdrawalRate: withdrawal_rate x portfolio at retirement, growing with CPI;
+///  - Amount: today's-dollar annual amount (latest spending step reached, steps at or below the
+///    retirement age are ignored), inflated by the cumulative CPI index.
+fn spending_monthly(plan: planner.core.Plan, st: Sim, age: u8) -> i64 {
+    match plan.spending.mode {
+        .WithdrawalRate => {
+            let annual = plan.spending.withdrawal_rate * st.port_ret.to_f64() * (st.cpi / st.cpi_ret)
+            round_cents(annual / 12.0)
+        }
+        .Amount => {
+            let real = step_amount(plan, st.tb.ret_age, age)
+            round_cents(real.to_f64() * st.cpi / 12.0)
+        }
+    }
+}
+
+/// Annual Amount-mode spending for an age: the step with the greatest from_age <= age among the
+/// steps above the retirement age, else the base annual_cents. Ties go to the later step.
+fn step_amount(plan: planner.core.Plan, ret_age: u8, age: u8) -> i64 {
+    let real = plan.spending.annual_cents
+    let chosen: i32 = -1
+    for i in 0..plan.spending.steps.len() {
+        let s = plan.spending.steps[i]
+        if s.from_age <= ret_age { continue }
+        if s.from_age <= age && s.from_age.to_i32() >= chosen {
+            chosen = s.from_age.to_i32()
+            real = s.annual_cents
+        }
+    }
+    real
+}
+
+// ---------------------------------------------------------------------------------------------
+// Contribution waterfall
+// ---------------------------------------------------------------------------------------------
+
+/// Run the contribution rules in rank order against `cash` (the month's remaining surplus after
+/// regular outflows and shortfall repayment). Returns the leftover cash, which the caller routes
+/// through the leftover rule. Rules run only while the household is in accumulation.
+fn run_contributions(mut st: Sim, plan: planner.core.Plan, cash: i64, t: u64, age: u8, year: i32) -> i64 {
+    if st.retired { return cash }
+    let remaining = cash
+    let cpi = st.cpi
+    let tax_infl = std.f64.pow(1.0 + plan.market.inflation, (year - planner.us.RULES_YEAR).to_f64())
+    let salary_m = monthly_salary(st, plan, t)
+    for k in 0..st.rule_order.len() {
+        let ri = st.rule_order[k]
+        if plan.contribution_rules[ri].disabled { continue }
+        // target account slot (first enabled account with this id)
+        let slot_i: i64 = -1
+        for a in 0..plan.accounts.len() {
+            if !plan.accounts[a].disabled && plan.accounts[a].id == plan.contribution_rules[ri].account_id { slot_i = a.to_i64(); break }
+        }
+        if slot_i < 0 { continue }
+        let s = slot_i.to_u64()
+        let kind = plan.accounts[s].kind
+        let tr = kind.tax_treatment()
+
+        // Employee target for this month.
+        let desired: i64 = 0
+        match plan.contribution_rules[ri].amount {
+            .DollarAmount { cents } => { desired = round_cents(cents.to_f64() * cpi / 12.0) }
+            .PercentRemaining { percent } => { desired = round_cents(remaining.to_f64() * fclamp(percent, 0.0, 100.0) / 100.0) }
+            .Unlimited => {
+                let lim = planner.us.contribution_limit(kind, age, year, tax_infl)
+                desired = imax(0, lim - st.slot_ytd[s].contributions)
+            }
+        }
+        // Caps: available surplus, max balance, linked income.
+        if desired > remaining { desired = remaining }
+        if desired > 0 && plan.contribution_rules[ri].max_balance_cents is .Some(mb) {
+            desired = imin(desired, imax(0, mb - st.slots[s].balance))
+        }
+        if desired > 0 && plan.contribution_rules[ri].income_id is .Some(iid) {
+            let idx: i64 = -1
+            for j in 0..plan.incomes.len() { if plan.incomes[j].id == iid { idx = j.to_i64(); break } }
+            if idx >= 0 {
+                let cap = st.incomes_ytd[idx.to_u64()] - st.rules_ytd[ri]
+                desired = imin(desired, imax(0, cap))
+            }
+        }
+        if desired < 0 { desired = 0 }
+
+        // Employee contribution.
+        if desired > 0 {
+            st.slots[s].balance += desired
+            st.slot_ytd[s].contributions += desired
+            st.rules_ytd[ri] += desired
+            remaining -= desired
+            if tr == planner.core.TaxTreatment.Pretax || tr == planner.core.TaxTreatment.Hsa {
+                st.ytd.pre_tax_deferrals += desired
+            }
+            if tr == planner.core.TaxTreatment.Roth || tr == planner.core.TaxTreatment.Taxable {
+                st.slots[s].basis += desired
+            }
+        }
+
+        // Employer formula: flat % of salary plus tiered match on the employee contribution,
+        // capped per calendar year; paid only while there is a salary.
+        if !st.retired && salary_m > 0 && plan.contribution_rules[ri].employer is .Some(f) {
+            let e: i64 = 0
+            if f.flat_salary_percent > 0.0 { e += round_cents(salary_m.to_f64() * f.flat_salary_percent / 100.0) }
+            if desired > 0 && f.match_tiers.len() > 0 {
+                let er = desired.to_f64() / salary_m.to_f64()
+                let prev: f64 = 0.0
+                let frac: f64 = 0.0
+                for k2 in 0..f.match_tiers.len() {
+                    let hi_b = f.match_tiers[k2].up_to_salary_percent / 100.0
+                    if hi_b > prev {
+                        let portion = fclamp(er, prev, hi_b) - prev
+                        if portion > 0.0 { frac += portion * f.match_tiers[k2].rate }
+                        prev = hi_b
+                    }
+                }
+                e += round_cents(salary_m.to_f64() * frac)
+            }
+            if e > 0 {
+                if f.annual_cap_cents is .Some(cap) { e = imin(e, imax(0, cap - st.employer_ytd[ri])) }
+            }
+            if e > 0 {
+                st.slots[s].balance += e
+                st.slot_ytd[s].employer += e
+                st.employer_ytd[ri] += e
+                if tr == planner.core.TaxTreatment.Taxable { st.slots[s].basis += e }
+            }
+        }
+    }
+    imax(remaining, 0)
+}
+
+/// Route cash through the plan's leftover rule: Save puts it in the first Savings account (or
+/// the auto "Extra savings" bucket), Spend counts it as discretionary spending.
+fn apply_leftover(mut st: Sim, plan: planner.core.Plan, amount: i64) {
+    if amount <= 0 { return }
+    match plan.leftover {
+        .Save => {
+            let slot = savings_slot(plan, st.n_plan_accounts)
+            if slot >= st.n_plan_accounts {
+                st.extra_used = true
+                st.slots[slot].balance += amount
+                st.slot_ytd[slot].contributions += amount
+            } else {
+                st.slots[slot].balance += amount
+                st.slot_ytd[slot].contributions += amount
+            }
+        }
+        .Spend => { st.ytd.expenses += amount }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Annual tax settlement and row capture
+// ---------------------------------------------------------------------------------------------
+
+/// Settle the tax year: call planner.us.settle, withdraw more from the portfolio when tax is
+/// owed (each withdrawal can add taxable income, so iterate up to 10 passes, $1 tolerance),
+/// route refunds / over-withdrawals through the leftover rule, carry unpaid tax into the
+/// shortfall, and record the annual row. Resets the yearly accumulators.
+fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8) {
+    // 1. Iterative settlement.
+    let res0 = planner.us.settle(build_facts(st, plan, year))
+    let done = loop (pass: u64 = 0, withdrawn: i64 = 0, res: planner.us.TaxResult = res0) {
+        let due = res.net_tax_due_cents
+        if pass >= 10 || due <= withdrawn + 100 { break (res, withdrawn) }
+        let raised = fund_need(mut st, plan, due - withdrawn, age, st.retired, year)
+        if raised <= 0 { break (res, withdrawn) }
+        let r2 = planner.us.settle(build_facts(st, plan, year))
+        continue(pass + 1, withdrawn + raised, r2)
+    }
+    let res = done.0
+    let withdrawn = done.1
+    let due = res.net_tax_due_cents
+    if due < 0 {
+        // Refund: cash back into the leftover rule (savings bucket or discretionary spending).
+        apply_leftover(mut st, plan, -due)
+    } else {
+        if withdrawn > due { apply_leftover(mut st, plan, withdrawn - due) }
+        let unpaid = due - withdrawn
+        if unpaid > 100 {
+            st.ytd.shortfall += unpaid
+            st.shortfall_carry += unpaid
+        }
+    }
+    st.carry_loss = res.capital_loss_carryover_out_cents
+
+    // 2. Phase and account rows.
+    let tb = st.tb
+    let total_bal = total_balance(st, plan)
+    if total_bal <= 0 && (st.ytd.shortfall > 0 || st.shortfall_carry > 0) { st.bankrupt = true }
+    let phase = if st.bankrupt {
+        planner.core.Phase.Bankrupt
+    } else if st.retired {
+        planner.core.Phase.Retirement
+    } else {
+        planner.core.Phase.Accumulation
+    }
+
+    let acc_rows: Vec<planner.core.AccountYear> = Vec.with_capacity(st.slots.len())
+    let tot_contrib: i64 = 0
+    for i in 0..st.slots.len() {
+        if i < plan.accounts.len() && plan.accounts[i].disabled { continue }
+        if i == plan.accounts.len() && !st.extra_used { continue }
+        acc_rows.push(planner.core.AccountYear {
+            account: i.to_u32(),
+            balance_cents: st.slots[i].balance,
+            contributions_cents: st.slot_ytd[i].contributions,
+            employer_cents: st.slot_ytd[i].employer,
+            withdrawals_cents: st.slot_ytd[i].withdrawals,
+            growth_cents: st.slot_ytd[i].growth,
+            realized_gains_cents: st.slot_ytd[i].realized_gains,
+        })
+        tot_contrib += st.slot_ytd[i].contributions + st.slot_ytd[i].employer
+    }
+
+    let ty = planner.core.TaxYear {
+        gross_income_cents: res.gross_income_cents,
+        agi_cents: res.agi_cents,
+        taxable_income_cents: res.taxable_income_cents,
+        federal_tax_cents: res.federal_income_tax_cents,
+        capital_gains_tax_cents: res.capital_gains_tax_cents,
+        niit_cents: res.niit_cents,
+        state_tax_cents: res.state_tax_cents,
+        payroll_tax_cents: res.payroll_tax_cents,
+        penalties_cents: res.early_penalty_cents,
+        total_tax_cents: res.total_tax_cents,
+        effective_rate: res.effective_rate,
+        marginal_rate: res.marginal_rate,
+        ss_taxable_cents: res.taxable_social_security_cents,
+        withholding_cents: res.withholding_cents,
+    }
+
+    st.rows.push(planner.core.YearRow {
+        year: year,
+        age: age_at_abs(tb, abs_month(year, 12)),
+        phase: phase,
+        total_balance_cents: total_bal,
+        accounts: acc_rows,
+        income_cents: st.ytd.income_total,
+        expenses_cents: st.ytd.expenses,
+        contributions_cents: tot_contrib,
+        withdrawals_cents: st.ytd.withdrawals_total,
+        taxes: ty,
+        shortfall_cents: st.ytd.shortfall,
+        spending_target_cents: st.ytd.spending_target,
+        inflation_index: st.cpi,
+        stock_return: st.yr_stock - 1.0,
+        bond_return: st.yr_bond - 1.0,
+        cash_return: st.yr_cash - 1.0,
+        inflation: st.yr_infl - 1.0,
+    })
+
+    // 3. Reset yearly accumulators.
+    st.ytd = Ytd {}
+    for i in 0..st.slot_ytd.len() { st.slot_ytd[i] = AcctYtd {} }
+    for i in 0..st.incomes_ytd.len() { st.incomes_ytd[i] = 0 }
+    for i in 0..st.rules_ytd.len() { st.rules_ytd[i] = 0 }
+    for i in 0..st.employer_ytd.len() { st.employer_ytd[i] = 0 }
+    st.yr_stock = 1.0
+    st.yr_bond = 1.0
+    st.yr_cash = 1.0
+    st.yr_infl = 1.0
+}
+
+// ---------------------------------------------------------------------------------------------
+// One month
+// ---------------------------------------------------------------------------------------------
+
+priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns>, t: u64) {
+    let tb = st.tb
+    let abs = tb.start_abs + t.to_i64()
+    let year = (abs / 12).to_i32()
+    let month = (abs % 12 + 1).to_u8()
+    let age = age_at_abs(tb, abs)
+    let age_year: u8 = if tb.has_member && year >= tb.birth_year { (year - tb.birth_year).to_u8() } else { age }
+    let first_of_year = month == 1 || t == 0
+    let last_of_year = month == 12 || t + 1 == tb.n_months
+    let rs = rates[t]
+    let cash: i64 = 0
+
+    // 1. Start of a calendar year: snapshot the opening portfolio and CPI.
+    if first_of_year {
+        st.year_start_bal = total_balance(st, plan)
+        st.year_start_cpi = st.cpi
+    }
+
+    // 2. Retirement transition: retirement begins the month the primary reaches the age.
+    if !st.retired && age >= tb.ret_age {
+        st.retired = true
+        st.port_ret = st.year_start_bal
+        st.cpi_ret = st.year_start_cpi
+    }
+
+    // 3. RMDs — first simulated month of the tax year, from every pre-tax account.
+    if first_of_year {
+        let rmd_age = planner.us.rmd_start_age(tb.birth_year)
+        if age_year >= rmd_age {
+            let div = planner.us.rmd_divisor(age_year)
+            if div > 0.0 {
+                for i in 0..st.slots.len() {
+                    if !slot_enabled(plan, i) { continue }
+                    if slot_treatment(plan, i) != planner.core.TaxTreatment.Pretax { continue }
+                    let bal = st.slots[i].balance
+                    if bal <= 0 { continue }
+                    let rmd = round_cents(bal.to_f64() / div)
+                    cash += take(mut st, plan, i, rmd, age)
+                }
+            }
+        }
+    }
+
+    // 4. Market returns and yields.
+    apply_returns(mut st, plan, rs, !st.retired)
+
+    // 5. Income: salary while working, then income streams.
+    let sal = monthly_salary(st, plan, t)
+    if sal > 0 {
+        cash += sal
+        st.ytd.wages += sal
+        st.ytd.income_total += sal
+    }
+    for i in 0..plan.incomes.len() {
+        if plan.incomes[i].disabled { continue }
+        let s_abs = resolve_tp(tb, plan.incomes[i].start)
+        if abs < s_abs { continue }
+        let e_abs = tb.end_abs + 1
+        if plan.incomes[i].end is .Some(tp) { e_abs = resolve_tp(tb, tp) }
+        if abs >= e_abs { continue }
+        let amt = stream_month_amount(plan.incomes[i].amount_cents, plan.incomes[i].frequency, plan.incomes[i].inflation_adjusted, plan.incomes[i].growth_rate, abs, s_abs, t, st.cpi)
+        if amt <= 0 { continue }
+        cash += amt
+        st.ytd.income_total += amt
+        st.incomes_ytd[i] += amt
+        let kind = plan.incomes[i].kind
+        if kind == planner.core.IncomeKind.Wage {
+            st.ytd.wages += amt
+        } else if kind == planner.core.IncomeKind.SocialSecurity {
+            st.ytd.social_security += amt
+        } else if kind == planner.core.IncomeKind.TaxFree {
+            // Not taxable.
+        } else {
+            // Pension, Annuity, OtherIncome, Rental, SelfEmployment: fully ordinary (M0).
+            st.ytd.other_ordinary += amt
+        }
+        let wh = plan.incomes[i].withholding_rate
+        if wh > 0.0 { st.ytd.withholding += round_cents(amt.to_f64() * wh) }
+    }
+
+    // 6. Expenses: expense entities, plus the retirement spending target.
+    let out: i64 = 0
+    for i in 0..plan.expenses.len() {
+        if plan.expenses[i].disabled { continue }
+        let s_abs = resolve_tp(tb, plan.expenses[i].start)
+        if abs < s_abs { continue }
+        let e_abs = tb.end_abs + 1
+        if plan.expenses[i].end is .Some(tp) { e_abs = resolve_tp(tb, tp) }
+        if abs >= e_abs { continue }
+        out += stream_month_amount(plan.expenses[i].amount_cents, plan.expenses[i].frequency, plan.expenses[i].inflation_adjusted, plan.expenses[i].growth_rate, abs, s_abs, t, st.cpi)
+    }
+    let starget: i64 = 0
+    if st.retired { starget = spending_monthly(plan, st, age) }
+    cash -= out + starget
+    st.ytd.expenses += out + starget
+    st.ytd.spending_target += starget
+
+    // 7. Debts: monthly accrual then payment (M0: interest capitalised for both interest types).
+    for i in 0..plan.debts.len() {
+        if plan.debts[i].disabled { continue }
+        if st.debt_bal[i] <= 0 { continue }
+        if abs < resolve_tp(tb, plan.debts[i].start) { continue }
+        let bal = st.debt_bal[i]
+        let interest = round_cents(bal.to_f64() * to_monthly(plan.debts[i].apr))
+        let nb = bal + interest
+        let pay = imin(plan.debts[i].monthly_payment_cents, nb)
+        st.debt_bal[i] = nb - pay
+        cash -= pay
+        st.ytd.expenses += pay
+    }
+
+    // 8. Surplus (repay carried shortfall, contribute, leftover) or deficit (withdraw).
+    if cash > 0 {
+        if st.shortfall_carry > 0 {
+            let r = imin(st.shortfall_carry, cash)
+            st.shortfall_carry -= r
+            cash -= r
+        }
+        if cash > 0 {
+            if st.retired {
+                apply_leftover(mut st, plan, cash)
+            } else {
+                let left = run_contributions(mut st, plan, cash, t, age, year)
+                if left > 0 { apply_leftover(mut st, plan, left) }
+            }
+        }
+    } else if cash < 0 {
+        let need = -cash
+        let raised = fund_need(mut st, plan, need, age, st.retired, year)
+        if raised < need {
+            let sf = need - raised
+            st.ytd.shortfall += sf
+            st.shortfall_carry += sf
+        }
+    }
+
+    // 9. Inflation index and annual return products; year-end settlement on the last month.
+    let infl_m = to_monthly(rs.inflation)
+    st.cpi = st.cpi * (1.0 + infl_m)
+    st.yr_stock = st.yr_stock * (1.0 + to_monthly(rs.stock_return))
+    st.yr_bond = st.yr_bond * (1.0 + to_monthly(rs.bond_return))
+    st.yr_cash = st.yr_cash * (1.0 + to_monthly(rs.cash_return))
+    st.yr_infl = st.yr_infl * (1.0 + infl_m)
+
+    if last_of_year {
+        settle_and_capture(mut st, plan, year, age)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The projection
+// ---------------------------------------------------------------------------------------------
+
+/// Run the monthly projection over a prepared path of monthly return assumptions.
+/// Pure: no clock, no I/O, no randomness (deterministic for the same plan and path).
+pub fn project_with_rates(plan: planner.core.Plan, rates: Vec<MonthReturns>) -> planner.core.Projection {
+    let st = sim_init(plan)
+    let n = st.tb.n_months
+    if n == 0 || rates.len() < n {
+        return planner.core.Projection { rows: [], context: run_context(plan, st.tb, 0) }
+    }
+    loop (t: u64 = 0) {
+        if t >= n { break }
+        step_month(mut st, plan, rates, t)
+        continue(t + 1)
+    }
+    let last_year = if st.rows.len() > 0 { st.rows[st.rows.len() - 1].year } else { plan.start_year }
+    planner.core.Projection { rows: st.rows, context: run_context(plan, st.tb, last_year) }
+}
+
+fn run_context(plan: planner.core.Plan, tb: Timebase, end_year: i32) -> planner.core.RunContext {
+    let rules_id = match plan.country {
+        .Us => planner.us.rules_id(),
+        .Ca => "",
+    }
+    planner.core.RunContext {
+        start_year: plan.start_year,
+        end_year: end_year,
+        start_age: tb.start_age,
+        retirement_age: tb.eff_ret_age,
+        end_age: if tb.n_months > 0 { age_at_abs(tb, tb.end_abs - 1) } else { tb.start_age },
+        rules_id: rules_id,
+    }
+}

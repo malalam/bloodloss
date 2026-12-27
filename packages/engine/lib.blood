@@ -1,11 +1,105 @@
-/// The projection engine: a pure, deterministic function of a validated plan and a return
-/// stream. STUB — implemented by the engine owner.
+/// The projection engine: a pure, deterministic function of a plan and a return path.
+///
+/// Public API (M0, deterministic US federal MVP-0):
+///   project_fixed(plan) -> Projection      fixed-return monthly projection (FR-020..FR-131 core)
+///   analyze(plan, projection) -> Metrics   key numbers for one projection (core/result.blood)
+///   project_with_rates(plan, rates)        the same loop over any prepared monthly path
+///
+/// Money is integer cents, rates are decimals; the ledger is nominal. The engine never reads
+/// the clock, files, network or randomness: time comes from the plan's start date and the
+/// assumptions from `plan.market`.
 namespace planner.engine
 
 pub fn engine_version() -> str { "0.1.0" }
 
-/// Run a fixed-return projection of the plan. STUB: empty projection.
+/// Run a fixed-return projection of the plan (M0: deterministic; US federal tax via planner.us).
 pub fn project_fixed(plan: planner.core.Plan) -> planner.core.Projection {
-    let _ = plan
-    planner.core.Projection {}
+    let n = plan_months(plan)
+    let rates = fixed_rate_path(plan, n)
+    project_with_rates(plan, rates)
+}
+
+/// Key numbers for one projection, derived from its annual rows.
+///
+/// `portfolio_at_retirement_cents` is the total portfolio at the start of the calendar year in
+/// which retirement begins (the end of the last accumulation year, or the plan's opening
+/// portfolio when retirement starts with the plan) — the same baseline the WithdrawalRate
+/// spending target uses.
+/// `success` = the plan reaches the retirement age, ends with a positive total balance and has
+/// no spending shortfall in any year.
+pub fn analyze(plan: planner.core.Plan, proj: planner.core.Projection) -> planner.core.Metrics {
+    let ctx = proj.context
+    let rows = proj.rows
+    let n = rows.len()
+    let years_to = if ctx.retirement_age > ctx.start_age { (ctx.retirement_age - ctx.start_age) } else { 0 }
+    if n == 0 {
+        return planner.core.Metrics {
+            success: false,
+            retirement_age: ctx.retirement_age,
+            years_to_retirement: years_to,
+            portfolio_at_retirement_cents: 0,
+            final_balance_cents: 0,
+            bankruptcy_age: 0,
+            lifelong_taxes_cents: 0,
+            lifelong_penalties_cents: 0,
+            lifetime_growth_cents: 0,
+            lifetime_contributions_cents: 0,
+            lifetime_withdrawals_cents: 0,
+            total_shortfall_cents: 0,
+            retirement_spending_cents: 0,
+        }
+    }
+
+    let total_taxes: i64 = 0
+    let total_pen: i64 = 0
+    let total_growth: i64 = 0
+    let total_contrib: i64 = 0
+    let total_withdrawals: i64 = 0
+    let total_shortfall: i64 = 0
+    let ret_spending: i64 = 0
+    let bankrupt_age: u8 = 0
+    let first_ret: i64 = -1
+    for i in 0..n {
+        total_taxes += rows[i].taxes.total_tax_cents
+        total_pen += rows[i].taxes.penalties_cents
+        total_contrib += rows[i].contributions_cents
+        total_withdrawals += rows[i].withdrawals_cents
+        total_shortfall += rows[i].shortfall_cents
+        for j in 0..rows[i].accounts.len() { total_growth += rows[i].accounts[j].growth_cents }
+        let ph = rows[i].phase
+        if ph != planner.core.Phase.Accumulation {
+            if first_ret < 0 { first_ret = i.to_i64() }
+            ret_spending += rows[i].spending_target_cents
+        }
+        if ph == planner.core.Phase.Bankrupt && bankrupt_age == 0 { bankrupt_age = rows[i].age }
+    }
+
+    let port_ret: i64 = 0
+    if first_ret > 0 {
+        port_ret = rows[(first_ret - 1).to_u64()].total_balance_cents
+    } else if first_ret == 0 {
+        for i in 0..plan.accounts.len() {
+            if !plan.accounts[i].disabled { port_ret += plan.accounts[i].balance_cents }
+        }
+    }
+
+    let final_balance = rows[n - 1].total_balance_cents
+    let reached = ctx.retirement_age <= ctx.end_age
+    let success = reached && final_balance > 0 && total_shortfall == 0
+
+    planner.core.Metrics {
+        success: success,
+        retirement_age: ctx.retirement_age,
+        years_to_retirement: years_to,
+        portfolio_at_retirement_cents: port_ret,
+        final_balance_cents: final_balance,
+        bankruptcy_age: bankrupt_age,
+        lifelong_taxes_cents: total_taxes,
+        lifelong_penalties_cents: total_pen,
+        lifetime_growth_cents: total_growth,
+        lifetime_contributions_cents: total_contrib,
+        lifetime_withdrawals_cents: total_withdrawals,
+        total_shortfall_cents: total_shortfall,
+        retirement_spending_cents: ret_spending,
+    }
 }
