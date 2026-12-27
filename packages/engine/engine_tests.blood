@@ -1687,3 +1687,65 @@ test "roth 401k employer money goes to a pre-tax sub-account" {
     assert pr.rows[0].accounts[0].employer_cents == 10_000
     assert pr.rows[0].accounts[0].balance_cents == 110_000
 }
+
+// Age-65+ credit boundary: the primary member's age attained in the tax year (year - birth
+// year) decides the credits; spouse_65_plus is false (single member).
+// US single, fixed pension 3,000,000 (ordinary income, no spending):
+//   age 64 (born 1962-01): taxable 3,000,000 - 1,610,000 = 1,390,000
+//     -> 10% x 1,240,000 + 12% x 150,000 = 124,000 + 18,000 = 142,000
+//   age 65 (born 1961-01): standard deduction 1,610,000 + 2,050 (age 65+) = 1,815,000
+//     -> taxable 1,185,000 -> 10% x 1,185,000 = 118,500
+test "age 65 boundary us standard deduction" {
+    let p64 = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1962, birth_month: 1, retirement_age: 60, life_expectancy: 65 }],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 3_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let r64 = planner.engine.project_fixed(p64)
+    assert r64.rows[0].age == 64
+    assert r64.rows[0].taxes.total_tax_cents == 142_000
+    let p65 = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 60, life_expectancy: 66 }],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 3_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let r65 = planner.engine.project_fixed(p65)
+    assert r65.rows[0].age == 65
+    assert r65.rows[0].taxes.total_tax_cents == 118_500
+}
+
+// Canada (Ontario) age boundary, fixed pension 3,000,000:
+//   age 64: federal 189,672 + provincial 115,906 = 305,578 (no age amount)
+//   age 65: federal age amount + provincial age amount apply (with phase-out)
+//     -> federal 60,760 + provincial 77,756 = 138,516
+test "age 65 boundary canada age credits" {
+    let p64 = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1962, birth_month: 1, retirement_age: 60, life_expectancy: 65, province: .Ontario }],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 3_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let r64 = planner.engine.project_fixed(p64)
+    assert r64.rows[0].age == 64
+    assert r64.rows[0].taxes.federal_tax_cents == 189_672
+    assert r64.rows[0].taxes.state_tax_cents == 115_906
+    assert r64.rows[0].taxes.total_tax_cents == 305_578
+    let p65 = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 60, life_expectancy: 66, province: .Ontario }],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 3_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let r65 = planner.engine.project_fixed(p65)
+    assert r65.rows[0].age == 65
+    assert r65.rows[0].taxes.federal_tax_cents == 60_760
+    assert r65.rows[0].taxes.state_tax_cents == 77_756
+    assert r65.rows[0].taxes.total_tax_cents == 138_516
+    assert r65.rows[0].taxes.oas_clawback_cents == 0
+}
