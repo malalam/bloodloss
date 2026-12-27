@@ -1960,3 +1960,228 @@ test "social security spousal and survivor benefits" {
     let pv = planner.engine.project_fixed(survivor)
     assert pv.rows[0].income_cents == 1_716_000
 }
+
+// =============================================================================================
+// FR-079 Roth conversions (US only)
+// =============================================================================================
+
+// FixedAmount: convert 2,000,000 (today's dollars) from a Traditional IRA to a Roth IRA at
+// age 65 only (born 1961-01; from_age = to_age = 65).
+//   2026: conversion 2,000,000 -> ordinary income 2,000,000; age-65+ standard deduction
+//   1,815,000 -> taxable 185,000 -> 10% = 18,500 initially; funding that tax from the pre-tax
+//   IRA (bracket fill, 12% room) adds income, converging to T = 18,500 / 0.90 = 20,556.
+//   Source IRA withdrawals = 2,000,000 + T; Roth contributions = 2,000,000 (basis), balance
+//   1,000,000 + 2,000,000 = 3,000,000. 2027 (age 66) is outside the window -> no conversion.
+test "roth conversion fixed amount" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 67 }],
+        accounts: [
+            planner.core.Account { id: "ira", name: "Traditional IRA", kind: .TraditionalIra, balance_cents: 10_000_000 },
+            planner.core.Account { id: "roth", name: "Roth IRA", kind: .RothIra, balance_cents: 1_000_000, contribution_basis_cents: .Some(1_000_000) },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        roth_conversions: [planner.core.RothConversion { id: "rc", from_account_id: "ira", to_account_id: "roth", from_age: 65, to_age: 65, amount: .FixedAmount { cents: 2_000_000 } }],
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 2
+    let r0 = proj.rows[0]
+    assert r0.roth_conversion_cents == 2_000_000
+    assert absdiff(r0.taxes.total_tax_cents, 20_556) <= 105
+    // taxable = conversion 2,000,000 + the tax-funded withdrawals - 1,815,000.
+    assert r0.taxes.taxable_income_cents == 185_000 + (r0.accounts[0].withdrawals_cents - 2_000_000)
+    assert absdiff(r0.accounts[0].withdrawals_cents, 2_000_000 + r0.taxes.total_tax_cents) <= 100
+    assert r0.accounts[1].contributions_cents == 2_000_000
+    assert r0.accounts[1].balance_cents == 3_000_000
+    assert r0.accounts[1].withdrawals_cents == 0
+    assert r0.accounts[0].balance_cents == 10_000_000 - r0.accounts[0].withdrawals_cents
+    assert r0.shortfall_cents == 0
+    let r1 = proj.rows[1]
+    assert r1.roth_conversion_cents == 0
+    assert r1.taxes.total_tax_cents == 0
+    assert r1.accounts[1].balance_cents == 3_000_000
+}
+
+// FillBracket{0.12}: fill the 12% bracket. No other income, filer 65+ (standard deduction
+// 1,815,000): the top of the 12% bracket is taxable income 5,040,000, so the conversion is
+// 5,040,000 + 1,815,000 = 6,855,000 (marginal rate stays 12% at that exact point).
+// Tax = 124,000 + 12% x 3,800,000 = 580,000, paid from the Roth basis created by the
+// conversion (6,855,000) -> no further income. IRA: 100,000,000 - 6,855,000; Roth:
+// 6,855,000 - 580,000 = 6,275,000. Empty ids pick the first enabled pre-tax / Roth account.
+test "roth conversion bracket fill" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 66 }],
+        accounts: [
+            planner.core.Account { id: "ira", name: "Traditional IRA", kind: .TraditionalIra, balance_cents: 100_000_000 },
+            planner.core.Account { id: "roth", name: "Roth IRA", kind: .RothIra, balance_cents: 0 },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        roth_conversions: [planner.core.RothConversion { id: "rc", from_age: 60, to_age: 70, amount: .FillBracket { rate: 0.12 } }],
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let r = proj.rows[0]
+    assert r.roth_conversion_cents == 6_855_000
+    assert r.taxes.taxable_income_cents == 5_040_000
+    assert r.taxes.marginal_rate == 0.12
+    assert r.taxes.total_tax_cents == 580_000
+    assert r.accounts[0].withdrawals_cents == 6_855_000
+    assert r.accounts[0].balance_cents == 93_145_000
+    assert r.accounts[1].contributions_cents == 6_855_000
+    assert r.accounts[1].withdrawals_cents == 580_000
+    assert r.accounts[1].balance_cents == 6_275_000
+    assert r.shortfall_cents == 0
+}
+
+// Age window and insufficient balance: rule runs from_age 66 to_age 67 only (2026 age 65 -> no
+// conversion; 2027 age 66 -> convert min(20,000,000, balance 5,000,000) = 5,000,000).
+// Tax on 5,000,000 (65+ deduction 1,815,000 -> taxable 3,185,000): 124,000 + 12% x 1,945,000
+// = 357,400, paid from the Roth basis -> IRA 0, Roth 5,000,000 - 357,400 = 4,642,600.
+test "roth conversion age window and source balance cap" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 67 }],
+        accounts: [
+            planner.core.Account { id: "ira", name: "Traditional IRA", kind: .TraditionalIra, balance_cents: 5_000_000 },
+            planner.core.Account { id: "roth", name: "Roth IRA", kind: .RothIra, balance_cents: 0 },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        roth_conversions: [planner.core.RothConversion { id: "rc", from_account_id: "ira", to_account_id: "roth", from_age: 66, to_age: 67, amount: .FixedAmount { cents: 20_000_000 } }],
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 2
+    assert proj.rows[0].age == 65 && proj.rows[0].roth_conversion_cents == 0
+    assert proj.rows[0].taxes.total_tax_cents == 0
+    let r1 = proj.rows[1]
+    assert r1.age == 66 && r1.roth_conversion_cents == 5_000_000
+    assert r1.taxes.total_tax_cents == 357_400
+    assert r1.accounts[0].balance_cents == 0
+    assert r1.accounts[1].balance_cents == 4_642_600
+    assert r1.shortfall_cents == 0
+}
+
+// Canadian plans ignore Roth conversion rules (RRSP -> TFSA is not modelled): nothing moves,
+// no conversion income, no tax.
+test "roth conversion rules are ignored for canada" {
+    let plan = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [ca_member(1961, 66)],
+        accounts: [
+            planner.core.Account { id: "rrsp", name: "RRSP", kind: .Rrsp, balance_cents: 10_000_000 },
+            planner.core.Account { id: "tfsa", name: "TFSA", kind: .Tfsa, balance_cents: 0 },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        roth_conversions: [planner.core.RothConversion { id: "rc", from_account_id: "rrsp", to_account_id: "tfsa", from_age: 60, to_age: 70, amount: .FixedAmount { cents: 2_000_000 } }],
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let r = proj.rows[0]
+    assert r.roth_conversion_cents == 0
+    assert r.accounts[0].balance_cents == 10_000_000
+    assert r.accounts[1].balance_cents == 0
+    assert r.taxes.total_tax_cents == 0
+}
+
+// =============================================================================================
+// Canada review-002 wiring: income_splitting flag, cpp/oas row breakdown, RunContext.province,
+// country-dispatched penalty
+// =============================================================================================
+
+// Canada income splitting is the explicit TaxSettings.income_splitting flag: filing_status
+// MarriedFilingJointly no longer turns the split on by itself. Pension 60,000 (Ontario, age
+// 65+, 1 row): single tax vs even-split tax (couple_split = true).
+test "canada income splitting is the explicit flag" {
+    let base = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [ca_member(1961, 66)],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 6_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let single = planner.engine.project_fixed(base)
+    let married_no_split = planner.engine.project_fixed(planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [ca_member(1961, 66)],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 6_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        tax: planner.core.TaxSettings { filing_status: .MarriedFilingJointly },
+        market: zero_market(),
+    })
+    let split = planner.engine.project_fixed(planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [ca_member(1961, 66)],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 6_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        tax: planner.core.TaxSettings { income_splitting: true },
+        market: zero_market(),
+    })
+    let t_single = single.rows[0].taxes.total_tax_cents
+    assert t_single > 0
+    // MFJ alone does not enable the split: same tax as single.
+    assert married_no_split.rows[0].taxes.total_tax_cents == t_single
+    // income_splitting = true: twice the tax on half the income -> lower than single here.
+    let s = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, filer_65_plus: true, couple_split: true, other_ordinary_income_cents: 6_000_000, inflation_index: 1.0 })
+    assert split.rows[0].taxes.total_tax_cents == s.total_tax_cents
+    assert s.total_tax_cents < t_single
+}
+
+// YearRow.cpp_cents / oas_cents break out the Canadian benefits received (included in
+// income_cents): CPP 18,091.80 at 65 + OAS 9,150 at 65 = 27,241.80 for a member turning 65 in
+// 2026; RunContext.province = the member's province for CA and None for US.
+test "canada row cpp and oas breakdown and run context province" {
+    let plan = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 66, province: .Quebec, cpp_amount_at_65_cents: 1_809_180, cpp_start_age: 65, oas_amount_at_65_cents: 915_000, oas_start_age: 65 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let r = proj.rows[0]
+    assert r.cpp_cents == 1_809_180
+    assert r.oas_cents == 915_000
+    assert r.income_cents == 1_809_180 + 915_000
+    assert proj.context.province == .Some(.Quebec)
+    assert proj.context.rules_id == "ca-2026.v1"
+    let us = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(66)],
+        market: zero_market(),
+    }
+    let usp = planner.engine.project_fixed(us)
+    assert usp.context.province == .None
+    assert usp.rows[0].cpp_cents == 0 && usp.rows[0].oas_cents == 0
+}
+
+// Country-dispatched early-withdrawal penalty: same shape of plan at age 50, spending
+// 10,000/yr from a pre-tax/registered account. US: 10% early-withdrawal penalty applies
+// (planner.us.early_penalty_rate); Canada: planner.ca.early_penalty_rate is 0 -> no penalty.
+test "early penalty is country dispatched" {
+    let us = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1976, birth_month: 1, retirement_age: 50, life_expectancy: 51 }],
+        strategy: .FixedAge { age: 50 },
+        accounts: [planner.core.Account { id: "i", name: "Traditional IRA", kind: .TraditionalIra, balance_cents: 5_000_000 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 1_000_000 },
+        market: zero_market(),
+    }
+    let pu = planner.engine.project_fixed(us)
+    // 10% on every pre-tax withdrawal this year, including the withdrawals that fund the
+    // penalty itself: penalty = 10% x withdrawals (1,000,000 of spending + the tax funding).
+    assert pu.rows[0].taxes.penalties_cents > 100_000
+    assert absdiff(pu.rows[0].taxes.penalties_cents, planner.engine.round_cents(pu.rows[0].accounts[0].withdrawals_cents.to_f64() * 0.10)) <= 5
+    let ca = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1976, birth_month: 1, retirement_age: 50, life_expectancy: 51, province: .Ontario }],
+        strategy: .FixedAge { age: 50 },
+        accounts: [planner.core.Account { id: "r", name: "RRSP", kind: .Rrsp, balance_cents: 5_000_000 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 1_000_000 },
+        market: zero_market(),
+    }
+    let pc = planner.engine.project_fixed(ca)
+    assert pc.rows[0].taxes.penalties_cents == 0
+    assert pc.rows[0].taxes.total_tax_cents == 0   // 10,000 registered withdrawal < BPA -> no tax
+    assert pc.rows[0].accounts[0].withdrawals_cents == 1_000_000
+}

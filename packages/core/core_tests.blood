@@ -157,3 +157,38 @@ test "validate social security fields" {
     let ok = planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 90, ss_amount_at_fra_cents: 2_400_000, ss_claim_age: 67 }
     assert planner.core.validate(planner.core.Plan { members: [ok] }).len() == 0
 }
+
+test "validate roth conversions" {
+    let m = planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 90 }
+    let plan = planner.core.Plan {
+        members: [m],
+        accounts: [
+            planner.core.Account { id: "ira", name: "IRA", kind: .TraditionalIra },
+            planner.core.Account { id: "roth", name: "Roth", kind: .RothIra },
+            planner.core.Account { id: "sav", name: "Savings", kind: .Savings },
+        ],
+        roth_conversions: [
+            planner.core.RothConversion { id: "a", from_account_id: "missing", to_account_id: "sav", from_age: 70, to_age: 60, amount: .FixedAmount { cents: -1 } },
+            planner.core.RothConversion { id: "b", from_account_id: "roth", to_account_id: "ira", amount: .FillBracket { rate: 0.0 } },
+        ],
+    }
+    let issues = planner.core.validate(plan)
+    let msgs = ""
+    for i in issues { msgs.push("${i.message};") }
+    assert msgs.contains("unknown source account missing")
+    assert msgs.contains("destination account sav must be a Roth account")
+    assert msgs.contains("from_age must not exceed to_age")
+    assert msgs.contains("amount cannot be negative")
+    assert msgs.contains("source account roth must be a pre-tax account")
+    assert msgs.contains("destination account ira must be a Roth account")
+    assert msgs.contains("bracket rate must be in (0, 1]")
+    let ok = planner.core.Plan {
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 90 }],
+        accounts: [
+            planner.core.Account { id: "ira", name: "IRA", kind: .TraditionalIra },
+            planner.core.Account { id: "roth", name: "Roth", kind: .RothIra },
+        ],
+        roth_conversions: [planner.core.RothConversion { id: "ok", from_account_id: "ira", to_account_id: "roth", from_age: 60, to_age: 70, amount: .FillBracket { rate: 0.22 } }],
+    }
+    assert planner.core.validate(ok).len() == 0
+}

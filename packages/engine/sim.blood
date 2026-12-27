@@ -55,6 +55,8 @@ struct Ytd {
     /// Canada: CPP and OAS benefits received this year (jurisdiction benefits, 100% taxable).
     cpp: i64 = 0,
     oas: i64 = 0,
+    /// US: Roth conversions executed this year (FR-079) — ordinary income, no penalty.
+    roth_conversion: i64 = 0,
 }
 
 /// Resolved timeline of the plan in absolute months (year * 12 + month - 1).
@@ -330,6 +332,7 @@ fn build_us_facts(st: Sim, plan: planner.core.Plan, year: i32) -> planner.us.Tax
         pre_tax_deferrals_cents: st.ytd.pre_tax_deferrals,
         withholding_cents: st.ytd.withholding,
         tax_deferred_withdrawals_cents: st.ytd.tax_deferred_withdrawals,
+        roth_conversion_cents: st.ytd.roth_conversion,
         other_ordinary_income_cents: st.ytd.other_ordinary,
         interest_and_nonqualified_dividends_cents: st.ytd.interest,
         qualified_dividends_cents: st.ytd.qual_div,
@@ -1000,6 +1003,96 @@ fn apply_leftover(mut st: Sim, plan: planner.core.Plan, amount: i64) {
     }
 }
 
+/// First enabled plan account slot whose tax treatment is `tr` (-1 when none).
+fn first_enabled_slot_by_treatment(plan: planner.core.Plan, tr: planner.core.TaxTreatment) -> i64 {
+    for i in 0..plan.accounts.len() {
+        if plan.accounts[i].disabled { continue }
+        if plan.accounts[i].kind.tax_treatment() == tr { return i.to_i64() }
+    }
+    -1
+}
+
+/// First enabled plan account slot with this id (-1 when none).
+fn enabled_slot_by_id(plan: planner.core.Plan, id: str) -> i64 {
+    if id.is_empty() { return -1 }
+    for i in 0..plan.accounts.len() {
+        if plan.accounts[i].disabled { continue }
+        if plan.accounts[i].id == id { return i.to_i64() }
+    }
+    -1
+}
+
+/// True when adding `add` cents of Roth conversion keeps the year's top US ordinary marginal
+/// rate at or below `rate` (planner.us.settle marginal_rate on the year-to-date facts).
+fn conversion_bracket_ok(facts0: planner.us.TaxFacts, add: i64, rate: f64) -> bool {
+    let f = planner.us.TaxFacts { roth_conversion_cents: facts0.roth_conversion_cents + add, ..facts0 }
+    planner.us.settle(f).marginal_rate <= rate + 0.000000001
+}
+
+/// Largest Roth conversion (<= cap) that keeps the top US ordinary marginal rate <= rate;
+/// cent-exact bisection, 0 when the year is already above the bracket.
+fn conversion_bracket_room(st: Sim, plan: planner.core.Plan, year: i32, rate: f64, cap: i64) -> i64 {
+    if cap <= 0 { return 0 }
+    let facts0 = build_us_facts(st, plan, year)
+    if !conversion_bracket_ok(facts0, 0, rate) { return 0 }
+    if conversion_bracket_ok(facts0, cap, rate) { return cap }
+    let room = loop (n: u64 = 0, lo: i64 = 0, h: i64 = cap) {
+        if n >= 60 || h <= lo { break lo }
+        let mid = lo + (h - lo + 1) / 2
+        if conversion_bracket_ok(facts0, mid, rate) { continue(n + 1, mid, h) } else { continue(n + 1, lo, mid - 1) }
+    }
+    room
+}
+
+/// FR-079 Roth conversions (US only; Canadian plans ignore the rules): executed once per tax
+/// year at the start of the year-end settlement, before the tax passes, so FillBracket sees
+/// the year's full income. Each enabled rule whose age window contains the primary's age
+/// attained in the year moves min(rule amount, source pre-tax balance) from a pre-tax
+/// account to a Roth account:
+///   source balance -= amount, recorded as a withdrawal of that account (no penalty, not a
+///     spending withdrawal);
+///   Roth balance += amount, Roth contribution basis += amount (the 5-year rule is
+///     simplified — converted amounts are immediately basis), recorded as contributions;
+///   the amount is ordinary income for the year (facts.roth_conversion_cents).
+/// FillBracket{rate} converts as much as keeps the top ordinary marginal rate <= rate;
+/// FixedAmount{cents} is in today's dollars (x year CPI factor).
+fn run_roth_conversions(mut st: Sim, plan: planner.core.Plan, year: i32, age_year: u8) {
+    if plan.country != planner.core.Country.Us { return }
+    for k in 0..plan.roth_conversions.len() {
+        if !plan.roth_conversions[k].enabled { continue }
+        if age_year < plan.roth_conversions[k].from_age || age_year > plan.roth_conversions[k].to_age { continue }
+        let from_i: i64 = if plan.roth_conversions[k].from_account_id.is_empty() {
+            first_enabled_slot_by_treatment(plan, planner.core.TaxTreatment.Pretax)
+        } else {
+            enabled_slot_by_id(plan, plan.roth_conversions[k].from_account_id)
+        }
+        let to_i: i64 = if plan.roth_conversions[k].to_account_id.is_empty() {
+            first_enabled_slot_by_treatment(plan, planner.core.TaxTreatment.Roth)
+        } else {
+            enabled_slot_by_id(plan, plan.roth_conversions[k].to_account_id)
+        }
+        if from_i < 0 || to_i < 0 || from_i == to_i { continue }
+        let fs = from_i.to_u64()
+        let ts = to_i.to_u64()
+        if slot_treatment(plan, fs) != planner.core.TaxTreatment.Pretax { continue }
+        if slot_treatment(plan, ts) != planner.core.TaxTreatment.Roth { continue }
+        let avail = imax(st.slots[fs].balance, 0)
+        if avail <= 0 { continue }
+        let amount: i64 = match plan.roth_conversions[k].amount {
+            .FixedAmount { cents } => imin(avail, round_cents(cents.to_f64() * st.cpi)),
+            .FillBracket { rate } => conversion_bracket_room(st, plan, year, rate, avail),
+        }
+        if amount <= 0 { continue }
+        st.slots[fs].balance -= amount
+        st.slot_ytd[fs].withdrawals += amount
+        st.ytd.withdrawals_total += amount
+        st.slots[ts].balance += amount
+        st.slots[ts].basis += amount
+        st.slot_ytd[ts].contributions += amount
+        st.ytd.roth_conversion += amount
+    }
+}
+
 /// FR-027/137 contribution-limit overage warnings: for each statutory group of the plan's
 /// country (US: ElectiveDeferral 401k/403b+Roth, Ira, Hsa; CA: Rrsp, Tfsa, Fhsa) compare the
 /// year's employee contributions (employer money and leftover savings excluded) with
@@ -1051,6 +1144,10 @@ fn contribution_limit_breaches(st: Sim, plan: planner.core.Plan, year: i32) -> V
 /// the tolerance is carried into the shortfall. Records the annual row and resets the yearly
 /// accumulators and the reserve.
 fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, rs: MonthReturns) {
+    // 0. Roth conversions (FR-079, US): executed before the tax passes so that a FillBracket
+    // rule and the settlement see the conversion as part of the year's ordinary income.
+    run_roth_conversions(mut st, plan, year, primary_age_year(plan, year))
+
     // 1. Iterative settlement. The year's tax reserve pays first; only what it cannot cover
     // is withdrawn from the portfolio (in the documented order) — and each withdrawal can add
     // taxable income, so the settlement repeats: at most 10 passes, $1 tolerance.
@@ -1165,6 +1262,9 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, 
         spending_target_cents: st.ytd.spending_target,
         savings_rate: savings_rate,
         limit_breaches: contribution_limit_breaches(st, plan, year),
+        roth_conversion_cents: st.ytd.roth_conversion,
+        cpp_cents: st.ytd.cpp,
+        oas_cents: st.ytd.oas,
         withdrawal_rate: withdrawal_rate,
         inflation_index: st.cpi * (1.0 + rs.inflation),
         stock_return: st.yr_stock - 1.0,
@@ -1566,5 +1666,10 @@ fn run_context(plan: planner.core.Plan, tb: Timebase, end_year: i32, retired: bo
         retirement_age: reported_ret_age,
         end_age: end_age,
         rules_id: rules_id,
+        // Canada: province of residence of the primary member; None for US plans.
+        province: match plan.country {
+            .Ca => if plan.members.len() > 0 { .Some(plan.members[0].province) } else { .None },
+            .Us => .None,
+        },
     }
 }

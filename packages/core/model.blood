@@ -90,6 +90,38 @@ pub enum SimulationMode {
     MonteCarloHistorical,
 }
 
+/// Amount rule for one Roth conversion (FR-079).
+@derive(Copy, Eq, Show, std.Json)
+pub enum ConversionAmount {
+    /// Convert this many cents per year (today's dollars, inflated by the year CPI factor).
+    FixedAmount { cents: i64 },
+    /// Convert as much as keeps the year's top ordinary marginal rate at or below `rate`
+    /// (US: planner.us marginal bracket rate), capped by the source balance.
+    FillBracket { rate: f64 },
+}
+
+/// One Roth conversion rule (FR-079, US plans only; Canadian plans ignore these rules and
+/// RRSP -> TFSA transfers are not modelled). Each tax year in `from_age..=to_age` (primary
+/// member's age attained in the year) the engine moves money from a pre-tax account to a Roth
+/// account at the year-end settlement, before the final tax passes. The converted amount is
+/// ordinary income for the year (planner.us TaxFacts.roth_conversion_cents) and is never
+/// subject to an early-withdrawal penalty. The 5-year rule is simplified: the converted
+/// amount becomes Roth contribution basis immediately.
+@derive(Show, std.Json)
+pub struct RothConversion {
+    pub id: str = "",
+    /// Pre-tax source account id (Traditional 401(k)/403(b)/IRA); empty = first enabled
+    /// pre-tax account.
+    pub from_account_id: str = "",
+    /// Roth destination account id (Roth 401(k)/403(b)/IRA); empty = first enabled Roth account.
+    pub to_account_id: str = "",
+    /// Primary member's age range during which the rule runs (inclusive).
+    pub from_age: u8 = 0,
+    pub to_age: u8 = 125,
+    pub amount: ConversionAmount = .FillBracket { rate: 0.12 },
+    pub enabled: bool = true,
+}
+
 /// Glide path (FR-029): every non-cash account's bond allocation moves linearly from its own
 /// `percent_bonds` at the plan's start age to `target_bond_percent` at `end_age`, then holds
 /// the target. Cash (Savings) accounts ignore it.
@@ -377,6 +409,8 @@ pub struct Plan {
     /// Drawdown order for discretionary needs (FR-073). Default = the country's tax-aware
     /// order; see WithdrawalStrategy for the alternatives.
     pub withdrawal_strategy: WithdrawalStrategy = .Default,
+    /// Roth conversion rules (FR-079; US only — ignored for Canadian plans).
+    pub roth_conversions: Vec<RothConversion> = [],
     pub leftover: LeftoverRule = .Save,
     pub spending: SpendingSettings = SpendingSettings {},
     pub market: MarketAssumptions = MarketAssumptions {},

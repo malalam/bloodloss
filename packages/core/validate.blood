@@ -76,6 +76,42 @@ pub fn validate(plan: Plan) -> Vec<Issue> {
             issues.push(issue("account ${a.id}", "Contribution end age must be between 18 and 110"))
         }
     }
+    // Roth conversions (FR-079): age window, account ids exist with the right tax treatment,
+    // amount rules in range.
+    for rc in plan.roth_conversions {
+        if !rc.enabled { continue }
+        if rc.from_age > rc.to_age {
+            issues.push(issue("roth_conversions", "Roth conversion ${rc.id}: from_age must not exceed to_age"))
+        }
+        if !rc.from_account_id.is_empty() {
+            let found = false
+            for a in plan.accounts {
+                if a.id == rc.from_account_id {
+                    found = true
+                    if a.kind.tax_treatment() != .Pretax {
+                        issues.push(issue("roth_conversions", "Roth conversion ${rc.id}: source account ${rc.from_account_id} must be a pre-tax account"))
+                    }
+                }
+            }
+            if !found { issues.push(issue("roth_conversions", "Roth conversion ${rc.id}: unknown source account ${rc.from_account_id}")) }
+        }
+        if !rc.to_account_id.is_empty() {
+            let found = false
+            for a in plan.accounts {
+                if a.id == rc.to_account_id {
+                    found = true
+                    if a.kind.tax_treatment() != .Roth {
+                        issues.push(issue("roth_conversions", "Roth conversion ${rc.id}: destination account ${rc.to_account_id} must be a Roth account"))
+                    }
+                }
+            }
+            if !found { issues.push(issue("roth_conversions", "Roth conversion ${rc.id}: unknown destination account ${rc.to_account_id}")) }
+        }
+        match rc.amount {
+            .FixedAmount { cents } => if cents < 0 { issues.push(issue("roth_conversions", "Roth conversion ${rc.id}: amount cannot be negative")) },
+            .FillBracket { rate } => if rate <= 0.0 || rate > 1.0 { issues.push(issue("roth_conversions", "Roth conversion ${rc.id}: bracket rate must be in (0, 1]")) },
+        }
+    }
     // glide path (FR-029): bond target 0..=100 percent, end age in range.
     if plan.glide_path is .Some(g) {
         if g.target_bond_percent < 0.0 || g.target_bond_percent > 100.0 {

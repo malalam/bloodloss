@@ -62,7 +62,9 @@ fn build_ca_facts(st: Sim, plan: planner.core.Plan, year: i32) -> planner.ca.Tax
     planner.ca.TaxFacts {
         year: year,
         province: ca_province(plan),
-        couple_split: plan.tax.filing_status == planner.core.FilingStatus.MarriedFilingJointly,
+        // Canada "taxed as a couple" (FR-116 even split) is the explicit TaxSettings flag
+        // (it replaces inferring the split from filing_status.MarriedFilingJointly).
+        couple_split: plan.tax.income_splitting,
         filer_65_plus: primary_age_year(plan, year) >= 65,
         spouse_65_plus: false,
         wages_cents: st.ytd.wages,

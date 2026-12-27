@@ -122,6 +122,10 @@ pub struct YearRow {
     /// Contribution-limit overages for the year (FR-027/137); empty when every statutory
     /// limit group is within its limit.
     pub limit_breaches: Vec<LimitBreach> = [],
+    /// Roth conversions executed this year (FR-079, US): the amount moved pre-tax -> Roth.
+    /// Also included in the source account's withdrawals and the destination account's
+    /// contributions (so per-account conservation holds) and in `withdrawals_cents`.
+    pub roth_conversion_cents: i64 = 0,
     /// Withdrawal rate for the year (FR-048): withdrawals / reconstructed beginning-of-year
     /// portfolio (closing balance - contributions - growth + withdrawals); 0 when that
     /// opening portfolio is not positive.
