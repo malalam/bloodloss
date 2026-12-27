@@ -146,7 +146,8 @@ Fixed, documented and tested (FR-070):
 
 1. **Calendar month** — `abs = start_abs + t`, `year`, `month`, `age`. In the first month of a
    calendar year (January, or the plan's first month) snapshot the opening portfolio
-   (`year_start_bal`) and CPI (`year_start_cpi`).
+   (`year_start_bal`), the CPI (`year_start_cpi`) and, when `Plan.include_medicare` is on, the
+   year's Medicare premium (computed from the 2-year-prior AGI).
 2. **Retirement transition** — if not yet retired and `age >= ret_age`: set retired, record
    `port_ret = year_start_bal` (portfolio at the start of the retirement year) and
    `cpi_ret = year_start_cpi`.
@@ -157,7 +158,8 @@ Fixed, documented and tested (FR-070):
    toward spending first; leftover goes through the leftover rule.)
 4. **Market returns and yields** — every enabled account grows (`apply_returns`, §3).
 5. **Income** — salary while working (§5.1), then every enabled income stream (§6).
-6. **Expenses** — enabled expense streams, plus the retirement spending target while retired (§7).
+6. **Expenses** — enabled expense streams, the retirement spending target while retired (§7),
+   and (US opt-in) the monthly Medicare premium when `Plan.include_medicare` is on.
 7. **Debts** — monthly interest accrual and payment (§9).
 8. **Surplus or deficit** — if cash > 0: first repay carried shortfall (`shortfall_carry`); then
    (not retired) run the contribution waterfall in rank order, and the remaining surplus is held
@@ -167,8 +169,9 @@ Fixed, documented and tested (FR-070):
    carried forward (`shortfall_carry`).
 9. **Annual return products** — multiply the year-to-date return products (`yr_stock`,
    `yr_bond`, `yr_cash`, `yr_infl`). On the last month of the tax year (December or the plan's
-   final month): tax settlement (the reserve pays the year's tax first — §10.12), leftover
-   routing of whatever reserve remains, row capture, **the inflation step**
+   final month): **Roth conversions** first (US, `Plan.roth_conversions` — moved pre-tax → Roth
+   at the start of settlement), then tax settlement (the reserve pays the year's tax first —
+   §10.12), leftover routing of whatever reserve remains, row capture, **the inflation step**
    (`cpi *= 1 + that year's inflation`) and the yearly resets (§2.4, §10.12).
 
 Contribution rules run **only while not retired**; withdrawals during a pre-retirement deficit
@@ -187,8 +190,8 @@ At the last month of each tax year (after settlement) one `YearRow` is recorded:
 | `accounts` | one `AccountYear` per enabled account (`account` = index into `plan.accounts`; the auto Extra savings bucket, if used, has `account == plan.accounts.len()`): `balance_cents`, `contributions_cents`, `employer_cents`, `withdrawals_cents`, `growth_cents`, `realized_gains_cents` |
 | `income_cents` | cash income received in the year = salary while working + income streams (gross, before withholding). **Excludes RMDs and portfolio withdrawals** |
 | `expenses_cents` | outflows = expense entities + the retirement spending target + debt payments + leftover money spent under the `Spend` leftover rule |
-| `contributions_cents` | money added to accounts = employee contributions + employer contributions + leftover saved (`Save` leftover, including RMD proceeds routed there) — D5 |
-| `withdrawals_cents` | all portfolio withdrawals = spending / RMD / tax-payment withdrawals (accumulation years show ~0 withdrawals when income covers the tax, because the tax reserve pays first — §10.12) |
+| `contributions_cents` | money added to accounts = employee contributions + employer contributions + leftover saved (`Save` leftover, including RMD proceeds routed there) + converted-in Roth amounts (FR-079) — D5 |
+| `withdrawals_cents` | all portfolio withdrawals = spending / RMD / RRIF-minimum / tax-payment withdrawals and Roth conversions out of pre-tax (accumulation years show ~0 withdrawals when income covers the tax, because the tax reserve pays first — §10.12) |
 | `taxes` | the settled tax year (`TaxYear`, §10.10; includes `aca_credit_cents` — the refundable ACA premium tax credit, `98bb41a`) |
 | `medicare_premium_cents` | US: Medicare Part B + Part D premiums charged this year when `Plan.include_medicare` is on (`98bb41a`); charged monthly as an expense (in `expenses_cents`) |
 | `shortfall_cents` | spending (and unpaid tax beyond the $1 settlement tolerance) that no income or portfolio could fund this year |
@@ -600,7 +603,8 @@ needs:
 - `TaxDeferredFirst`: pre-tax/registered → tax-free → taxable → cash → HSA → rest;
 - `TaxableFirst`: cash → taxable (pro-rata gains) → pre-tax/registered → tax-free → HSA → rest;
 - `RothFirst`: tax-free (Roth/TFSA) → pre-tax/registered → taxable → cash → HSA → rest;
-- `Proportional`: every enabled account contributes `round(need × balance / total)` by balance;
+- `Proportional`: every enabled account contributes `round(need × balance / total)` by balance
+  (any rounding remainder is drawn in account order);
 - `Custom { order: Vec<str> }`: the listed account ids in order first, then any remaining account
   in account order (validated: ids must exist, no duplicates).
 **Only `Default` bracket-fills** — the other strategies draw in their fixed order without the
@@ -1043,8 +1047,8 @@ snapshot (taken before iterating) and read `capital_loss_carryover_out_cents` on
 converged result — never feed the carryover back into the same year's iterations. The engine owns
 the iteration limit, tolerance and residual warning.
 
-At the last month of the tax year (`settle_and_capture` in `sim.blood`; the tax call is country-
-dispatched — `planner.us.settle` for US, `planner.ca.settle` for Canada, §11.2 — and normalised
+At the last month of the tax year (Roth conversions run first at the start of settlement —
+§10.11; then `settle_and_capture` in `sim.blood`; the tax call is country-dispatched — `planner.us.settle` for US, `planner.ca.settle` for Canada, §11.2 — and normalised
 to a `TaxOutcome`):
 
 1. **Tax reserve (lead request, commit `16da60e`)**: during the year, the post-contribution
