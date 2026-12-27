@@ -32,12 +32,12 @@ blood run planner.cli.main -- example > /tmp/demo.json && blood run planner.cli.
 
 ## Verification snapshot
 
-Run on top of `fe86e63` (engine 0.3.x, core `43f0ec6`, UI `fe86e63`) with Blood 0.0.25, 2026-12-27:
+Run on top of engine 16da60e (tax reserve; MC types in planner.core), core `43f0ec6`, UI `ba80f46`, on Blood 0.0.25, 2026-12-27:
 
 | Suite | Result |
 |---|---|
 | `blood check` (workspace) | ok |
-| `blood test` (whole workspace) | 186 picked · **186 passed · 0 failed · 0 skipped** |
+| `blood test` (whole workspace) | 190 picked · **190 passed · 0 failed · 0 skipped** |
 | `blood test packages/cli` | 33 passed, 0 failed |
 | `blood test packages/qa` | 25 passed, 0 failed, 0 skipped |
 | `blood test packages/ui` (headless UI, thing3) | 25 passed |
@@ -61,7 +61,9 @@ QA tests that pass today:
   life_expectancy − 1`; metrics agree with the rows.
 - **Settlement convergence (pass over all 10 fixtures):** `project_fixed_detailed` notes: every
   year settles in ≤ 10 passes with residual 0, except `unpaid-tax-residual` where residual =
-  1,317,000c = the year's unpaid tax shortfall.
+  1,317,000c = the year's unpaid tax shortfall. The year's tax reserve pays first (engine
+  16da60e): in employer-match and single-401k growth the tax is paid from the reserve with no
+  withdrawals, and the remaining reserve is routed through the leftover rule at year end.
 - **Explicit failures (pass):** short monthly rate path -> `EngineError.ShortRatePath{need:60,
   got:10}`; historical mode -> `project_fixed` returns 0 rows + `rules_id
   "unsupported-simulation-mode:historical"`; Monte Carlo plan through `project_fixed` ->
@@ -114,7 +116,7 @@ QA tests that pass today:
 |---|---|---|---|---|
 | D1 | thing1 (engine) | medium (numeric drift, wrong phase) | **resolved** (engine 0.2.0) | Annual Amount-mode spending, salary, expense streams and DollarAmount rules were divided by 12 and rounded per month ($20,000/yr became $20,000.04/yr) and a 12–20c residual shortfall flipped the phase to Bankrupt. QA position: annual totals must reconcile exactly. Engine now uses `monthly_slice(annual, month)` so the 12 postings sum to the annual figure; zero-return-savings-drawdown, retirement-spend-down-order and shortfall-bankruptcy pass at tolerance 0. |
 | D7 | thing1 + architect + lead | low (definition) | **resolved** (engine 0.2.0) | `analyze.success` required `final_balance > 0`, so a plan that funded every year and ended at exactly $0 was reported as failure. Now `success = reached retirement && total_shortfall == 0` (see the engine comment); the zero-return-savings-drawdown and retirement-spend-down-order fixtures pin success = true with a zero final balance. |
-| D5 | lead + architect | low (definition) | **open** — question | `YearRow.contributions_cents` (engine) = employee + employer + leftover routed to the auto "Extra savings" bucket, so `lifetime_contributions` includes leftover savings (employer-match fixture pins 53,500,000c over 5 years). Decide whether "contributions" should mean retirement contributions only; if so QA flips the metric and fixture. |
+| D5 | lead + architect | low (definition) | **resolved** (engine 16da60e) | `YearRow.contributions_cents` = employee + employer + leftover routed to savings through the leftover rule at year end (after the tax reserve paid the tax): employer-match pins 8,838,000c/yr (= 10,000 + 7,000 + 71,380) and lifetime 44,190,000c = the 2030 total balance; single-401k growth pins 2,555,000c/yr (200,000 deferral + 2,355,000 net surplus). The definition is now stated in the engine comments and in the fixtures. |
 | D2 | lead + core + engine | — | **resolved** (core 43f0ec6) | Percent convention: `flat_salary_percent` / `MatchTier.up_to_salary_percent` are percent points (3.0 = 3%), documented in the model; `demo_us` aligned. |
 | D3 | lead (core) | — | **resolved** (core 43f0ec6) | `validate` allows an already-retired plan (retirement_age at or below the current age); only `retirement_age > life_expectancy` is an error. |
 | D4 | lead (core) | — | **resolved** (core 43f0ec6) | Recurring income/expense may leave `end` empty (= lifelong). |
@@ -132,11 +134,11 @@ Each fixture is `plan.json` + `expected.json` (hand arithmetic in `arithmetic`) 
 | `retirement-spend-down-order` | FR-071 order at 65+: bracket-fill pre-tax, then Roth (basis first), then taxable; exact per-account balances; success true at $0 final | ✅ exact |
 | `rmd` | RMD start age and Uniform Lifetime divisors; withdrawal_start_age 80 does not suppress RMD; exact RMD amounts and IRA balance path; RMD cash to the auto savings bucket; zero tax below the standard deduction | ✅ |
 | `capital-gains-basis` | pro-rata cost basis (0.60 basis -> 0.40 gain on every withdrawal, ratio preserved), 0% LTCG band | ✅ (tolerance 12c for monthly rounding) |
-| `employer-match` | flat 3% + 100% first 3% + 50% next 2% = $7,000/yr; $10,000/yr deferral; 2026 income tax + FICA on $100,000; leftover to savings; retirement at 40 stops contributions | ✅ (with D2 percent-point reading; tolerance 100c) |
+| `employer-match` | flat 3% + 100% first 3% + 50% next 2% = $7,000/yr; $10,000/yr deferral; 2026 income tax $10,970 + FICA $7,650 = $18,620/yr paid from the tax reserve; net surplus $71,380/yr to the auto savings bucket; row contributions = employee + employer + leftover = $88,380/yr; retirement at 40 stops contributions | ✅ (tolerance 100c) |
 | `shortfall-bankruptcy` | $50,000 vs $20,000/yr -> shortfall starts age 67, Bankrupt sticky, total shortfall 5,000,000, retirement spending (funded Retirement rows only) 4,000,000 | ✅ exact |
 | `rmd-with-returns` | RMD is taken in January from the prior Dec-31 balance BEFORE that year's return (200,000 / 24.6 = 813,008c, not 200,000 x 1.09); IRA grows 10%/yr; next RMDs 890,536 / 971,034; RMD cash to savings bucket | ✅ |
 | `cash-vs-taxable-order` | Retirement order: pre-tax bracket-fill -> Roth -> **Cash (Savings) -> taxable**; $10,000 savings + $20,000 taxable vs $15,000/yr -> savings, then taxable, then shortfall at 67 | ✅ |
-| `unpaid-tax-residual` | Tax owed with no assets to pay it: $100,000/yr pension, nothing saved -> tax $13,170/yr recorded in `total_tax_cents` AND added to shortfall (3 x 13,170 = 39,510), Bankrupt from year 1, never negative | ✅ (tolerance 12c) |
+| `unpaid-tax-residual` | Tax owed with no assets to pay it: $100,000/yr pension + $100,000/yr living expense (so the tax reserve is empty at year end), nothing saved -> tax $13,170/yr recorded in `total_tax_cents` AND added to shortfall and the settlement residual (3 x 13,170 = 39,510), Bankrupt from year 1, never negative | ✅ (tolerance 12c) |
 | `ss-taxation` (cases.json) | taxable Social Security tiers (IRC 86 / Pub 915), full settle case, standard deduction, bracket boundaries, penalties, RMD table | ✅ all oracle assertions pass |
 
 ## CLI (`packages/cli`, verified)
@@ -235,7 +237,7 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-079 | P2 | Roth conversions: user-entered conversions and strategy modes (bracket-fill to top of a chosen bracket, fixed … | ⬜ not started | P2 Roth conversions. |
 | FR-080 | P1 | Portfolio sufficiency: (a) show "portfolio at retirement / portfolio today" with real equivalent and … | ◐ partial | planner.cli metrics = planner.engine.analyze: portfolio at retirement, final balance (+ today's dollars), success, bankruptcy age, retirement spending (funded Retirement rows) verified against the hand-worked sample and all 10 fixtures; portfolio-needed / sustainable-withdrawal / per-account depletion not started. |
 | FR-081 | P0 | Sequencing/ordering of phases: phase each year is Accumulation / Retirement / Bankrupt (sticky SWR … | ✅ verified | phases verified: Accumulation -> Retirement at age 40/65 in fixtures; Bankrupt from the first short year (shortfall-bankruptcy 2028 age 67). |
-| FR-082 | P0 | Excess income / surplus handling: repay prior shortfall from surplus first, then contribute per contribution … | ◐ partial | leftover Save verified (rmd, employer-match, single-401k growth); shortfall carry repaid from later surplus not QA-verified. |
+| FR-082 | P0 | Excess income / surplus handling: repay prior shortfall from surplus first, then contribute per contribution … | ◐ partial | leftover Save verified (rmd, employer-match, single-401k growth) and leftover Spend (unpaid-tax-residual, short-return-path); shortfall carry repaid from later surplus not QA-verified. |
 | FR-090 | P0 | Federal ordinary income tax from versioned, citable bracket tables by filing status (Single, MFJ, HOH), … | ✅ verified | independent QA oracles pass: 2026 single brackets at 10%/12% boundaries (taxable 1,240,000 -> 124,000; 1,241,000 -> 124,120 with marginal 0.12); settle case $20,000 ordinary + $30,000 SS -> 92,500 tax; employer-match fixture pins tax of 1,862,000/yr through the engine (income tax 1,097,000 + FICA). |
 | FR-091 | P0 | Standard deduction (by filing status, indexed) applied before brackets, greedily to ordinary income then … | ✅ verified | oracle: 2026 standard deduction Single 16,100 / MFJ 32,200 / HOH 24,150; applied before brackets in the settle oracle; zero-tax results in capital-gains-basis and rmd rely on it. |
 | FR-092 | P2 | Itemized deductions (P2): mortgage interest, SALT cap, charitable, medical above AGI floor; `max(standard, … | ⬜ not started | P2. |
@@ -247,7 +249,7 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-098 | P1 | Section 121 exclusion on primary residence sale applied as adjustment (see FR‑061). | ⬜ not started | requires physical-asset sales (not started). |
 | FR-099 | P1 (flat placeholder) / P2 (50 states) | State & local income tax: state selection with state-specific bracket/retirement-income-exemption rules; SALT … | ◐ partial | flat state placeholder implemented; no QA fixture uses a non-zero state rate. |
 | FR-100 | P3 | Tax credits (child, saver's, education) with refundable/non-refundable & phase-out; AMT; estate/gift tax; … | ⬜ not started | P3. |
-| FR-101 | P0 | Annual tax settlement with iterative convergence: withdrawals used to pay tax can themselves create taxable … | ✅ verified | settlement convergence verified over all 10 fixtures with project_fixed_detailed: every year settles in <= 10 passes with residual 0, except unpaid-tax-residual where residual = 1,317,000c = the unpaid tax shortfall; employer-match tax raised from the savings bucket without touching the 401(k). |
+| FR-101 | P0 | Annual tax settlement with iterative convergence: withdrawals used to pay tax can themselves create taxable … | ✅ verified | settlement convergence verified over all 10 fixtures with project_fixed_detailed: every year settles in <= 10 passes with residual 0, except unpaid-tax-residual where residual = 1,317,000c = the unpaid tax shortfall (pension equal to living expense leaves the reserve empty); the tax reserve pays the year's tax first (employer-match $1,862,000/yr paid from the reserve, no withdrawals; remaining reserve routed through the leftover rule). |
 | FR-102 | P0 | Tax reporting aggregates: annual AGI, taxable income, ordinary income, capital gains, dividends, investment … | ◐ partial | TaxYear aggregates populated and asserted for total tax (fixtures); AGI/taxable/SS-taxable fields verified at planner.us level; per-type lifetime totals not displayed. |
 | FR-103 | P1 (stream) / P2 (claiming) | Social Security benefit modelling: benefit entered at claiming age or computed from earnings; early-claim … | ⬜ not started | no benefit estimation. |
 | FR-104 | P2 | IRMAA (2-year lookback MAGI surcharges, bracket/tier insight), ACA premium tax credits (MAGI vs FPL, cliff), … | ⬜ not started | P2. |

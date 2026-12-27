@@ -37,7 +37,20 @@
       "disabled": false
     }
   ],
-  "expenses": [],
+  "expenses": [
+    {
+      "id": "living",
+      "name": "Living",
+      "amount_cents": 10000000,
+      "frequency": "Yearly",
+      "start": "Start",
+      "end": null,
+      "inflation_adjusted": false,
+      "growth_rate": 0.0,
+      "kind": "Essential",
+      "disabled": false
+    }
+  ],
   "debts": [],
   "physical_assets": [],
   "contribution_rules": [],

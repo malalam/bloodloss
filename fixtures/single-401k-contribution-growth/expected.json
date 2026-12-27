@@ -11,7 +11,7 @@
     "bankruptcy_age": 0,
     "lifetime_taxes_cents": 7225000,
     "lifetime_penalties_cents": 0,
-    "lifetime_withdrawals_cents": 7225000,
+    "lifetime_withdrawals_cents": 0,
     "total_shortfall_cents": 0,
     "retirement_spending_cents": 0,
     "lifetime_growth_min_cents": 1919100,
