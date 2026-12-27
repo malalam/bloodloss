@@ -15,7 +15,7 @@ primary button `#DC2626`, accent text `#FCA5A5`, page `#141012`, cards `#1E1A1B`
 cards. Status colours stay green / amber / rose. The earlier violet palette is still available as
 **Violet**. Theme and palette are remembered across restarts on the desktop app (kept in the
 session file, §6); there is no OS-follow "System" mode yet (Light/Dark + palette are explicit
-choices), and the browser does not persist them. The PWA manifest theme colour stays `#8B5CF6`.
+choices), and the browser does not persist them. The web shell follows the Red default palette (`b2c7daf`): `theme-color` `#EF4444`, manifest background and page background `#141012`.
 
 **Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
 and flows below are unchanged; the look is:
@@ -467,7 +467,7 @@ announce their on/off state to assistive technology; Escape closes dialogs.
 
 - Same screens and the same engine (Wasm); all computation is local.
 - **Installable PWA / offline shell (FR-165, `3968e1d`)**: `apps/web/manifest.webmanifest`
-  (name BloodLoss, theme colour `#8B5CF6`, `standalone` display, icons 192/512) and `apps/web/sw.js`
+  (name BloodLoss, theme colour `#EF4444`, background `#141012`, `standalone` display, icons 192/512 — aligned with the Red default, `b2c7daf`; page background `#141012`) and `apps/web/sw.js`
   cache the app shell — `index.html`, `js/*`, `js/ui.wgsl` and `surface.wasm` — with network-first
   pages and stale-while-revalidate assets. `index.html` registers the service worker; this needs
   **https or localhost**, and after the first load the app works offline (installable from the
