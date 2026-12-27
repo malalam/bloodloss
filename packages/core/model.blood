@@ -179,7 +179,7 @@ pub struct EmployerFormula {
     pub annual_cap_cents: Option<i64> = .None,
 }
 
-/// Canadian province or territory of residence (the engine maps it to planner.ca.Province).
+/// Canadian province or territory of residence (used directly by planner.ca.TaxFacts.province).
 /// Only relevant when the plan's country is Canada; US plans ignore Member.province.
 @derive(Copy, Eq, Show, std.Json)
 pub enum Province {
