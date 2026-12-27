@@ -1,0 +1,162 @@
+/// Versioned, counter-based random number generator for the stochastic return provider.
+///
+/// Contract (ARCHITECTURE "Return providers", DECISIONS D-006):
+///  - Generator: Philox4x32-10 (Salmon, Moraes, Dror, Shaw, "Parallel Random Numbers: As Easy
+///    as 1, 2, 3", SC'11): 128-bit counter, 64-bit key, 10 rounds, 4 x u32 output words.
+///    Raw words are bit-exact across platforms (wrapping 32-bit integer arithmetic only).
+///  - Key: the 64-bit master seed (low word, high word).
+///  - Stream layout (rng_version 1): every draw is addressed by
+///        counter = (trial, year_index, domain, block)
+///    where `trial` is the simulation index (0-based), `year_index` = calendar year minus the
+///    plan's start year, `domain` selects the draw purpose (0 = annual market draws) and
+///    `block` selects a 4-word block within that (trial, year, domain). Adding a draw for one
+///    purpose or running trials in any order or on any worker never shifts another draw.
+///  - Domain 0 (annual market draws), block 0: words w0..w3; Box-Muller pairs (w0, w1) give
+///    z_stock and z_bond (two independent standard normals), (w2, w3) give z_inflation.
+///    Correlated via the Cholesky factor of the stock/bond/inflation correlation matrix below.
+///  - Transformed floats (lognormal returns) are floating-point: compare with a tolerance
+///    (see rng_tests), never bit-for-bit.
+///
+/// Changing the generator, the stream layout, the transformation or the Cholesky factor
+/// increments RNG_VERSION and is recorded in results.
+namespace planner.engine
+
+pub const RNG_VERSION: u32 = 1
+
+/// Philox4x32-10 constants (Salmon et al., SC'11).
+const PHILOX_M0: u32 = 0xD2511F53
+const PHILOX_M1: u32 = 0xCD9E8D57
+const PHILOX_W0: u32 = 0x9E3779B9
+const PHILOX_W1: u32 = 0xBB67AE85
+
+/// Stochastic model constants (rng_version 1). The plan model has no volatility or correlation
+/// inputs yet (FR-126, P2): these fixed annualised values drive the M1 stochastic provider.
+pub const VOL_STOCK: f64 = 0.17
+pub const VOL_BOND: f64 = 0.06
+pub const VOL_INFLATION: f64 = 0.015
+
+/// Correlation matrix (stock, bond, inflation):
+///   stock-bond +0.10, stock-inflation -0.10, bond-inflation +0.20.
+/// Cholesky factor L (lower triangular) of that matrix, computed once:
+///   L11 = 1
+///   L21 = 0.1,        L22 = sqrt(1 - 0.1^2)                    = 0.99498743710662
+///   L31 = -0.1,       L32 = (0.2 - L21*L31) / L22              = 0.21105794120443455
+///                     L33 = sqrt(1 - L31^2 - L32^2)             = 0.9723448696087954
+const CHOL_L21: f64 = 0.1
+const CHOL_L22: f64 = 0.99498743710662
+const CHOL_L31: f64 = -0.1
+const CHOL_L32: f64 = 0.21105794120443455
+const CHOL_L33: f64 = 0.9723448696087954
+
+/// One Philox4x32-10 block: 10 rounds of the Philox bijection with wrapping 32-bit arithmetic.
+pub fn philox4x32_10(key_lo: u32, key_hi: u32, c0: u32, c1: u32, c2: u32, c3: u32) -> [u32; 4] {
+    let a0 = c0
+    let a1 = c1
+    let a2 = c2
+    let a3 = c3
+    let k0 = key_lo
+    let k1 = key_hi
+    for _ in 0..10 {
+        // 64-bit products; low and high 32-bit halves.
+        let p0 = a0.to_u64() * PHILOX_M0.to_u64()
+        let p1 = a2.to_u64() * PHILOX_M1.to_u64()
+        let lo0 = (p0 & 0xFFFFFFFF).to_u32()
+        let hi0 = (p0 >> 32).to_u32()
+        let lo1 = (p1 & 0xFFFFFFFF).to_u32()
+        let hi1 = (p1 >> 32).to_u32()
+        let n0 = hi1 ^ a1 ^ k0
+        let n1 = lo1
+        let n2 = hi0 ^ a3 ^ k1
+        let n3 = lo0
+        a0 = n0
+        a1 = n1
+        a2 = n2
+        a3 = n3
+        k0 = ((k0.to_u64() + PHILOX_W0.to_u64()) & 0xFFFFFFFF).to_u32()
+        k1 = ((k1.to_u64() + PHILOX_W1.to_u64()) & 0xFFFFFFFF).to_u32()
+    }
+    [a0, a1, a2, a3]
+}
+
+/// The 4 raw words of block `block` for (seed, trial, year_index, domain).
+pub fn raw_words(seed: u64, trial: u32, year_index: u32, domain: u32, block: u32) -> [u32; 4] {
+    let key_lo = (seed & 0xFFFFFFFF).to_u32()
+    let key_hi = (seed >> 32).to_u32()
+    philox4x32_10(key_lo, key_hi, trial, year_index, domain, block)
+}
+
+/// Uniform in (0, 1) from one 32-bit word: (w + 0.5) / 2^32.
+pub fn uniform(w: u32) -> f64 {
+    (w.to_f64() + 0.5) / 4294967296.0
+}
+
+/// Box-Muller: two independent standard normals from two uniform words.
+pub fn normal_pair(w1: u32, w2: u32) -> (f64, f64) {
+    let u1 = uniform(w1)
+    let u2 = uniform(w2)
+    let r = std.f64.sqrt(-2.0 * std.f64.ln(u1))
+    let theta = 2.0 * std.f64.PI * u2
+    (r * std.f64.cos(theta), r * std.f64.sin(theta))
+}
+
+/// Annual return from a standard normal draw (lognormal around the expected arithmetic return):
+///   1 + r = (1 + mu) * exp(-sigma^2 / 2 + sigma * z)
+pub fn lognormal_return(mu: f64, sigma: f64, z: f64) -> f64 {
+    if sigma <= 0.0 { return mu }
+    if 1.0 + mu <= 0.0 { return -1.0 }
+    std.f64.exp(std.f64.ln(1.0 + mu) - 0.5 * sigma * sigma + sigma * z) - 1.0
+}
+
+/// The annual market assumptions drawn for one (trial, calendar year index).
+/// Stock, bond and inflation are stochastic (correlated lognormal); cash and the yields stay at
+/// the plan's assumptions.
+pub fn stochastic_year(plan: planner.core.Plan, seed: u64, trial: u32, year_index: u32) -> MonthReturns {
+    let words = raw_words(seed, trial, year_index, 0, 0)
+    let (z_stock, z_bond) = normal_pair(words[0], words[1])
+    let (z_infl, _z_unused) = normal_pair(words[2], words[3])
+    // Correlated draws: y = L z.
+    let e_stock = z_stock
+    let e_bond = CHOL_L21 * z_stock + CHOL_L22 * z_bond
+    let e_infl = CHOL_L31 * z_stock + CHOL_L32 * z_bond + CHOL_L33 * z_infl
+    let m = plan.market
+    let stock = lognormal_return(m.stock_return, VOL_STOCK, e_stock)
+    let bond = lognormal_return(m.bond_return, VOL_BOND, e_bond)
+    let inflation = lognormal_return(m.inflation, VOL_INFLATION, e_infl)
+    MonthReturns {
+        stock_return: stock,
+        stock_yield: m.stock_yield,
+        bond_return: bond,
+        bond_yield: m.bond_yield,
+        cash_return: m.cash_return,
+        inflation: inflation,
+    }
+}
+
+/// One monthly return path for a stochastic trial: each simulated calendar year repeats that
+/// year's drawn annual assumptions for its months (the engine converts annual to effective
+/// monthly with (1+r)^(1/12)-1, so a year's realised annual return is exactly the draw).
+pub fn stochastic_rate_path(plan: planner.core.Plan, seed: u64, trial: u32) -> Vec<MonthReturns> {
+    let tb = timebase_of(plan)
+    let n = tb.n_months
+    let v: Vec<MonthReturns> = Vec.with_capacity(n)
+    let cur_year: i64 = -1
+    let cur = MonthReturns {}
+    for t in 0..n {
+        let abs = tb.start_abs + t.to_i64()
+        let year = abs / 12
+        if year != cur_year {
+            cur_year = year
+            let yi = year - plan.start_year.to_i64()
+            let yi32: u32 = if yi < 0 { 0 } else { yi.to_u32() }
+            cur = stochastic_year(plan, seed, trial, yi32)
+        }
+        v.push(cur)
+    }
+    v
+}
+
+/// One stochastic projection for a trial index.
+pub fn project_stochastic(plan: planner.core.Plan, seed: u64, trial: u32) -> planner.core.Projection {
+    let rates = stochastic_rate_path(plan, seed, trial)
+    project_with_rates(plan, rates)
+}

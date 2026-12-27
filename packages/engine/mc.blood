@@ -1,0 +1,199 @@
+/// Monte Carlo (M1): run many seeded stochastic projections of one plan and stream them into
+/// a bounded summary (no per-run ledgers are kept).
+///
+/// Definitions (stated for FR-131):
+///  - `runs` is the denominator: every requested simulation completes (none are dropped).
+///  - `successes` counts runs whose single-run metrics say success: retirement age reached,
+///    final total balance > 0 and no spending shortfall in any year.
+///  - Per-year bands are over `total_balance_cents` of that row across runs, sorted ascending;
+///    Pn = the value at 0-based index floor(n/100 x runs) of the sorted values.
+///  - `chance_of_bankruptcy` = share of runs that went Bankrupt in any year.
+///  - `chance_of_retiring` = share of runs that reach the plan's retirement age within the
+///    horizon (with a fixed-age strategy this is 1.0 unless the horizon ends before it).
+///  - `bankruptcy_age` statistics are over the runs that went bankrupt (0 / 0.0 when none did).
+namespace planner.engine
+
+/// Per-year aggregate across all Monte Carlo runs.
+@derive(Show, std.Json)
+pub struct YearStats {
+    pub year: i32 = 0,
+    pub age: u8 = 0,
+    /// Mean total portfolio balance that year, cents.
+    pub mean_balance_cents: i64 = 0,
+    pub p10_balance_cents: i64 = 0,
+    pub p25_balance_cents: i64 = 0,
+    pub p50_balance_cents: i64 = 0,
+    pub p75_balance_cents: i64 = 0,
+    pub p90_balance_cents: i64 = 0,
+    pub mean_taxes_cents: i64 = 0,
+    pub mean_withdrawals_cents: i64 = 0,
+    pub mean_spending_cents: i64 = 0,
+    /// Phase distribution: share of runs in each phase at the end of this year.
+    pub prob_accumulation: f64 = 0.0,
+    pub prob_retirement: f64 = 0.0,
+    pub prob_bankrupt: f64 = 0.0,
+}
+
+/// Summary of one Monte Carlo batch (see the module comment for definitions).
+@derive(Show, std.Json)
+pub struct MultiSummary {
+    pub runs: u32 = 0,
+    pub successes: u32 = 0,
+    pub probability_of_success: f64 = 0.0,
+    pub chance_of_retiring: f64 = 0.0,
+    pub chance_of_bankruptcy: f64 = 0.0,
+    pub mean_final_balance_cents: i64 = 0,
+    pub median_final_balance_cents: i64 = 0,
+    pub p10_final_balance_cents: i64 = 0,
+    pub p90_final_balance_cents: i64 = 0,
+    pub mean_portfolio_at_retirement_cents: i64 = 0,
+    pub mean_lifetime_taxes_cents: i64 = 0,
+    pub mean_lifetime_penalties_cents: i64 = 0,
+    pub mean_total_shortfall_cents: i64 = 0,
+    pub min_bankruptcy_age: u8 = 0,
+    pub max_bankruptcy_age: u8 = 0,
+    pub mean_bankruptcy_age: f64 = 0.0,
+    pub years: Vec<YearStats> = [],
+    pub seed: u64 = 0,
+    pub rng_version: u32 = 0,
+    pub provider: str = "",
+}
+
+/// Value at 0-based index floor(p x n) of an ascending-sorted vector (clamped).
+pub fn percentile_sorted(xs: Vec<i64>, p: f64) -> i64 {
+    let n = xs.len()
+    if n == 0 { return 0 }
+    let idx = (p * n.to_f64()).to_i64()
+    if idx < 0 { idx = 0 }
+    if idx > n.to_i64() - 1 { idx = n.to_i64() - 1 }
+    xs[idx.to_u64()]
+}
+
+fn mean_cents(sum: i64, n: u64) -> i64 {
+    if n == 0 { return 0 }
+    round_cents(sum.to_f64() / n.to_f64())
+}
+
+/// Run `sims` stochastic simulations of the plan under master `seed` and summarise them.
+/// Deterministic: the summary depends only on (plan, sims, seed), never on scheduling order.
+pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> MultiSummary {
+    if sims == 0 { return MultiSummary {} }
+    let n = sims.to_u64()
+    // Size the year axis from one trial (every trial shares the same calendar).
+    let probe = project_stochastic(plan, seed, 0)
+    let n_rows = probe.rows.len()
+
+    let balances: Vec<Vec<i64>> = Vec.with_capacity(n_rows)
+    for _ in 0..n_rows { balances.push(Vec.with_capacity(n)) }
+    let sum_taxes: Vec<i64> = Vec.filled(n_rows, 0)
+    let sum_withdrawals: Vec<i64> = Vec.filled(n_rows, 0)
+    let sum_spending: Vec<i64> = Vec.filled(n_rows, 0)
+    let cnt_accum: Vec<i64> = Vec.filled(n_rows, 0)
+    let cnt_ret: Vec<i64> = Vec.filled(n_rows, 0)
+    let cnt_bank: Vec<i64> = Vec.filled(n_rows, 0)
+    let row_year: Vec<i32> = Vec.filled(n_rows, 0)
+    let row_age: Vec<u8> = Vec.filled(n_rows, 0)
+
+    let successes: i64 = 0
+    let ret_reached: i64 = 0
+    let bankrupt_runs: i64 = 0
+    let sum_final: i64 = 0
+    let sum_port_ret: i64 = 0
+    let sum_life_taxes: i64 = 0
+    let sum_life_pen: i64 = 0
+    let sum_shortfall: i64 = 0
+    let min_bank: i32 = 1000
+    let max_bank: u8 = 0
+    let sum_bank_age: i64 = 0
+    let finals: Vec<i64> = Vec.with_capacity(n)
+
+    for trial in 0..sims {
+        let proj = project_stochastic(plan, seed, trial)
+        let m = analyze(plan, proj)
+        if m.success { successes += 1 }
+        if m.retirement_age <= proj.context.end_age { ret_reached += 1 }
+        if m.bankruptcy_age > 0 {
+            bankrupt_runs += 1
+            sum_bank_age += m.bankruptcy_age.to_i64()
+            if m.bankruptcy_age.to_i32() < min_bank { min_bank = m.bankruptcy_age.to_i32() }
+            if m.bankruptcy_age > max_bank { max_bank = m.bankruptcy_age }
+        }
+        sum_final += m.final_balance_cents
+        sum_port_ret += m.portfolio_at_retirement_cents
+        sum_life_taxes += m.lifelong_taxes_cents
+        sum_life_pen += m.lifelong_penalties_cents
+        sum_shortfall += m.total_shortfall_cents
+        finals.push(m.final_balance_cents)
+
+        for y in 0..n_rows {
+            balances[y].push(proj.rows[y].total_balance_cents)
+            sum_taxes[y] += proj.rows[y].taxes.total_tax_cents
+            sum_withdrawals[y] += proj.rows[y].withdrawals_cents
+            sum_spending[y] += proj.rows[y].spending_target_cents
+            row_year[y] = proj.rows[y].year
+            row_age[y] = proj.rows[y].age
+            let ph = proj.rows[y].phase
+            if ph == planner.core.Phase.Accumulation {
+                cnt_accum[y] += 1
+            } else if ph == planner.core.Phase.Retirement {
+                cnt_ret[y] += 1
+            } else {
+                cnt_bank[y] += 1
+            }
+        }
+    }
+
+    let year_stats: Vec<YearStats> = Vec.with_capacity(n_rows)
+    for y in 0..n_rows {
+        let sorted = balances[y].clone()
+        sorted.sort()
+        year_stats.push(YearStats {
+            year: row_year[y],
+            age: row_age[y],
+            mean_balance_cents: mean_cents(sum_of(balances[y]), n),
+            p10_balance_cents: percentile_sorted(sorted, 0.10),
+            p25_balance_cents: percentile_sorted(sorted, 0.25),
+            p50_balance_cents: percentile_sorted(sorted, 0.50),
+            p75_balance_cents: percentile_sorted(sorted, 0.75),
+            p90_balance_cents: percentile_sorted(sorted, 0.90),
+            mean_taxes_cents: mean_cents(sum_taxes[y], n),
+            mean_withdrawals_cents: mean_cents(sum_withdrawals[y], n),
+            mean_spending_cents: mean_cents(sum_spending[y], n),
+            prob_accumulation: cnt_accum[y].to_f64() / n.to_f64(),
+            prob_retirement: cnt_ret[y].to_f64() / n.to_f64(),
+            prob_bankrupt: cnt_bank[y].to_f64() / n.to_f64(),
+        })
+    }
+
+    finals.sort()
+    let nf = n.to_f64()
+    MultiSummary {
+        runs: sims,
+        successes: successes.to_u32(),
+        probability_of_success: successes.to_f64() / nf,
+        chance_of_retiring: ret_reached.to_f64() / nf,
+        chance_of_bankruptcy: bankrupt_runs.to_f64() / nf,
+        mean_final_balance_cents: mean_cents(sum_final, n),
+        median_final_balance_cents: percentile_sorted(finals, 0.50),
+        p10_final_balance_cents: percentile_sorted(finals, 0.10),
+        p90_final_balance_cents: percentile_sorted(finals, 0.90),
+        mean_portfolio_at_retirement_cents: mean_cents(sum_port_ret, n),
+        mean_lifetime_taxes_cents: mean_cents(sum_life_taxes, n),
+        mean_lifetime_penalties_cents: mean_cents(sum_life_pen, n),
+        mean_total_shortfall_cents: mean_cents(sum_shortfall, n),
+        min_bankruptcy_age: if bankrupt_runs > 0 { min_bank.to_u8() } else { 0 },
+        max_bankruptcy_age: max_bank,
+        mean_bankruptcy_age: if bankrupt_runs > 0 { sum_bank_age.to_f64() / bankrupt_runs.to_f64() } else { 0.0 },
+        years: year_stats,
+        seed: seed,
+        rng_version: RNG_VERSION,
+        provider: "stochastic-philox4x32-10/v1",
+    }
+}
+
+/// Sum of a vector of cents (saturating not needed: sums here stay far below i64::MAX).
+fn sum_of(xs: Vec<i64>) -> i64 {
+    let s: i64 = 0
+    for i in 0..xs.len() { s += xs[i] }
+    s
+}

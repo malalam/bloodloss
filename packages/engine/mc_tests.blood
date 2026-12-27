@@ -1,0 +1,225 @@
+/// Tests for the deterministic RNG contract and the Monte Carlo summary (M1).
+namespace planner.engine_mc_tests
+
+fn near(a: f64, b: f64, eps: f64) -> bool { std.f64.abs(a - b) <= eps }
+
+fn base_plan() -> planner.core.Plan {
+    planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 85 }],
+        accounts: [planner.core.Account { id: "r", name: "Roth IRA", kind: .RothIra, balance_cents: 50_000_000, contribution_basis_cents: .Some(50_000_000), percent_bonds: 30.0 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 2_400_000 },
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Raw words: Philox4x32-10 known-answer vectors.
+// (0,0,0,0) key (0,0) is the published Random123 known-answer test:
+//   6627e8d5 e169c58d bc57ac4c 9b00dbd8.
+// The remaining vectors were produced by an independent Python implementation of the same
+// algorithm (Salmon et al., SC'11) and lock stream layout version 1.
+// ---------------------------------------------------------------------------------------------
+test "philox4x32-10 raw word vectors" {
+    let a = planner.engine.philox4x32_10(0, 0, 0, 0, 0, 0)
+    assert a[0] == 0x6627e8d5
+    assert a[1] == 0xe169c58d
+    assert a[2] == 0xbc57ac4c
+    assert a[3] == 0x9b00dbd8
+    let b = planner.engine.philox4x32_10(5, 6, 1, 2, 3, 4)
+    assert b[0] == 0xc0c839bc
+    assert b[1] == 0x889c87c5
+    assert b[2] == 0x61986739
+    assert b[3] == 0x2d4623d0
+}
+
+// Stream layout: counter = (trial, year_index, domain, block); key = master seed (lo, hi).
+test "raw words stream layout vectors" {
+    let a = planner.engine.raw_words(9521, 0, 0, 0, 0)
+    assert a[0] == 0x26c27335 && a[1] == 0x0e0bdb2e && a[2] == 0x7af0a624 && a[3] == 0x53287ab3
+    let b = planner.engine.raw_words(9521, 3, 7, 0, 0)
+    assert b[0] == 0xc71a835a && b[1] == 0x05edbe80 && b[2] == 0x6aeb6d97 && b[3] == 0x817e1024
+    let c = planner.engine.raw_words(9521, 499, 39, 0, 0)
+    assert c[0] == 0x2bf3b8d6 && c[1] == 0x64c69d94 && c[2] == 0xc46d942d && c[3] == 0xd85122cc
+    // Different trial, year, domain or block changes the block.
+    let d = planner.engine.raw_words(9521, 1, 0, 0, 0)
+    assert d[0] != a[0]
+    assert planner.engine.raw_words(9521, 0, 1, 0, 0)[0] != a[0]
+    assert planner.engine.raw_words(9521, 0, 0, 1, 0)[0] != a[0]
+    assert planner.engine.raw_words(9521, 0, 0, 0, 1)[0] != a[0]
+    assert planner.engine.raw_words(9522, 0, 0, 0, 0)[0] != a[0]
+}
+
+test "uniform and box-muller" {
+    assert near(planner.engine.uniform(0), 0.5 / 4294967296.0, 1e-18)
+    assert planner.engine.uniform(0xFFFFFFFF) < 1.0
+    assert planner.engine.uniform(0xFFFFFFFF) > 0.999999999
+    let w = planner.engine.raw_words(9521, 0, 0, 0, 0)
+    let (z0, z1) = planner.engine.normal_pair(w[0], w[1])
+    let u1 = planner.engine.uniform(w[0])
+    // Box-Muller: z0^2 + z1^2 = -2 ln(u1).
+    assert near(z0 * z0 + z1 * z1, -2.0 * std.f64.ln(u1), 1e-9)
+}
+
+// Statistical sanity (tolerances are wide enough that a correct generator passes every time):
+// 2000 blocks -> z_stock ~ N(0,1), z_bond ~ N(0,1) and correlation(stock, bond) ~ 0.10.
+test "stochastic draws distribution and correlation" {
+    let n: u32 = 2000
+    let sum_s: f64 = 0.0
+    let sum_b: f64 = 0.0
+    let sum_i: f64 = 0.0
+    let sum_ss: f64 = 0.0
+    let sum_bb: f64 = 0.0
+    let sum_sb: f64 = 0.0
+    let sum_si: f64 = 0.0
+    for y in 0..n {
+        let w = planner.engine.raw_words(9521, 0, y, 0, 0)
+        let (zs, zb) = planner.engine.normal_pair(w[0], w[1])
+        let (zi, _) = planner.engine.normal_pair(w[2], w[3])
+        let es = zs
+        let eb = 0.1 * zs + 0.99498743710662 * zb
+        let ei = -0.1 * zs + 0.21105794120443455 * zb + 0.9723448696087954 * zi
+        sum_s += es
+        sum_b += eb
+        sum_i += ei
+        sum_ss += es * es
+        sum_bb += eb * eb
+        sum_sb += es * eb
+        sum_si += es * ei
+    }
+    let nf = n.to_f64()
+    let ms = sum_s / nf
+    let mb = sum_b / nf
+    let mi = sum_i / nf
+    let vs = sum_ss / nf - ms * ms
+    let vb = sum_bb / nf - mb * mb
+    let cov = sum_sb / nf - ms * mb
+    let cov_si = sum_si / nf - ms * mi
+    assert near(ms, 0.0, 0.05)
+    assert near(mb, 0.0, 0.05)
+    assert near(mi, 0.0, 0.05)
+    assert near(vs, 1.0, 0.06)
+    assert near(vb, 1.0, 0.06)
+    assert near(cov / std.f64.sqrt(vs * vb), 0.10, 0.06)
+    assert near(cov_si / std.f64.sqrt(vs), -0.10, 0.06)
+}
+
+test "lognormal return transform" {
+    // sigma 0 -> the expectation itself.
+    assert planner.engine.lognormal_return(0.07, 0.0, 2.5) == 0.07
+    // z = 0 -> (1 + mu) exp(-sigma^2/2) - 1.
+    let r = planner.engine.lognormal_return(0.07, 0.17, 0.0)
+    assert near(r, 1.07 * std.f64.exp(-0.5 * 0.17 * 0.17) - 1.0, 1e-12)
+    // z = +1: (1 + mu) exp(-sigma^2/2 + sigma) - 1.
+    let r2 = planner.engine.lognormal_return(0.07, 0.17, 1.0)
+    assert near(r2, 1.07 * std.f64.exp(-0.5 * 0.17 * 0.17 + 0.17) - 1.0, 1e-12)
+}
+
+// Stochastic year: deterministic for (plan, seed, trial, year_index); mean stock return over
+// 2000 years is close to the plan's expected stock return; different trials differ.
+test "stochastic year determinism and mean" {
+    let plan = base_plan()
+    let a = planner.engine.stochastic_year(plan, 9521, 0, 0)
+    let b = planner.engine.stochastic_year(plan, 9521, 0, 0)
+    assert a.stock_return == b.stock_return && a.bond_return == b.bond_return && a.inflation == b.inflation
+    let c = planner.engine.stochastic_year(plan, 9521, 1, 0)
+    assert c.stock_return != a.stock_return
+    // Cash and yields are the plan's fixed assumptions.
+    assert a.cash_return == plan.market.cash_return && a.stock_yield == plan.market.stock_yield
+    let sum: f64 = 0.0
+    let sum_sq: f64 = 0.0
+    for y in 0..2000u32 {
+        let r = planner.engine.stochastic_year(plan, 9521, 0, y).stock_return
+        sum += r
+        sum_sq += r * r
+    }
+    let mean = sum / 2000.0
+    let sd = std.f64.sqrt(sum_sq / 2000.0 - mean * mean)
+    assert near(mean, plan.market.stock_return, 0.02)
+    assert near(sd, 0.17, 0.02)
+}
+
+test "stochastic path shape" {
+    let plan = base_plan()
+    let path = planner.engine.stochastic_rate_path(plan, 9521, 7)
+    assert path.len() == planner.engine.plan_months(plan)
+    // One draw per calendar year: all 12 months of a year share it.
+    for m in 0..12u64 { assert path[m].stock_return == path[0].stock_return }
+    assert path[12].stock_return != path[0].stock_return
+    let again = planner.engine.stochastic_rate_path(plan, 9521, 7)
+    for m in 0..path.len() { assert path[m].stock_return == again[m].stock_return }
+}
+
+// One stochastic projection: deterministic for (seed, trial), the annual row return equals
+// the drawn year value, and different trials give different projections.
+test "stochastic projection determinism and row returns" {
+    let plan = base_plan()
+    let p1 = planner.engine.project_stochastic(plan, 9521, 0)
+    let p2 = planner.engine.project_stochastic(plan, 9521, 0)
+    assert std.json.encode(p1) == std.json.encode(p2)
+    let p3 = planner.engine.project_stochastic(plan, 9521, 1)
+    assert std.json.encode(p1) != std.json.encode(p3)
+    let drawn = planner.engine.stochastic_year(plan, 9521, 0, 0)
+    assert near(p1.rows[0].stock_return, drawn.stock_return, 1e-9)
+    assert near(p1.rows[0].bond_return, drawn.bond_return, 1e-9)
+    assert near(p1.rows[0].inflation, drawn.inflation, 1e-9)
+    let drawn2 = planner.engine.stochastic_year(plan, 9521, 0, 1)
+    assert near(p1.rows[1].stock_return, drawn2.stock_return, 1e-9)
+}
+
+// Monte Carlo summary contract: an inflation-adjusted 24,000/yr Roth drawdown from a 50/50
+// portfolio, 20 years (ages 65..84). 60 runs keeps the test fast.
+test "project_many summary" {
+    let plan = base_plan()
+    let s = planner.engine.project_many(plan.clone(), 60, 9521)
+    assert s.runs == 60
+    assert s.successes <= 60
+    assert near(s.probability_of_success, s.successes.to_f64() / 60.0, 1e-12)
+    assert s.probability_of_success >= 0.0 && s.probability_of_success <= 1.0
+    assert s.chance_of_retiring == 1.0
+    assert s.chance_of_bankruptcy >= 0.0 && s.chance_of_bankruptcy <= 1.0
+    assert s.years.len() == 20
+    assert s.years[0].year == 2026 && s.years[19].year == 2045
+    for y in 0..s.years.len() {
+        let ys = s.years[y]
+        assert ys.p10_balance_cents <= ys.p25_balance_cents
+        assert ys.p25_balance_cents <= ys.p50_balance_cents
+        assert ys.p50_balance_cents <= ys.p75_balance_cents
+        assert ys.p75_balance_cents <= ys.p90_balance_cents
+        assert near(ys.prob_accumulation + ys.prob_retirement + ys.prob_bankrupt, 1.0, 1e-9)
+        assert ys.mean_taxes_cents >= 0
+    }
+    assert s.p10_final_balance_cents <= s.median_final_balance_cents
+    assert s.median_final_balance_cents <= s.p90_final_balance_cents
+    assert s.seed == 9521 && s.rng_version == 1
+    assert s.provider == "stochastic-philox4x32-10/v1"
+    // Deterministic: same inputs -> identical summary; a different seed -> different bands.
+    let again = planner.engine.project_many(plan.clone(), 60, 9521)
+    assert std.json.encode(s) == std.json.encode(again)
+    let other = planner.engine.project_many(plan, 60, 424242)
+    assert std.json.encode(other) != std.json.encode(s)
+}
+
+// A hopeless plan: no assets, no income, 24,000/yr spending -> every run bankrupt, P10 = 0.
+test "project_many hopeless plan" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 68 }],
+        accounts: [planner.core.Account { id: "r", name: "Roth", kind: .RothIra, balance_cents: 0 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 2_400_000 },
+    }
+    let s = planner.engine.project_many(plan, 8, 7)
+    assert s.runs == 8 && s.successes == 0
+    assert s.probability_of_success == 0.0
+    assert s.chance_of_bankruptcy == 1.0
+    assert s.years[0].prob_bankrupt == 1.0
+    assert s.years[0].p90_balance_cents == 0
+    assert s.mean_final_balance_cents == 0
+    assert s.min_bankruptcy_age == 65 && s.max_bankruptcy_age == 65
+    assert s.mean_bankruptcy_age == 65.0
+    // Spending is inflated by the stochastic inflation draws, so the shortfall is around
+    // 3 x 24,000 with inflation noise.
+    assert s.mean_total_shortfall_cents > 5_000_000
+    // Zero runs is an empty summary.
+    let e = planner.engine.project_many(planner.core.Plan {}, 0, 1)
+    assert e.runs == 0 && e.years.len() == 0
+}
