@@ -55,8 +55,10 @@ the `rules_id` that produced it.
 ### Where does the historical market data come from?
 
 Not bundled yet. Historical backtests will ship only with a licensed, attributed, checksummed
-monthly dataset (returns + inflation + yields); see `DECISIONS.md` D-007. Until then only fixed
-returns (and, when implemented, seeded stochastic Monte Carlo) will run.
+monthly dataset (returns + inflation + yields); see `DECISIONS.md` D-007. Until then historical
+modes are rejected visibly (empty projection, `rules_id = "unsupported-simulation-mode"`); fixed
+returns and seeded stochastic Monte Carlo (in the engine: `project_stochastic`, `project_many`)
+run today.
 
 ### Can I use it for a couple?
 
@@ -86,7 +88,8 @@ the CLI and the engine; results are `Projection` JSON with the `YearRow` fields 
 
 Yes by design: the engine is a pure function of `(plan, return stream, seed)` — no clock, file,
 network or OS randomness. "Today" is `plan.start_year`/`start_month`. Monte Carlo uses a versioned
-seeded generator keyed by seed, trial, month and draw domain, so results do not depend on thread
+seeded generator (Philox4x32-10, RNG_VERSION 1) keyed by seed, trial, year and draw domain, so
+results do not depend on thread
 scheduling.
 
 ### Why is money in cents and rates decimals?

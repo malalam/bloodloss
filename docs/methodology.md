@@ -11,13 +11,15 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[implemented]** = code exists and is covered by passing tests (the test file is named);
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
-> Last review: commit `242d17b`. `blood test` → 127 picked: 123 passed, 4 failed (3 QA fixtures +
-> 1 UI test), 2 skipped. Implemented: `planner.core`, `planner.us` (US federal 2026),
-> `planner.engine` M0 (fixed-return monthly projection, withdrawals, RMDs, tax settlement,
-> `analyze`), `planner.cli`, `planner.ui` + `apps/native` + `apps/web`.
-> Not implemented yet: stochastic/Monte Carlo/historical return providers, physical assets,
-> Canada (`planner.ca`), SWR-target retirement trigger, withdrawal-start-age eligibility,
-> multi-member households — see §2.6 and `docs/features-status.md`.
+> Last review: commit `9a42f58` (engine 0.2.0). `blood test` → 141 picked: 140 passed, 1 failed
+> (1 UI headless test), 2 skipped. Implemented: `planner.core`, `planner.us` (US federal 2026),
+> `planner.engine` M0 + M1 (fixed-return and stochastic monthly projections, Philox4x32-10 RNG,
+> `project_many` Monte Carlo summary, withdrawals, RMDs, tax settlement + diagnostics, `analyze`),
+> `planner.cli`, `planner.ui` + `apps/native` + `apps/web`, QA fixtures.
+> Not implemented yet: historical return provider (rejected), physical assets, Canada
+> (`planner.ca` — rejected), SWR-target retirement trigger, withdrawal-start-age eligibility,
+> multi-member households, CLI `mc` / UI Monte Carlo wiring — see §2.6 and
+> `docs/features-status.md`.
 
 ---
 
@@ -49,28 +51,48 @@ rate helpers.
 
 ## 2. The projection engine (`planner.engine`)
 
-**[implemented — M0]** — `packages/engine/lib.blood`, `sim.blood`, `returns.blood`, `money.blood`;
-23 hand-computed tests in `packages/engine/engine_tests.blood`. Deterministic, fixed returns,
-US federal rules via `planner.us`.
+**[implemented — M0 + M1]** — `packages/engine/lib.blood`, `sim.blood`, `returns.blood`,
+`money.blood`, `rng.blood`, `mc.blood`; `engine_tests.blood`, `mc_tests.blood` (hand-computed
+tests + RNG raw-word vectors). Deterministic; US federal rules via `planner.us`.
 
 ### 2.1 What the engine is and its API
 
-A pure, deterministic function of `(plan, return path)`:
+A pure, deterministic function of `(plan, return path)` (plus `seed`/`trial` for the stochastic
+path):
 
 - no clock, file, network, OS randomness or UI state;
 - providers emit monthly `MonthReturns` (annualised nominal assumptions per asset class and
-  inflation) only — they never touch balances or taxes;
+  inflation) only — they never touch balances or taxes; the stochastic draw comes from a
+  versioned counter-based RNG (§12.1);
 - jurisdiction rules (`planner.us.settle` and the limit/RMD/penalty functions) compute legal facts
   only — they never own the cash-flow loop;
-- the output is a `Projection { rows: [YearRow], context: RunContext }`.
+- the output is a `Projection { rows: [YearRow], context: RunContext }` (or a rejected empty one,
+  below); nothing is silently repaired or silently empty.
 
 | Function | Behaviour |
 |---|---|
-| `engine_version() -> str` | `"0.1.0"` |
-| `project_fixed(plan) -> Projection` | Builds a flat path of the plan's own `plan.market` assumptions for `plan_months(plan)` months and runs the loop |
-| `project_with_rates(plan, rates: Vec<MonthReturns>) -> Projection` | The same loop over any prepared monthly path (used by `project_fixed`; the seam future providers plug into). Empty projection if `rates.len() < n_months` |
+| `engine_version() -> str` | `"0.2.0"` |
+| `project_fixed(plan) -> Projection` | Flat path of the plan's own `plan.market` assumptions for `plan_months(plan)` months; a rejected plan returns an empty projection whose `context.rules_id` names the rejection (below) |
+| `project_fixed_detailed(plan) -> DetailedProjection` | The same, plus one `SettlementNote { year, passes, residual_cents }` per tax year (FR-101 diagnostics, §10.12) |
+| `project_with_rates(plan, rates: Vec<MonthReturns>) -> Projection fails { EngineError }` | The same loop over any prepared monthly path; fails with `UnsupportedCountry`, `UnsupportedMode` or `ShortRatePath { need, got }` |
+| `project_with_rates_detailed(plan, rates) -> DetailedProjection fails { EngineError }` | Same + settlement notes |
+| `project_stochastic(plan, seed, trial) -> Projection` | One stochastic trial (§12.1) |
+| `project_stochastic_detailed(plan, seed, trial) -> DetailedProjection` | One stochastic trial + settlement notes |
+| `project_many(plan, sims, seed) -> MultiSummary` | Monte Carlo batch summary (§12.2) |
 | `analyze(plan, projection) -> Metrics` | Key numbers for one projection (§2.5) |
 | `plan_months(plan) -> u64` | Number of simulated months (§2.2) |
+| `unsupported_reason(plan) -> Option<str>` / `unsupported_mode(plan) -> Option<str>` | Why the plan cannot be projected (Canada, historical mode) before projecting |
+| `rejection_tag(plan) -> str`, `rejected_projection(plan, why)` | The tag and empty projection used for rejected plans |
+| `RNG_VERSION: u32` | `1` (in `rng.blood`) |
+
+**Rejected plans (never a plausible empty run):** a `country = Ca` plan is rejected until the
+Canada rules land (M4) and a plan with `simulation.mode` `HistoricalReturns` or
+`MonteCarloHistorical` is rejected until a licensed dataset exists. `project_fixed` /
+`project_stochastic` return an empty projection whose `context.rules_id` is
+`"unsupported-country:ca"` or `"unsupported-simulation-mode"` (a short rate path →
+`"rejected:short-rate-path"`); `project_with_rates` fails with the typed `EngineError`
+(`UnsupportedCountry` / `UnsupportedMode` / `ShortRatePath { need, got }`); `project_many`
+returns `runs = 0` with `provider = "rejected:<rejection_tag>"`.
 
 ### 2.2 Timeline and retirement trigger **[implemented]**
 
@@ -115,10 +137,10 @@ Fixed, documented and tested (FR-070):
    leftover rule; if retired, route all cash through the leftover rule. If cash < 0: raise the
    need through the withdrawal order (§8); anything not raised is recorded as the year's shortfall
    and carried forward (`shortfall_carry`).
-9. **Inflation and annual return products** — `cpi *= 1 + monthly inflation`; multiply the
-   year-to-date return products (`yr_stock`, `yr_bond`, `yr_cash`, `yr_infl`). On the last month
-   of the tax year (December or the plan's final month): tax settlement, tax-payment withdrawals,
-   row capture and yearly resets (§2.4, §10.12).
+9. **Annual return products** — multiply the year-to-date return products (`yr_stock`,
+   `yr_bond`, `yr_cash`, `yr_infl`). On the last month of the tax year (December or the plan's
+   final month): tax settlement, tax-payment withdrawals, row capture, **the inflation step**
+   (`cpi *= 1 + that year's inflation`) and the yearly resets (§2.4, §10.12).
 
 Contribution rules run **only while not retired**; withdrawals during a pre-retirement deficit
 use the early-access order (§8).
@@ -141,18 +163,19 @@ At the last month of each tax year (after settlement) one `YearRow` is recorded:
 | `taxes` | `TaxYear` from the settlement result (§10.10) |
 | `shortfall_cents` | this year's unfunded spending/tax |
 | `spending_target_cents` | this year's retirement spending target (0 in accumulation) |
-| `inflation_index` | cumulative CPI factor at year end (plan start = 1.0) |
+| `inflation_index` | cumulative CPI factor at year end = `cpi` after the year's inflation step, i.e. `(1 + inflation)^(years since start)` for a fixed rate (plan start = 1.0) |
 | `stock_return`, `bond_return`, `cash_return`, `inflation` | that year's realised annualised values: the product of the year's monthly `(1 + monthly)` factors minus 1 |
 
 `Projection.context` (`RunContext`): `start_year`, `end_year` (last row's year), `start_age`,
-`retirement_age` (effective), `end_age`, `rules_id` (`planner.us.rules_id()` for US;
-`""` for CA, which has no rules yet).
+`retirement_age` (effective), `end_age`, `rules_id` (`planner.us.rules_id()` for US; for a
+rejected plan the rejection tag: `"unsupported-country:ca"`, `"unsupported-simulation-mode"`,
+`"rejected:short-rate-path"`; all-zero ages, no rows).
 
 ### 2.5 Key metrics: `analyze(plan, projection) -> Metrics` **[implemented]**
 
 | Metric | Definition |
 |---|---|
-| `success` | the plan reaches the retirement age (`retirement_age <= end_age`), ends with `final_balance > 0`, and `total_shortfall == 0` |
+| `success` | the plan reaches the retirement age (`retirement_age <= end_age`) and `total_shortfall == 0` — every year's spending was funded. Spending the portfolio down to exactly zero by the end of the horizon is still a success (a `Bankrupt` row implies a shortfall, so it fails) |
 | `retirement_age` | `context.retirement_age` |
 | `years_to_retirement` | `max(0, retirement_age − start_age)` |
 | `portfolio_at_retirement_cents` | total balance at the **start** of the calendar year in which retirement begins — i.e. the year-end balance of the last `Accumulation` row, or (when the plan starts already retired) the sum of opening balances of the non-disabled accounts. The same baseline `WithdrawalRate` spending uses |
@@ -164,21 +187,25 @@ At the last month of each tax year (after settlement) one `YearRow` is recorded:
 | `lifetime_contributions_cents` | Σ `contributions_cents` |
 | `lifetime_withdrawals_cents` | Σ `withdrawals_cents` |
 | `total_shortfall_cents` | Σ `shortfall_cents` |
-| `retirement_spending_cents` | Σ `spending_target_cents` over non-`Accumulation` rows |
+| `retirement_spending_cents` | Σ `spending_target_cents` over `Retirement`-phase rows only (`Bankrupt` rows excluded) |
 
 > **Discrepancy to fix (reported):** `planner.cli.metrics_of` computes its own metrics with
-> three different definitions (`success` = no Bankrupt row and zero shortfall; portfolio at
-> retirement = last `Accumulation` row's year-end balance even when retirement starts with the
-> plan; `retirement_spending` = Σ `expenses_cents` over `Retirement` rows). The engine's
-> `analyze` is the definition of record; the CLI should call it (FR-130).
+different definitions (`success` = no Bankrupt row and zero shortfall; portfolio at retirement =
+last `Accumulation` row's year-end balance even when retirement starts with the plan;
+`retirement_spending` = Σ `expenses_cents` over `Retirement` rows). The engine's `analyze` is
+the definition of record; the CLI should call it (FR-130).
 
-### 2.6 M0 scope and known limitations
+### 2.6 Scope and known limitations
 
-Documented in `sim.blood` and true as of commit `8384d2e`:
+True as of commit `9a42f58` (documented in the code):
 
-- **Fixed returns only**: `project_fixed` uses the plan's constant `market` assumptions every
-  month. Stochastic, Monte Carlo and historical modes are **not implemented** (the plan's
-  `simulation` settings are not read; `planner.cli mc` exits 3).
+- **Returns**: fixed (`project_fixed`) and stochastic/Monte Carlo (`project_stochastic`,
+  `project_many`) are implemented. **Historical modes are rejected** (no licensed dataset);
+  `simulation.seed`/`sims` are used by `project_many` arguments, not read from the plan by
+  `project_fixed`. `planner.cli mc` still exits 3 (not wired to `project_many`) and the UI
+  always shows the fixed projection.
+- **Rejected plans**: `country = Ca` and historical modes return an empty projection with a
+  rejection `rules_id` (§2.1); Canada is an empty package.
 - **Physical assets are not simulated** (purchases, sales, appreciation, loans on property, §121).
 - **Debts**: monthly interest is capitalised for both `Simple` and `Compound` interest types
   (§9).
@@ -188,11 +215,12 @@ Documented in `sim.blood` and true as of commit `8384d2e`:
 - **`withdrawal_start_age` is not enforced** — all accounts are available to the withdrawal order
   at any age (only tax character/penalties depend on age).
 - **`SwrTarget`** falls back to the member's retirement age; **multiple members** and `owner` are
-  not simulated.
-- **Ineffective yields**: on taxable accounts dividend/interest yield is taxed as it accrues while
-  the balance still grows by the full total return; reinvested dividends do not increase
-  `cost_basis_cents`.
-- Canada (`planner.ca`) is an empty package; `RunContext.rules_id` is `""` for `country = Ca`.
+  not simulated (MFJ is handled only inside `planner.us` by filing status).
+- **Yields**: the plan's `stock_yield` is taxed as qualified dividends on taxable accounts;
+  `bond_yield` and cash interest are interest / non-qualified dividends. The balance still grows
+  by the full total return and reinvested dividends do not increase `cost_basis_cents`.
+- **Monte Carlo** is sequential (no worker pool / progress / cancellation), keeps no per-run
+  ledgers for drill-down, and uses fixed volatility/correlation constants (§12.1; FR-126).
 
 ---
 
@@ -218,8 +246,12 @@ Each month every enabled account's balance `bal` grows as follows:
   monthly(stock_yield))`. Yields inside pre-tax, Roth and HSA accounts are not taxed until
   withdrawn. (The balance still grows by the full return — see §2.6.)
 
-**Inflation**: `cpi` starts at 1.0 and multiplies by `1 + monthly(inflation)` each month. The
-row's `inflation_index` is `cpi` at the year's end.
+**Inflation**: `cpi` starts at 1.0 and is stepped **once per calendar year** at year end
+(`cpi *= 1 + rs.inflation`, where `rs.inflation` is that year's annual inflation; for the fixed
+provider this gives `cpi = (1 + inflation)^(years since start)`). Within a year every payment
+uses the year-start `cpi`. The row's `inflation_index` is `cpi` after the step. Monthly returns
+still compound monthly (`(1 + r)^(1/12) − 1`); the row's realised annual return is the product
+of the year's monthly factors minus 1.
 
 **Providers.** A provider emits one `MonthReturns` per simulated month (annualised nominal
 assumptions for stock return/yield, bond return/yield, cash return, inflation); the engine
@@ -228,13 +260,14 @@ converts each to monthly rates and blends by account allocation.
 | Provider | Behaviour | Status |
 |---|---|---|
 | Fixed (`FixedReturns`) | One `MonthReturns` from `plan.market` repeated for every month (`fixed_rate_path`) | **implemented** |
-| Stochastic (`StochasticReturns` / `MonteCarloStochastic`) | Seeded draws around the assumptions (per-asset expected return, volatility, correlation), user assumptions stay the means; `simulation.seed`, `simulation.sims` (500 default, 1..10000) | planned (M1) |
-| Historical (`HistoricalReturns` / `MonteCarloHistorical`) | Actual monthly observations from a licensed, attributed, checksummed dataset; contiguous windows only, never shuffled; window recorded in provenance; `historical_start_year` / `historical_retirement_year` overrides | planned |
+| Stochastic (`StochasticReturns` / `MonteCarloStochastic`) | Per calendar year, one correlated lognormal draw around the plan's assumptions from the Philox4x32-10 RNG (§12.1); the drawn annual assumptions are repeated for that year's months | **implemented** (`project_stochastic`, `project_many`) |
+| Historical (`HistoricalReturns` / `MonteCarloHistorical`) | Actual monthly observations from a licensed, attributed, checksummed dataset; contiguous windows only, never shuffled; window recorded in provenance; `historical_start_year` / `historical_retirement_year` overrides | **rejected** until a dataset is licensed (`unsupported_mode`, §2.1) |
 
-**Determinism (D-006)** — the engine is deterministic for the same `(plan, path)`: tested
-("determinism"). Monte Carlo randomness is planned as an engine-independent counter-based
-generator keyed by `(seed, trial, month, draw domain)` and versioned; path identity must not
-depend on worker scheduling. **[planned]**
+**Determinism (D-006)** — the engine is deterministic for the same `(plan, path)` and for the
+same `(plan, seed, trial)`: tested ("determinism", "stochastic projection determinism",
+"project_many summary", QA invariants "seeded Monte Carlo is repeatable for the same seed and
+differs across seeds"). The generator is counter-based and versioned (§12.1); path identity does
+not depend on scheduling order.
 
 ---
 
@@ -243,11 +276,13 @@ depend on worker scheduling. **[planned]**
 **[implemented]** — fields and deflation helper exist; the ledger is nominal.
 
 - The ledger is in nominal dollars. Each row records `inflation_index` = cumulative CPI factor
-  from the plan start (start = 1.0).
+  from the plan start (start = 1.0), stepped yearly: `(1 + inflation)^(years since start)`.
 - **Real (today's) dollars** = nominal ÷ that year's `inflation_index` (`planner.cli.real_cents`;
   the CLI report shows today's-dollar lines for portfolio at retirement and final balance).
-- Inflation-adjusted streams (`inflation_adjusted: true`) and salary are stated in start-year
-  dollars; their nominal amount in month `t` is `amount × cpi × (1 + growth)^(t/12)` (§5, §6).
+- Today's-dollar amounts (salary, `inflation_adjusted` streams, Amount-mode spending, `DollarAmount`
+  contributions) are inflated **once per calendar year** by the year's CPI factor
+  `(1 + inflation)^(year − start_year)` and compounded real `growth_rate` by the same
+  `year − start_year` power — not month-by-month.
 - Fixed nominal inputs (`inflation_adjusted: false`) stay at their stated amount.
 
 ---
@@ -259,9 +294,10 @@ depend on worker scheduling. **[planned]**
 
 ### 5.1 Salary
 
-The primary member's **monthly salary** in month `t` (0 when retired, no member, or
-`salary_cents <= 0`): `round(salary_cents × cpi × (1 + salary_growth_rate)^(t/12) / 12)` where
-`t` is the count of months since plan start. It is added to cash, to `wages_cents` (taxed as
+The primary member's **salary for calendar month `month` of `year`** (0 when retired, no member,
+or `salary_cents <= 0`): annual nominal `A = round(salary_cents × cpi × (1 + salary_growth_rate)^(year − start_year))`,
+paid as the annual-exact slice `monthly_slice(A, month − 1) = round(A×(m)/12) − round(A×(m−1)/12)`
+(so a full calendar year sums to exactly `A`). It is added to cash, to `wages_cents` (taxed as
 wages, §10) and to `income_cents`.
 
 ### 5.2 Rule model
@@ -273,7 +309,7 @@ equals `account_id`. Disabled rules and rules whose account is missing are skipp
 
 | `ContributionAmount` | Monthly employee target |
 |---|---|
-| `DollarAmount { cents }` | `round(cents × cpi / 12)` — an annual target in today's dollars, paid monthly and inflated with CPI |
+| `DollarAmount { cents }` | `monthly_slice(round(cents × cpi), month − 1)` — an annual target in today's dollars, inflated by the year's CPI and paid as annual-exact monthly slices (a full calendar year sums to exactly the annual target) |
 | `PercentRemaining { percent }` | `round(remaining surplus × percent / 100)` (percent clamped 0..=100) |
 | `Unlimited` | `max(0, planner.us.contribution_limit(kind, age, year, tax_infl) − contributions so far this year in the kind's shared-limit group)`. Groups (`limit_group`): 1 = 402(g) elective deferrals (Traditional/Roth 401(k) and 403(b) share one limit); 2 = IRA (Traditional + Roth share); 3 = HSA. Kinds with no statutory limit (taxable, cash, …) are bounded only by the remaining surplus. *Only this mode respects statutory limits* |
 
@@ -339,15 +375,18 @@ plan end + 1` (lifelong). The last payment is before `end`. Disabled streams are
 | `Date { year, month }` | that calendar month |
 | `Age { age }` | `birth_abs + age × 12` (primary member's birthday month in the year they turn that age) |
 
-**Monthly amount** (`stream_month_amount`):
+**Monthly amount** (`stream_month_amount`): periodic streams are **annual-exact**: the annual
+nominal amount `A = round(amount_cents × payments_per_year × factor)` is sliced across the
+calendar year's months by `monthly_slice(A, month − 1) = round(A×m/12) − round(A×(m−1)/12)`, so
+a full calendar year of payments sums to exactly `A` and a stream that starts or stops mid-year
+is paid only for its active months.
 
-- `OneTime`: the full `amount_cents` once, only in the stream's first active month; 0 otherwise.
-- Other frequencies: `round(amount_cents × payments_per_year / 12)` per month, where
-  `payments_per_year` is Yearly 1, Quarterly 4, Monthly 12, Biweekly 26, Weekly 52 (so a weekly
-  payment is 52/12 of it per month — prorated evenly).
-- **Growth**: if `inflation_adjusted`, the monthly amount is multiplied by
-  `cpi × (1 + growth_rate)^(t/12)` (real growth compounded from the plan start); if false,
-  `amount_cents` never changes.
+- `OneTime`: the full `amount_cents × factor` once, only in the stream's first active month; 0
+  otherwise.
+- Other frequencies: `payments_per_year` is Yearly 1, Quarterly 4, Monthly 12, Biweekly 26,
+  Weekly 52 (a weekly payment is 52/12 of it per month, sliced annually).
+- **Growth** `factor`: if `inflation_adjusted`, `cpi × (1 + growth_rate)^(year − start_year)`
+  (inflated once per year; real growth compounded yearly); if false, `1.0` (never changes).
 
 Every amount is added to cash, `income_cents` and the stream's YTD total (used by the `income_id`
 cap on contribution rules, §5.2), and classified for tax by `kind`:
@@ -373,16 +412,18 @@ withdraw (FR-036).
 **[implemented — M0]** — `step_month` step 6, `spending_monthly`, `step_amount` in `sim.blood`.
 
 **Expense streams** (`plan.expenses`) use the same time points, active window, frequency
-proration and growth formula as income (§6): `amount × payments_per_year / 12` (or once for
-`OneTime`), × `cpi × (1 + growth)^(t/12)` when `inflation_adjusted`. Total added to
+proration and growth formula as income (§6): annual-exact monthly slices of
+`amount × payments_per_year × factor` (or once for `OneTime`), with `factor = cpi ×
+(1 + growth)^(year − start_year)` when `inflation_adjusted` (else 1.0). Total added to
 `expenses_cents` and subtracted from cash.
 
-**Retirement spending target** (`plan.spending`, only while retired; 0 in accumulation):
+**Retirement spending target** (`plan.spending`, only while retired; 0 in accumulation) — the
+annual target `A` is prorated across the year's months with `monthly_slice(A, month − 1)`:
 
-| Mode | Monthly target (nominal) |
+| Mode | Annual target `A` (nominal) |
 |---|---|
-| `WithdrawalRate` | `round(withdrawal_rate × port_ret × (cpi / cpi_ret) / 12)` — `port_ret` is the portfolio at the **start of the calendar year retirement begins**, `cpi_ret` that year's opening CPI, so the target is fixed in real terms and grows with CPI |
-| `Amount` | `round(real_annual × cpi / 12)` where `real_annual` comes from `step_amount` |
+| `WithdrawalRate` | `round(withdrawal_rate × port_ret × (cpi / cpi_ret))` — `port_ret` is the portfolio at the **start of the calendar year retirement begins**, `cpi_ret` that year's opening CPI, so the target is fixed in real terms and grows with CPI |
+| `Amount` | `round(real_annual × cpi)` where `real_annual` comes from `step_amount` |
 
 **Spending steps** (`step_amount`): steps with `from_age <= retirement_age` are ignored. Among
 the remaining steps, the one with the greatest `from_age <= current age` wins (ties: the later
@@ -719,8 +760,14 @@ At the last month of the tax year (`settle_and_capture` in `sim.blood`):
    the excess goes the same way.
 4. **Unpaid tax**: `unpaid = due − withdrawn`; if `unpaid > $1` it is added to this year's
    `shortfall_cents` and to `shortfall_carry` (repaid from later surplus).
-5. `carry_loss = res.capital_loss_carryover_out_cents` for the next year.
-6. Bankruptcy/phase determination and the annual `YearRow` (§2.4); yearly accumulators reset.
+5. **Diagnostics (FR-101)**: every year pushes a `SettlementNote { year, passes, residual_cents }`
+   — `passes` = withdrawal passes executed after the first `settle` call (0..=10),
+   `residual_cents` = tax still unpaid beyond the $1 tolerance (`0` when converged).
+   `project_fixed_detailed` / `project_with_rates_detailed` / `project_stochastic_detailed`
+   return the notes in `DetailedProjection { projection, settlements }`; `project_many` reports
+   `runs_with_tax_residual` and `max_tax_residual_cents`.
+6. `carry_loss = res.capital_loss_carryover_out_cents` for the next year.
+7. Bankruptcy/phase determination and the annual `YearRow` (§2.4); yearly accumulators reset.
 
 ---
 
@@ -752,22 +799,88 @@ rules and reports `rules_id = ""`.
 ## 12. Metrics and multi-run analysis
 
 **Single-run metrics — [implemented]** in `planner.engine.analyze` (§2.5; `planner.core.Metrics`).
-`planner.cli.metrics_of` is a separate legacy implementation with three differing definitions —
-see the note in §2.5.
+`planner.cli.metrics_of` is a separate legacy implementation with differing definitions — see
+the note in §2.5.
 
-**Monte Carlo — [planned]** (FR-131, FR-122–125): probability of success with the success
-definition and denominator stated; means; chance of retiring / of bankruptcy; min/max retirement
-and bankruptcy ages; per-year percentile bands (P10–P90); representative paths; results
-independent of worker scheduling; selected paths drillable to their full `Projection`. Parallel
-execution in a worker pool with progress and cancellation. `planner.cli mc` exits 3 until this
-lands.
+### 12.1 Stochastic provider and RNG contract **[implemented — M1]**
 
-**Historical backtest — [planned]** (FR-121c, FR-122): each run maps to a contiguous window of a
-licensed dataset; rows report the historical year each simulated year came from; provenance
-lists the window. No dataset is bundled.
+`packages/engine/rng.blood` (tests in `mc_tests.blood` include Philox raw-word vectors,
+stream-layout vectors, Box–Muller, distribution/correlation and lognormal checks).
 
-**`project_with_rates(plan, rates)`** is the seam: a provider prepares one `MonthReturns` per
-month and the same loop runs — deterministic for the same path.
+- **Generator**: Philox4x32-10 (Salmon, Moraes, Dror, Shaw, SC'11) — 128-bit counter, 64-bit
+  key, 10 rounds, 4 × u32 output words; raw words are bit-exact across platforms (wrapping
+  32-bit integer arithmetic only). `RNG_VERSION = 1`.
+- **Key**: the 64-bit seed (low word, high word). **Counter** = `(trial, year_index, domain,
+  block)`: `trial` = simulation index (0-based), `year_index` = calendar year − plan start
+  year, `domain` 0 = annual market draws, `block` selects a 4-word block. Adding a draw for one
+  purpose, or running trials in any order/on any worker, never shifts another draw.
+- **Domain 0, block 0 → Box–Muller**: `(w0, w1)` give two standard normals `z_stock`, `z_bond`;
+  `(w2, w3)` give `z_inflation`. Uniforms are `(w + 0.5) / 2^32`; Box–Muller
+  `r = sqrt(−2 ln u1)`, `θ = 2π u2`.
+- **Correlation** (Cholesky factor `L` of the matrix stock–bond +0.10, stock–inflation −0.10,
+  bond–inflation +0.20): `e_stock = z_stock`, `e_bond = 0.1·z_stock + 0.994987…·z_bond`,
+  `e_inflation = −0.1·z_stock + 0.211058…·z_bond + 0.972345…·z_inflation`.
+- **Lognormal transform**: `1 + r = (1 + μ) · exp(−σ²/2 + σ·e)` with μ = the plan's
+  `stock_return` / `bond_return` / `inflation` and σ = **0.17** (stock), **0.06** (bond),
+  **0.015** (inflation). Cash return and the yields stay at the plan's assumptions. These
+  constants are fixed (the plan model has no volatility/correlation inputs yet — FR-126, P2).
+- **Path**: one annual draw per simulated calendar year, repeated for that year's months
+  (`stochastic_rate_path`); the engine converts annual to effective monthly with
+  `(1+r)^(1/12) − 1`, so a year's realised annual return is exactly the draw. Transformed
+  floats are compared with a tolerance, never bit-for-bit.
+- `project_stochastic(plan, seed, trial)` → one `Projection`;
+  `project_stochastic_detailed(plan, seed, trial)` adds settlement notes. Changing the
+  generator, stream layout, transform or Cholesky factor increments `RNG_VERSION` and is
+  recorded in results.
+
+### 12.2 Monte Carlo summary: `project_many(plan, sims, seed) -> MultiSummary` **[implemented — M1]**
+
+`packages/engine/mc.blood`. Runs `sims` stochastic trials sequentially and streams them into a
+bounded summary (no per-run ledgers); 500 runs on a 33-year plan take about a second. The summary
+depends only on `(plan, sims, seed)` — never on scheduling order. A rejected plan returns
+`runs = 0` with `provider = "rejected:<rejection_tag>"`.
+
+**Definitions (stated for FR-131)**:
+
+- **Denominator**: `runs` = every requested simulation; none are dropped.
+  `probability_of_success = successes / runs`, where a run succeeds when its single-run
+  `analyze` metrics say success: the retirement age is reached and no year has a spending
+  shortfall (spending the portfolio down to exactly zero is still a success; a `Bankrupt` row
+  implies a shortfall).
+- `chance_of_retiring` = share of runs that reach the plan's retirement age within the horizon;
+  `chance_of_bankruptcy` = share of runs that went `Bankrupt` in any year; bankruptcy-age
+  statistics (`min_bankruptcy_age`, `max_bankruptcy_age`, `mean_bankruptcy_age`) are over the
+  runs that went bankrupt (0 when none did).
+- **Percentile**: `Pn` = the value at 0-based index `floor(n/100 × runs)` of the ascending-sorted
+  values (`percentile_sorted`). Used for the final-balance figures and per-year balances.
+- Totals (nominal cents, means over runs): `mean_final_balance_cents`,
+  `median_final_balance_cents`, `p10_final_balance_cents`, `p90_final_balance_cents`,
+  `mean_portfolio_at_retirement_cents`, `mean_lifetime_taxes_cents`,
+  `mean_lifetime_penalties_cents`, `mean_total_shortfall_cents`.
+- `runs_with_tax_residual` / `max_tax_residual_cents`: runs in which some tax year settled with
+  an unpaid residual beyond the $1 tolerance, and the largest such residual (FR-101).
+- `years: Vec<YearStats>` — one per simulated year: `year`, `age`, `mean_balance_cents`, percentiles
+  `p10/p25/p50/p75/p90_balance_cents`, `mean_taxes_cents`, `mean_withdrawals_cents`,
+  `mean_spending_cents`, `prob_accumulation`, `prob_retirement`, `prob_bankrupt`.
+- Provenance: `seed`, `rng_version`, `provider` (`"stochastic-philox4x32-10/v1"`).
+
+**Not yet in M1**: parallel worker pool / progress / cancellation (FR-125), per-run drill-down
+and representative paths (FR-134), volatility/correlation inputs (FR-126), and exposure of the
+summary in the CLI (`planner.cli mc` still exits 3) and the UI (which still shows only the fixed
+projection).
+
+### 12.3 Historical backtest — [planned / rejected]
+
+`HistoricalReturns` and `MonteCarloHistorical` plans are **rejected** (`unsupported_mode`): no
+licensed monthly dataset is bundled (FR-121c, D-007). Specification when a dataset lands: each run
+maps to a contiguous window; rows report the historical year each simulated year came from;
+provenance lists the window and checksum.
+
+### 12.4 `project_with_rates(plan, rates)`
+
+Is the seam: a provider prepares one `MonthReturns` per month and the same loop runs —
+deterministic for the same path; fails with `EngineError` (`UnsupportedCountry`, `UnsupportedMode`,
+`ShortRatePath { need, got }`).
 
 ---
 
@@ -776,17 +889,17 @@ month and the same loop runs — deterministic for the same path.
 | Ruleset / area | Year / version | Source (cited in code) | Status |
 |---|---|---|---|
 | US federal | 2026, `us-federal-2026.v1` | IRS Rev. Proc. 2025-32 (brackets, standard deduction, LTCG thresholds); IRC 86 + Pub 915 (Social Security); IRC 1411 (NIIT); IRC 3101 + SSA wage base $184,500 (FICA); IRC 1211/1212 (capital losses); Pub 590-B Table III (RMDs); Notice 2025-67 + Rev. Proc. 2025-19 (limits); IRC 72(t)/223(f)(4)/408A(d)(2) (penalties). Exact citations in `packages/us/lib.blood` and §10.0 | **implemented** in `planner.us` (30 tests), called by the engine |
-| Engine M0 | 0.1.0 | `packages/engine/{lib,sim,returns,money}.blood`; 23 tests in `engine_tests.blood` (drawdown, contributions, waterfall, leftover, match, inflation, spending steps, streams, RMD, basis, withdrawal orders, shortfall/bankruptcy, withholding refund, debt, determinism, conservation, already-retired) | **implemented** |
-| Canada | — | CRA and provincial tables; `packages/ca/lib.blood` | planned |
-| Historical market data | — | To be selected; licensed, attributed, checksummed (D-007) | planned |
+| Engine M0 + M1 | 0.2.0 | `packages/engine/{lib,sim,returns,money,rng,mc}.blood`; `engine_tests.blood` (drawdown, contributions, waterfall, leftover, match, inflation, spending steps, streams, RMD, basis, withdrawal orders, shortfall/bankruptcy, withholding refund, debt, determinism, conservation, already-retired, shared limits, return override, disabled items, Canada rejection, short-rate error, settlement notes/residual) and `mc_tests.blood` (Philox vectors, stream layout, Box–Muller, distribution/correlation, lognormal, determinism, path shape, project_many) | **implemented** |
+| Monte Carlo RNG | `RNG_VERSION 1`, provider `stochastic-philox4x32-10/v1` | Philox4x32-10 (Salmon et al. SC'11); volatility/correlation constants in `rng.blood` (§12.1) | **implemented** |
+| Canada | — | CRA and provincial tables; `packages/ca/lib.blood` | **rejected** (`unsupported-country:ca`); planned (M4) |
+| Historical market data | — | To be selected; licensed, attributed, checksummed (D-007) | **rejected** (`unsupported-simulation-mode`); planned |
 
 Verification (FR-183, QA-owned): independent hand-checked fixtures in `fixtures/<name>/`
 (`plan.json` + `expected.json` with the hand arithmetic: zero-return-savings-drawdown,
 single-401k-contribution-growth, retirement-spend-down-order, rmd, capital-gains-basis,
 employer-match, shortfall-bankruptcy, plus ss-taxation cases) and row-level invariants in
-`packages/qa/` (`qa_tests.blood`: no negative balances, conservation, determinism, settlement
-passes; Monte Carlo repeatability skipped until the multi-run entry point exists). Unit suites:
-core 7, us 30, engine 23, cli 27, ui 19. At commit `242d17b` `blood test` reports 123 passed, 4
-failed (QA fixtures retirement-spend-down-order, shortfall-bankruptcy,
-zero-return-savings-drawdown; UI test "a plan with no rows shows the empty projection note"),
-2 skipped. See `docs/features-status.md` for the FR-by-FR status.
+`packages/qa/qa_tests.blood` (no negative balances, conservation, determinism, seeded Monte
+Carlo repeatability, settlement convergence). Unit suites: core 7, us 30, engine + mc, cli 27,
+ui 19. At commit `9a42f58` `blood test` reports 141 picked: 140 passed, 1 failed (UI headless
+test "a plan with no rows shows the empty projection note"), 2 skipped. See
+`docs/features-status.md` for the FR-by-FR status.

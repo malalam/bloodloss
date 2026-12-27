@@ -493,27 +493,41 @@ pub fn run(plan_text: str) -> str {
     if issues.len() > 0 {
         return "invalid: ${issues[0].field}: ${issues[0].message}"
     }
-    let projection = planner.engine.project_fixed(plan)     // works: M0 fixed-return projection
+    let projection = planner.engine.project_fixed(plan)     // works: fixed-return projection (M0)
+    // inspect projection.context.rules_id: "unsupported-country:ca" / "unsupported-simulation-mode" = rejected
     std.json.encode(projection)
 }
 ```
 
-What exists in `planner.engine` today (`packages/engine/` — **implemented, M0**, 23 tests in
-`engine_tests.blood`):
+What exists in `planner.engine` today (`packages/engine/` — **implemented, engine 0.2.0, M0 + M1**;
+`engine_tests.blood`, `mc_tests.blood`):
 
 | Function | Status | Contract |
 |---|---|---|
-| `engine_version() -> str` | works | `"0.1.0"` |
-| `project_fixed(plan: planner.core.Plan) -> planner.core.Projection` | works | deterministic fixed-return monthly projection using `plan.market` (US federal tax via `planner.us`); returns `Projection { rows, context }` |
-| `project_with_rates(plan, rates: Vec<MonthReturns>) -> planner.core.Projection` | works | the same loop over any prepared monthly path (the seam for future providers); empty projection when `rates.len() < plan_months(plan)` |
-| `analyze(plan, projection) -> planner.core.Metrics` | works | key metrics (definitions: `docs/methodology.md` §2.5) |
+| `engine_version() -> str` | works | `"0.2.0"` |
+| `project_fixed(plan) -> planner.core.Projection` | works | deterministic fixed-return monthly projection using `plan.market` (US federal via `planner.us`). A rejected plan returns an empty projection whose `context.rules_id` is the rejection tag (`"unsupported-country:ca"`, `"unsupported-simulation-mode"`, `"rejected:short-rate-path"`) |
+| `project_fixed_detailed(plan) -> DetailedProjection` | works | the same + `settlements: Vec<SettlementNote>` — one `{ year, passes, residual_cents }` per tax year (FR-101) |
+| `project_with_rates(plan, rates: Vec<MonthReturns>) -> Projection fails { EngineError }` | works | the same loop over any prepared monthly path (the seam the providers use); fails with `UnsupportedCountry`, `UnsupportedMode` or `ShortRatePath { need, got }` |
+| `project_with_rates_detailed(plan, rates) -> DetailedProjection fails { EngineError }` | works | same + settlement notes |
+| `project_stochastic(plan, seed, trial) -> Projection` / `project_stochastic_detailed(plan, seed, trial)` | works | one stochastic trial: Philox4x32-10 (RNG_VERSION 1), annual correlated lognormal draws repeated monthly (vols 0.17/0.06/0.015; corr +0.10, −0.10, +0.20); cash return and yields stay at plan assumptions |
+| `project_many(plan, sims, seed) -> MultiSummary` | works | Monte Carlo summary (no per-run ledgers): `runs` (denominator = all runs), `successes`, `probability_of_success`, `chance_of_retiring`, `chance_of_bankruptcy`, final-balance mean/median/P10/P90, mean portfolio at retirement, mean lifetime taxes/penalties/shortfall, bankruptcy age min/max/mean, `runs_with_tax_residual`, `max_tax_residual_cents`, `years: Vec<YearStats>` (mean + P10/P25/P50/P75/P90 balance, mean taxes/withdrawals/spending, phase shares), `seed`, `rng_version`, `provider` (`"stochastic-philox4x32-10/v1"`, or `"rejected:<tag>"` with `runs = 0`) |
+| `analyze(plan, projection) -> planner.core.Metrics` | works | key metrics; `success` = retirement age reached and no shortfall in any year (see `docs/methodology.md` §2.5) |
 | `plan_months(plan) -> u64` | works | number of simulated months (0 if the plan starts at/after life expectancy) |
+| `unsupported_reason(plan) -> Option<str>` / `unsupported_mode(plan) -> Option<str>` | works | why a plan cannot be projected (Canada; historical modes) before projecting |
+| `rejection_tag(plan) -> str`, `rejected_projection(plan, why)` | works | the tag and the empty projection used for rejected plans |
 
 `MonthReturns` (in `returns.blood`): `{ stock_return, stock_yield, bond_return, bond_yield,
 cash_return, inflation }` — annualised nominal assumptions for one month. `fixed_rate_path(plan, n)`
-repeats the plan's own assumptions; stochastic/Monte Carlo/historical providers are **planned**.
-Not simulated in M0: physical assets, `SwrTarget`, `withdrawal_start_age`, members beyond
-`members[0]` (see `docs/methodology.md` §2.6).
+repeats the plan's own assumptions; `stochastic_rate_path(plan, seed, trial)` draws one set of
+annual assumptions per simulated calendar year. **Historical modes are rejected**
+(`HistoricalReturns` / `MonteCarloHistorical` → `UnsupportedMode` / `unsupported-simulation-mode`).
+Not simulated yet: physical assets, `SwrTarget`, `withdrawal_start_age`, members beyond
+`members[0]`, Canada (see `docs/methodology.md` §2.6).
+
+Engine-side JSON shapes (in `planner.engine`, all `@derive(std.Json)`): `EngineError`
+(`UnsupportedCountry` | `UnsupportedMode` | `ShortRatePath { need, got }`), `SettlementNote
+{ year: i32, passes: u32, residual_cents: i64 }`, `DetailedProjection { projection, settlements }`,
+`MultiSummary` and `YearStats` (fields listed in the table above; see `packages/engine/mc.blood`).
 
 What exists in `planner.us` today (`packages/us/lib.blood`) — **implemented**, covered by 30 tests
 in `packages/us/us_tests.blood`, called by the engine. Rules and tables are documented
@@ -540,10 +554,9 @@ with sources in `docs/methodology.md` §10:
 | `section_415c_limit(inflation_index) -> i64` | works | $72,000 (IRC 415(c)) |
 | `early_penalty_rate(kind, age) -> f64` | works | 10% for 401(k)/403(b)/IRA (Traditional and Roth) at age < 60; HSA 20% at age < 65; else 0.0 |
 
-`planner.ca` is an empty `namespace planner.ca` (placeholder). The engine will add multi-run and
-provider entry points for Monte Carlo and historical backtests as they are implemented — the
-design is in `ARCHITECTURE.md`; this section is updated when the signatures land. Check with
-`blood show planner.engine` / `blood map packages/us --sig` for the current list.
+`planner.ca` is an empty `namespace planner.ca` (placeholder); a `country = Ca` plan is rejected
+by the engine with `rules_id = "unsupported-country:ca"` until M4.
+Check with `blood show planner.engine` / `blood map packages/engine --sig` for the current list.
 
 ### Running from the shell without writing a package
 
@@ -558,7 +571,8 @@ tree cannot path-depend on a workspace member — Blood requires both in one wor
 ## 5. CLI (`planner.cli`)
 
 *Status: **works** (v0.1.0, commit `533c26c`) — commands `example`, `validate`, `run`,
-`export-csv`, `version`, `help` work as documented below; `mc` exits 3 ("not implemented yet").
+`export-csv`, `version`, `help` work as documented below; `mc` exits 3 (the engine now has
+`planner.engine.project_many`, but the CLI command is not wired to it yet — owner: thing4).
 `run` prints the text report, JSON or CSV from `planner.engine.project_fixed` (now implemented:
 what `run` prints is real). `blood test packages/cli` runs 27 tests in `packages/cli/cli_tests.blood`.*
 
@@ -583,7 +597,7 @@ command name is `args[0]`, as shown above.
 | `validate <plan.json>` | Decodes the file, checks `schema_version == 1`, then runs `planner.core.validate`. Valid: prints `valid: <name> — <Country>, N member(s), N account(s), N income(s), N expense(s), N debt(s), N contribution rule(s)` and exits 0. Invalid: prints one `error: <field>: <message>` line per problem plus `<n> problem(s) found; the plan is not valid` to **stderr** and exits 1. A JSON syntax/type error prints `error: not a valid plan JSON: <details>` and exits 1. |
 | `run <plan.json> [--json \| --csv]` | Validates the plan, then runs `planner.engine.project_fixed` and prints, by default, a readable report; `--json` prints the `Projection` as pretty JSON; `--csv` prints the yearly-rows CSV (same format as `export-csv`). Invalid plan → same errors as `validate`, exit 1. |
 | `export-csv <plan.json> <out.csv>` | Runs the projection and writes the yearly-rows CSV to `<out.csv>`; prints `wrote <out.csv>`. |
-| `mc <plan.json> [--sims N] [--seed S]` | Monte Carlo — **not implemented yet**: validates the plan, then prints a message to stderr (`mc: Monte Carlo is not available yet — planner.engine has no multi-run entry point …`) and exits **3**. `--sims` must be 1..10000; `--seed` must be > 0; both default to the plan's `simulation.sims` / `simulation.seed`. |
+| `mc <plan.json> [--sims N] [--seed S]` | Monte Carlo — **not yet wired in the CLI** (the engine's `planner.engine.project_many(plan, sims, seed)` is implemented): validates the plan, then prints a message to stderr (`mc: Monte Carlo is not available yet …`) and exits **3**. `--sims` must be 1..10000; `--seed` must be > 0; both default to the plan's `simulation.sims` / `simulation.seed`. |
 | `version` | Prints `bloodloss planner.cli 0.1.0`. |
 | `help` | Prints the usage text. |
 
@@ -669,19 +683,26 @@ run text/json/csv, mc, help, export-csv).
 
 ## 6. Determinism, seeds, rules
 
-- **Pure engine**: the calculation is a function of `(plan, return stream, seed)`. No clock, file,
-  network, OS randomness or UI state is read. "Today" is `plan.start_year`/`start_month`.
-- `Plan` and `Projection` round-trip through JSON: the same plan text yields the same projection.
-- **Seed**: `simulation.seed` (1..99999) drives stochastic and Monte Carlo modes. The generator
-  is specified by the engine owner, is versioned, and is keyed by seed + trial + month + draw
-  domain so that path identity does not depend on thread scheduling (`ARCHITECTURE.md`,
-  `DECISIONS.md` D-006). **Contract** — not implemented yet.
+- **Pure engine**: the calculation is a function of `(plan, return path)` — and of `(plan, seed,
+  trial)` for the stochastic path. No clock, file, network, OS randomness or UI state is read.
+  "Today" is `plan.start_year`/`start_month`.
+- `Plan` and `Projection` round-trip through JSON: the same plan text yields the same projection;
+  `project_fixed` is deterministic (tests + QA invariant).
+- **Monte Carlo seed & RNG** (implemented, `RNG_VERSION = 1`): `project_many(plan, sims, seed)`
+  and `project_stochastic(plan, seed, trial)` take `seed` as an argument (they do not read
+  `plan.simulation`); **Philox4x32-10** with key = the 64-bit seed and counter =
+  `(trial, year_index, domain, block)` where `year_index = calendar year − plan start year`,
+  domain 0 = annual market draws. Results depend only on `(plan, sims, seed)`, never on
+  scheduling order; same seed reproduces, different seed differs (QA invariant). Changing the
+  generator, stream layout, transform or Cholesky factor increments `RNG_VERSION` and is recorded
+  in `MultiSummary.rng_version` / `provider`.
 - **Rules provenance**: `planner.us.rules_id()` returns `"us-federal-2026.v1"`; every projection
-  carries it in `Projection.context.rules_id`. Tables are indexed from `RULES_YEAR` (2026) by the
-  simulation's cumulative inflation factor. Changing a table or the generator must change the
-  version/id.
-- **Units**: integer cents; rates as decimals; rounding at posting boundaries only (see
-  `docs/methodology.md`).
+  carries it in `Projection.context.rules_id` (or a rejection tag: `"unsupported-country:ca"`,
+  `"unsupported-simulation-mode"`, `"rejected:short-rate-path"`). Tables are indexed from
+  `RULES_YEAR` (2026) by the plan's inflation factor. Changing a table changes the id.
+- **Units**: integer cents; rates as decimals; annual amounts paid as annual-exact monthly
+  slices (`round(A·m/12) − round(A·(m−1)/12)`); inflation stepped once per calendar year; rounding
+  at posting boundaries only (see `docs/methodology.md`).
 
 ---
 

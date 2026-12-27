@@ -2,14 +2,15 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status of the app at commit `bbcc8ab` / `242d17b`: the shared screens (`packages/ui`), the native
-desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm) are on `main`; `blood check`
-passes and the UI's headless tests run (`blood test packages/ui` → 19 tests, 1 failing at the time
-of writing: "a plan with no rows shows the empty projection note" — the engine now always returns
-rows for a valid plan). Labels and behaviour below are taken from `packages/ui/draw_root.blood`,
-`draw_plan.blood`, `draw_results.blood`, `apply.blood`, `state.blood`, `apps/native/main.blood` and
-`apps/web/`. The calculation behind the screens is the M0 engine (`planner.engine`, fixed US
-federal returns) — see [`methodology.md`](methodology.md).
+Status of the app at commit `9a42f58` (engine 0.2.0): the shared screens (`packages/ui`), the
+native desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm) are on `main`;
+`blood check` passes and the UI's headless tests run (`blood test packages/ui` → 19 tests, 1
+failing at the time of writing: "a plan with no rows shows the empty projection note" — the
+engine returns rows for every valid US plan). Labels and behaviour below are taken from
+`packages/ui/draw_root.blood`, `draw_plan.blood`, `draw_results.blood`, `apply.blood`,
+`state.blood`, `apps/native/main.blood` and `apps/web/`. The calculation behind the screens is
+the engine's fixed-return US projection (`planner.engine.project_fixed` + `analyze`) — see
+[`methodology.md`](methodology.md).
 
 ---
 
@@ -161,8 +162,10 @@ these nominal returns; the stochastic and historical modes use the simulation se
 
 **Simulation mode** (Fixed returns, Stochastic returns, Historical returns, Monte Carlo
 stochastic, Monte Carlo historical), **Random seed**, **Runs (Monte Carlo)**, **Historical start
-year**, **Historical retirement year**. *M0: the Plan screen always projects fixed returns; the
-other modes are saved with the plan but not computed yet.*
+year**, **Historical retirement year**. *The Plan screen always projects fixed returns; the
+other modes are saved with the plan. The engine has seeded stochastic and Monte Carlo
+(`project_stochastic`, `project_many`) but the app does not show them yet, and historical
+modes are rejected (no licensed dataset).*
 
 ## 4. The Results tab
 
@@ -234,8 +237,10 @@ summarises lifetime contributions, withdrawals, growth and taxes.
 
 ## 8. Known limitations
 
-- **M0 engine only**: fixed-return US federal projections; the other simulation modes are saved
-  but not computed; Monte Carlo/historical are not implemented (`planner.cli mc` exits 3).
+- **Engine 0.2.0 in this app**: the app shows the fixed-return US federal projection. The engine
+also has seeded stochastic projections and a Monte Carlo summary (`project_many`), but they are
+not wired into the app yet; historical modes are rejected (no dataset) and `planner.cli mc`
+exits 3. Canada plans are rejected visibly (`rules_id` `unsupported-country:ca`).
 - **Not modelled by the engine yet**: physical assets, the SWR-target retirement trigger,
   withdrawal-start-age enforcement, multiple members (only the first is simulated), employer
   money for a Roth 401(k) in a separate pre-tax sub-account, contribution-limit warnings,

@@ -11,12 +11,14 @@ machine; nothing is sent to a server and no account is needed.
 - **Analysis** — fixed returns, Monte Carlo, historical backtest.
 - **Outputs** — year-by-year tables, charts, key metrics, CSV/JSON export, print report.
 
-> **Status: early development (pre-alpha).** Working and tested today: the plan model, JSON
-> codec, validation, demo plans and formatting (`planner.core`); US federal 2026 tax rules
-> (`planner.us`); the M0 fixed-return monthly projection engine (`planner.engine`); and the CLI
-> (`planner.cli`). In progress: the UI (native + web). Not started: Monte Carlo / historical
-> providers, Canada, physical assets. See [Status](#status) and `docs/features-status.md` for
-> exactly what works today.
+> **Status: early development (pre-alpha).** Working and tested: the plan model, JSON codec,
+> validation, demo plans and formatting (`planner.core`); US federal 2026 tax rules
+> (`planner.us`); the projection engine 0.2.0 — fixed-return and seeded stochastic/Monte Carlo
+> projections, RNG, settlement diagnostics (`planner.engine`); the CLI (`planner.cli`); the UI
+> screens, native app and browser build (`packages/ui`, `apps/native`, `apps/web`); QA fixtures
+> and invariants (`packages/qa`, `fixtures/`). Not yet: historical backtest (rejected — no
+> licensed dataset), Canada (rejected), physical assets. See [Status](#status) and
+> `docs/features-status.md` for exactly what works today.
 
 ---
 
@@ -88,8 +90,9 @@ blood run planner.cli.main -- run plan.json --csv      # yearly rows as CSV
 blood run planner.cli.main -- export-csv plan.json rows.csv
 ```
 
-*Status: **works** (v0.1.0; `mc` exits 3 until Monte Carlo lands). Full command reference,
-output formats and exit codes: [`docs/agent-guide.md`](docs/agent-guide.md) §5.*
+*Status: **works** (v0.1.0; `mc` exits 3 — the engine's `project_many` exists but the command
+is not wired to it yet). Full command reference, output formats and exit codes:
+[`docs/agent-guide.md`](docs/agent-guide.md) §5.*
 
 ## Features at a glance
 
@@ -138,15 +141,15 @@ browser (Wasm); light/dark theme.
 | Path | Package (namespace) | What | Today |
 |---|---|---|---|
 | `packages/core` | `planner.core` | Plan model (`model.blood`), JSON codec, validation (`validate.blood`), demo plans (`demo.blood`), formatting/parsing (`format.blood`), result shapes (`result.blood`) | **works** |
-| `packages/engine` | `planner.engine` | Projection engine: monthly loop, withdrawals, RMDs, settlement, fixed return provider, `analyze` metrics | **M0 works** (23 tests); Monte Carlo/historical planned |
+| `packages/engine` | `planner.engine` | Engine 0.2.0: monthly loop, withdrawals, RMDs, settlement + notes, fixed + stochastic providers, Philox4x32-10 RNG, `project_many` Monte Carlo summary, `analyze` | **M0 + M1 works** (`engine_tests` + `mc_tests`); historical rejected; physical assets not simulated |
 | `packages/us` | `planner.us` | US federal rules and versioned tables (`settle`, `rmd_start_age`, `rmd_divisor`, `contribution_limit`, `early_penalty_rate`) | **works** (30 tests) |
 | `packages/ca` | `planner.ca` | Canada federal/provincial rules, CPP/OAS | placeholder |
-| `packages/ui` | `planner.ui` | Shared screens (`draw(s, v)` / `on(s, msg, cmds)`), state, forms with validation, results cards/charts/table | **on main**; 19 headless tests (1 failing at `242d17b`) |
+| `packages/ui` | `planner.ui` | Shared screens (`draw(s, v)` / `on(s, msg, cmds)`), state, forms with validation, results cards/charts/table | **on main**; 19 headless tests (1 failing at `9a42f58`) |
 | `packages/cli` | `planner.cli` | CLI: plan JSON in, projection/CSV out | **works** (`validate`, `run`, `example`, `export-csv`; `mc` exits 3) |
 | `apps/native` | `bloodloss.app` | Native desktop entry (`ui.app.run`), Save/Load to `~/bloodloss-plan.json` | **on main** |
 | `apps/web` | `bloodloss.web` | Wasm exports (`surface.blood`) + `index.html` + JS host (`js/`) + `ui.wgsl` | **on main** |
 | `scripts/` | — | `build-native.sh`, `build-web.sh`, `serve-web.sh` | **on main** |
-| `fixtures/`, `packages/qa` | `planner.qa` | Independent oracle fixtures (`fixtures/<name>/{plan,expected}.json`), invariants | 7 fixtures + invariant tests (3 fixture mismatches open at `242d17b`) |
+| `fixtures/`, `packages/qa` | `planner.qa` | Independent oracle fixtures (`fixtures/<name>/{plan,expected}.json`), invariants (incl. seeded MC repeatability, settlement convergence) | 7 fixtures + SS cases + invariants, all passing at `9a42f58` |
 | `docs/` | — | Specifications, guides, methodology, status | see below |
 | `ARCHITECTURE.md`, `DECISIONS.md` | — | Design record (architect) | current draft |
 
@@ -174,23 +177,25 @@ browser (Wasm); light/dark theme.
 |---|---|
 | Plan model, JSON encode/decode, validation, demo plans, formatting | **Works** — 7 tests in `packages/core` |
 | US federal 2026 tax rules (brackets, standard deduction, LTCG stacking, NIIT, Social Security, capital losses, FICA, flat state placeholder, RMDs, contribution limits, early penalties) | **Works** — 30 tests in `packages/us` |
-| Projection engine M0 (fixed returns, monthly ledger, annual settlement, withdrawals, RMDs, metrics) | **Works** — 23 tests in `packages/engine`; physical assets, SWR-target trigger, withdrawal-start-age enforcement and multi-member not in M0 |
-| CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`) | **Works** — 27 tests in `packages/cli`; `mc` exits 3 |
-| UI: screens, native app, browser build | **On `main`** — 19 headless UI tests (1 failing at `242d17b`); native build via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
-| QA fixtures + invariants | **On `main`** — 7 fixtures + SS tax cases; 3 fixture mismatches open at `242d17b` |
-| Monte Carlo / stochastic / historical providers | **Not started** |
-| Canadian rules | **Empty package** (`planner.ca`) |
-| `blood test` on `main` (`242d17b`) | 123 passed, 4 failed, 2 skipped (127 picked) |
+| Projection engine 0.2.0 — fixed returns, stochastic/Monte Carlo, RNG, settlement notes, metrics | **Works** — `engine_tests.blood` + `mc_tests.blood` (incl. Philox raw-word vectors); physical assets, SWR-target trigger, withdrawal-start-age enforcement and multi-member not implemented |
+| CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`) | **Works** — 27 tests in `packages/cli`; `mc` exits 3 (not wired to `project_many` yet) |
+| UI: screens, native app, browser build | **On `main`** — 19 headless UI tests (1 failing at `9a42f58`); native build via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
+| QA fixtures + invariants | **On `main`** — 7 fixtures + SS tax cases + invariants (conservation, determinism, MC repeatability, settlement convergence), all passing at `9a42f58` |
+| Monte Carlo (engine `project_many`) | **Works in the engine** — 500 runs ≈ 1 s; not yet exposed in the CLI (`mc`) or the UI; sequential (no worker pool); fixed vol/correlation constants |
+| Historical backtest / Canadian rules | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` / `unsupported-country:ca` (no licensed dataset yet; Canada M4) |
+| `blood test` on `main` (`9a42f58`) | 141 picked: 140 passed, 1 failed (UI headless "no rows" note), 2 skipped |
 
 ## Known limitations
 
 - **Not a finished product.** Expect changes; `docs/features-status.md` says exactly what works
   and what is verified. The M0 engine handles US fixed-return projections only.
-- **M0 engine scope**: fixed returns only (no Monte Carlo/historical yet); physical assets are not
-  simulated; debts capitalise monthly interest for both simple and compound types;
-  `withdrawal_start_age` is not enforced; `SwrTarget` falls back to the member's retirement age;
-  only the first household member is simulated; employer match tiers are percent numbers
-  (6.0 = 6%).
+- **Engine scope (0.2.0)**: fixed and stochastic/Monte Carlo (engine only — the CLI `mc` command
+  and UI charts are not wired yet); historical backtests are rejected visibly (no licensed
+  dataset); physical assets are not simulated; debts capitalise monthly interest for both simple
+  and compound types; `withdrawal_start_age` is not enforced; `SwrTarget` falls back to the
+  member's retirement age; only the first household member is simulated; employer match tiers
+  are percent points (6.0 = 6%); stochastic volatility/correlation are fixed constants (stock
+  0.17, bond 0.06, inflation 0.015; corr +0.10/−0.10/+0.20); Canada plans are rejected until M4.
 - **US federal only** at first: state taxes are a flat placeholder rate in v1; ACA, IRMAA,
   itemized deductions and benefit taxation beyond the documented rules are later slices (see
   `docs/features.md`). Canada is a later slice.
