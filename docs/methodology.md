@@ -159,22 +159,22 @@ use the early-access order (§8).
 
 At the last month of each tax year (after settlement) one `YearRow` is recorded:
 
-| Field | Meaning |
+| Field | Meaning (exact definition in `packages/core/result.blood`) |
 |---|---|
 | `year` | calendar year |
 | `age` | primary member's age at December of that year |
-| `phase` | `Bankrupt` if the plan has gone bankrupt, else `Retirement` if retired, else `Accumulation`. Bankruptcy is set (sticky) when, after settlement, total balance ≤ 0 **and** the year had a shortfall or a carried shortfall exists |
-| `total_balance_cents` | sum of enabled account balances at year end |
-| `accounts` | one `AccountYear` per enabled account (plus the auto "Extra savings" bucket if it was used): `account` (index into `plan.accounts`, or `accounts.len()` for the extra bucket), `balance_cents`, `contributions_cents`, `employer_cents`, `withdrawals_cents`, `growth_cents`, `realized_gains_cents` |
-| `income_cents` | salary + all income-stream amounts received |
-| `expenses_cents` | expense streams + retirement spending target + debt payments (+ leftover `Spend`) |
-| `contributions_cents` | employee contributions + employer contributions (all accounts) |
-| `withdrawals_cents` | all withdrawals from accounts (spending, the part of tax the tax reserve could not cover, RMD). Because the year's post-contribution surplus is held in the tax reserve and pays the tax bill first, accumulation years show ~0 withdrawals when income covers the tax |
-| `taxes` | `TaxYear` from the settlement result (§10.10) |
-| `shortfall_cents` | this year's unfunded spending/tax |
-| `spending_target_cents` | this year's retirement spending target (0 in accumulation) |
-| `inflation_index` | cumulative CPI factor at year end = `cpi` after the year's inflation step, i.e. `(1 + inflation)^(years since start)` for a fixed rate (plan start = 1.0) |
-| `stock_return`, `bond_return`, `cash_return`, `inflation` | that year's realised annualised values: the product of the year's monthly `(1 + monthly)` factors minus 1 |
+| `phase` | `Bankrupt` when the year ends with total balance ≤ 0 **and** a shortfall > 0 (sticky); else `Retirement` if retired by the end of the year; else `Accumulation` |
+| `total_balance_cents` | sum of every enabled account's ending balance (incl. the auto "Extra savings" bucket when used); nominal cents |
+| `accounts` | one `AccountYear` per enabled account (`account` = index into `plan.accounts`; the auto Extra savings bucket, if used, has `account == plan.accounts.len()`): `balance_cents`, `contributions_cents`, `employer_cents`, `withdrawals_cents`, `growth_cents`, `realized_gains_cents` |
+| `income_cents` | cash income received in the year = salary while working + income streams (gross, before withholding). **Excludes RMDs and portfolio withdrawals** |
+| `expenses_cents` | outflows = expense entities + the retirement spending target + debt payments + leftover money spent under the `Spend` leftover rule |
+| `contributions_cents` | money added to accounts = employee contributions + employer contributions + leftover saved (`Save` leftover, including RMD proceeds routed there) — D5 |
+| `withdrawals_cents` | all portfolio withdrawals = spending / RMD / tax-payment withdrawals (accumulation years show ~0 withdrawals when income covers the tax, because the tax reserve pays first — §10.12) |
+| `taxes` | the settled tax year (`TaxYear`, §10.10) |
+| `shortfall_cents` | spending (and unpaid tax beyond the $1 settlement tolerance) that no income or portfolio could fund this year |
+| `spending_target_cents` | the `SpendingSettings` target accrued in the year (nominal; 0 during accumulation) |
+| `inflation_index` | cumulative CPI factor since the plan start (1.0 at the start year, `(1 + inflation)^years` at each year end) |
+| `stock_return`, `bond_return`, `cash_return`, `inflation` | realised annual rates for the year (compounded from the monthly path) |
 
 `Projection.context` (`RunContext`): `start_year`, `end_year` (last row's year), `start_age`,
 `retirement_age` (effective), `end_age`, `rules_id` (`planner.us.rules_id()` for US; for a
@@ -361,7 +361,10 @@ Cash not claimed by any rule (or all cash when retired) goes through `plan.lefto
 
 - `Save`: into the first enabled `Savings` account, or — if there is none — into an automatic
   **"Extra savings" bucket** (slot `accounts.len()`; a `Savings`-like account that appears in
-  `YearRow.accounts` with `account = accounts.len()` only once it has been used).
+  `YearRow.accounts` with `account = accounts.len()` only once it has been used). Saved leftover
+  counts in `YearRow.contributions_cents` (employee + employer + leftover saved — D5, resolved in
+  engine `16da60e`; e.g. the employer-match fixture pins 8,838,000c/yr = 10,000 deferral + 7,000
+  match + 71,380 net leftover).
 - `Spend`: counted as discretionary spending (`expenses_cents`).
 
 Statutory limit warnings (FR-027 "warn when exceeded") and `§415(c)`/shared-limit checks are
@@ -1003,6 +1006,10 @@ final-balance median/mean/P10..P90, mean portfolio at retirement, mean lifetime 
 mean total shortfall, bankruptcy age, runs with tax residual, yearly P10/P50/P90 balance table)
 or the `MultiSummary` as JSON.
 
+**Performance (QA, 2026-12-27)**: 500 runs of the demo plan take 0.79 s wall time including
+process start; a single fixed projection of a 56-year plan takes 0.12 s. `project_many` is
+sequential (no worker pool, progress or cancellation — FR-125).
+
 **Exposed in the UI** (commit `fe86e63`): the **Tax & simulation** section has simulation-mode
 tabs **Fixed returns / Stochastic / Monte Carlo** (written to `plan.simulation.mode`; historical
 modes are not offered). The screen routes by mode: Fixed returns → `project_fixed`; Stochastic →
@@ -1052,7 +1059,11 @@ unpaid-tax-residual, plus ss-taxation cases) and row-level invariants in
 Carlo repeatability, settlement convergence, dividend-character and short-return-path oracles).
 QA's own verification record is [`docs/qa/feature-status.md`](qa/feature-status.md) (owner:
 thing4) — it says whether a requirement was independently verified; this page says how the
-calculation works. Unit suites at `9fbe406`: `blood check` ok; `blood test` → 190 picked: **190 passed, 0 failed,
-0 skipped** (QA `84be0d8` re-derived the fixtures for the tax reserve). QA's
-`docs/qa/feature-status.md` is the authoritative verification record.
+calculation works. QA verification snapshot (`docs/qa/feature-status.md`, on engine `16da60e`, 2026-12-27):
+`blood check` ok; `blood test` → 190 picked: **190 passed, 0 failed, 0 skipped** (cli 33, qa 25,
+ui 25 headless); 10 fixtures all green; no open code defects (D1–D5, D7 resolved; D6 info note:
+`withdrawal_start_age` not enforced). Performance measured by QA: one fixed projection of the
+56-year demo plan 0.12 s wall; 500 Monte Carlo runs 0.79 s wall (both incl. process start;
+Monte Carlo is sequential — no worker pool/cancellation, FR-125). `docs/qa/feature-status.md` is
+the authoritative verification record.
 See `docs/features-status.md` for the FR-by-FR status.
