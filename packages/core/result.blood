@@ -1,0 +1,95 @@
+/// Output shapes shared by the engine, the CLI and the UI. This is the contract the
+/// reporting layer and the screens read; grow it deliberately.
+namespace planner.core
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Phase { Accumulation, Retirement, Bankrupt }
+
+/// One tax year's totals (nominal dollars, cents).
+@derive(Copy, Eq, Show, std.Json)
+pub struct TaxYear {
+    pub gross_income_cents: i64 = 0,
+    pub agi_cents: i64 = 0,
+    pub taxable_income_cents: i64 = 0,
+    pub federal_tax_cents: i64 = 0,
+    pub capital_gains_tax_cents: i64 = 0,
+    pub niit_cents: i64 = 0,
+    pub state_tax_cents: i64 = 0,
+    pub payroll_tax_cents: i64 = 0,
+    pub penalties_cents: i64 = 0,
+    pub total_tax_cents: i64 = 0,
+    pub effective_rate: f64 = 0.0,
+    pub marginal_rate: f64 = 0.0,
+    pub ss_taxable_cents: i64 = 0,
+    pub withholding_cents: i64 = 0,
+}
+
+/// One account's activity within a simulated year.
+@derive(Copy, Eq, Show, std.Json)
+pub struct AccountYear {
+    pub account: u32 = 0,
+    pub balance_cents: i64 = 0,
+    pub contributions_cents: i64 = 0,
+    pub employer_cents: i64 = 0,
+    pub withdrawals_cents: i64 = 0,
+    pub growth_cents: i64 = 0,
+    pub realized_gains_cents: i64 = 0,
+}
+
+/// One simulated year's row. `age` is the primary member's age at the end of the year.
+@derive(Show, std.Json)
+pub struct YearRow {
+    pub year: i32,
+    pub age: u8,
+    pub phase: Phase = .Accumulation,
+    pub total_balance_cents: i64 = 0,
+    pub accounts: Vec<AccountYear> = [],
+    pub income_cents: i64 = 0,
+    pub expenses_cents: i64 = 0,
+    pub contributions_cents: i64 = 0,
+    pub withdrawals_cents: i64 = 0,
+    pub taxes: TaxYear = TaxYear {},
+    pub shortfall_cents: i64 = 0,
+    pub spending_target_cents: i64 = 0,
+    /// Cumulative CPI factor since the plan start (start = 1.0).
+    pub inflation_index: f64 = 1.0,
+    pub stock_return: f64 = 0.0,
+    pub bond_return: f64 = 0.0,
+    pub cash_return: f64 = 0.0,
+    pub inflation: f64 = 0.0,
+}
+
+/// Provenance of one run: what was simulated, with which rules and seed.
+@derive(Show, std.Json)
+pub struct RunContext {
+    pub start_year: i32 = 0,
+    pub end_year: i32 = 0,
+    pub start_age: u8 = 0,
+    pub retirement_age: u8 = 0,
+    pub end_age: u8 = 0,
+    pub rules_id: str = "",
+}
+
+@derive(Show, std.Json)
+pub struct Projection {
+    pub rows: Vec<YearRow> = [],
+    pub context: RunContext = RunContext {},
+}
+
+/// Key numbers for one projection, in nominal cents unless noted.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Metrics {
+    pub success: bool = false,
+    pub retirement_age: u8 = 0,
+    pub years_to_retirement: u8 = 0,
+    pub portfolio_at_retirement_cents: i64 = 0,
+    pub final_balance_cents: i64 = 0,
+    pub bankruptcy_age: u8 = 0,
+    pub lifelong_taxes_cents: i64 = 0,
+    pub lifelong_penalties_cents: i64 = 0,
+    pub lifetime_growth_cents: i64 = 0,
+    pub lifetime_contributions_cents: i64 = 0,
+    pub lifetime_withdrawals_cents: i64 = 0,
+    pub total_shortfall_cents: i64 = 0,
+    pub retirement_spending_cents: i64 = 0,
+}

@@ -1,0 +1,101 @@
+/// Display formatting: money, percentages, compact labels. Pure functions over values.
+namespace planner.core
+
+pub fn currency_symbol(country: Country) -> str {
+    match country { .Us => "$", .Ca => "C$" }
+}
+
+/// Format cents as a plain dollar string with grouping: 123456789 -> "$1,234,567.89".
+pub fn format_money(cents: i64, symbol: str) -> str {
+    let negative = cents < 0
+    let v: u64 = if negative { (0 - cents).to_u64() } else { cents.to_u64() }
+    let frac = v % 100
+    v = v / 100
+    let digits = std.text.show(v)
+    let grouped = ""
+    let n = digits.len()
+    for i in 0..n {
+        grouped.push_byte(digits.byte(i))
+        let remaining = n - i - 1
+        if remaining > 0 && remaining % 3 == 0 { grouped.push(",") }
+    }
+    let cents_str = if frac < 10 { "0${frac}" } else { "${frac}" }
+    let body = "${symbol}${grouped}.${cents_str}"
+    if negative { "-${body}" } else { body }
+}
+
+/// Compact label: $1.23B, $1.5M, $950k, $12,345, rounding to about 3 significant digits.
+pub fn format_compact(cents: i64, symbol: str) -> str {
+    let negative = cents < 0
+    let abs: i64 = if negative { 0 - cents } else { cents }
+    let sign = if negative { "-" } else { "" }
+    if abs >= 100_000_000_000 { return "${sign}${symbol}${sig_digits(abs, 100_000_000_000.0)}B" }
+    if abs >= 100_000_000 { return "${sign}${symbol}${sig_digits(abs, 100_000_000.0)}M" }
+    if abs >= 10_000_000 { return "${sign}${symbol}${sig_digits(abs, 100_000.0)}k" }
+    return "${sign}${symbol}${group_digits(((abs + 50) / 100).to_u64())}"
+}
+
+/// Group an integer with commas: 12345 -> "12,345".
+pub fn group_digits(v: u64) -> str {
+    let digits = std.text.show(v)
+    let grouped = ""
+    let n = digits.len()
+    for i in 0..n {
+        grouped.push_byte(digits.byte(i))
+        let remaining = n - i - 1
+        if remaining > 0 && remaining % 3 == 0 { grouped.push(",") }
+    }
+    grouped
+}
+
+/// Value in `unit_cents` rendered with 0, 1 or 2 decimals so it has about 3 digits.
+priv fn sig_digits(cents: i64, unit_cents: f64) -> str {
+    let value = cents.to_f64() / unit_cents
+    if value >= 100.0 { return std.text.show((value + 0.5).to_i64()) }
+    if value >= 10.0 { return fixed1((value * 10.0 + 0.5).to_i64()) }
+    return fixed2((value * 100.0 + 0.5).to_i64())
+}
+
+priv fn fixed1(tenths: i64) -> str {
+    let whole = tenths / 10
+    let frac = tenths % 10
+    if frac == 0 { std.text.show(whole) } else { "${whole}.${frac}" }
+}
+
+priv fn fixed2(hundredths: i64) -> str {
+    let whole = hundredths / 100
+    let frac = hundredths % 100
+    if frac == 0 { return std.text.show(whole) }
+    if frac % 10 == 0 { return fixed1(hundredths / 10) }
+    if frac < 10 { return "${whole}.0${frac}" }
+    "${whole}.${frac}"
+}
+
+/// Format a decimal rate as a percentage: 0.0425 -> "4.25%".
+pub fn format_rate(rate: f64, decimals: u64) -> str {
+    let pct = rate * 100.0
+    std.text.show(round_decimals(pct, decimals))
+}
+
+pub fn round_decimals(x: f64, decimals: u64) -> f64 {
+    let factor: f64 = 1.0
+    for _ in 0..decimals { factor = factor * 10.0 }
+    let scaled = x * factor
+    let rounded = if scaled >= 0.0 { (scaled + 0.5).to_i64() } else { (scaled - 0.5).to_i64() }
+    rounded.to_f64() / factor
+}
+
+/// Parse a user-typed amount in dollars (with optional commas, k/m/b suffix) to cents.
+pub fn parse_dollars(text: str) -> Option<i64> {
+    let s = text.trim().replace(",", "").replace("$", "").replace(" ", "")
+    if s.is_empty() { return .None }
+    let multiplier: i64 = 100
+    let stripped = if s.ends_with("k") || s.ends_with("K") { multiplier = 100_000; s[0..s.len() - 1].clone() }
+        else if s.ends_with("m") || s.ends_with("M") { multiplier = 100_000_000; s[0..s.len() - 1].clone() }
+        else if s.ends_with("b") || s.ends_with("B") { multiplier = 100_000_000_000; s[0..s.len() - 1].clone() }
+        else { s }
+    let v = std.num.parse_f64(stripped) catch { _ => return .None }
+    let cents = v * multiplier.to_f64()
+    let rounded = if cents >= 0.0 { (cents + 0.5).to_i64() } else { (cents - 0.5).to_i64() }
+    .Some(rounded)
+}

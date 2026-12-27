@@ -1,0 +1,91 @@
+/// Helpers over the plan model: classification, lookups, defaults.
+namespace planner.core
+
+pub fn AccountKind.tax_treatment(k: AccountKind) -> TaxTreatment {
+    match k {
+        .Savings => .Cash
+        .TaxableBrokerage | .NonRegistered => .Taxable
+        .Hsa => .Hsa
+        .Roth401k | .Roth403b | .RothIra | .Tfsa => .Roth
+        .Traditional401k | .Traditional403b | .TraditionalIra | .Rrsp | .EmployerRrsp | .Rrif | .Lira | .Lif | .Fhsa => .Pretax
+    }
+}
+
+pub fn AccountKind.label(k: AccountKind) -> str {
+    match k {
+        .Savings => "Savings"
+        .TaxableBrokerage => "Taxable brokerage"
+        .Traditional401k => "Traditional 401(k)"
+        .Traditional403b => "Traditional 403(b)"
+        .TraditionalIra => "Traditional IRA"
+        .Hsa => "HSA"
+        .Roth401k => "Roth 401(k)"
+        .Roth403b => "Roth 403(b)"
+        .RothIra => "Roth IRA"
+        .Rrsp => "RRSP"
+        .EmployerRrsp => "Employer RRSP"
+        .Tfsa => "TFSA"
+        .Rrif => "RRIF"
+        .Lira => "LIRA"
+        .Lif => "LIF"
+        .Fhsa => "FHSA"
+        .NonRegistered => "Non-registered"
+    }
+}
+
+pub fn TaxTreatment.label(t: TaxTreatment) -> str {
+    match t {
+        .Pretax => "Pre-tax"
+        .Roth => "Roth / tax-free"
+        .Taxable => "Taxable"
+        .Hsa => "HSA"
+        .Cash => "Cash"
+    }
+}
+
+pub fn IncomeKind.label(k: IncomeKind) -> str {
+    match k {
+        .Wage => "Wages & salary"
+        .SocialSecurity => "Social Security"
+        .Pension => "Pension"
+        .Annuity => "Annuity"
+        .TaxFree => "Tax-free"
+        .OtherIncome => "Other income"
+        .Rental => "Rental income"
+        .SelfEmployment => "Self-employment"
+    }
+}
+
+pub fn Frequency.payments_per_year(f: Frequency) -> f64 {
+    match f {
+        .OneTime => 1.0
+        .Yearly => 1.0
+        .Quarterly => 4.0
+        .Monthly => 12.0
+        .Biweekly => 26.0
+        .Weekly => 52.0
+    }
+}
+
+/// Default earliest withdrawal age for an account kind in a country (a suggestion shown in
+/// forms; the engine falls back to it when `withdrawal_start_age` is unset).
+pub fn AccountKind.default_withdrawal_age(k: AccountKind) -> Option<u8> {
+    match k {
+        .Traditional401k | .Traditional403b | .TraditionalIra => .Some(60)
+        .Hsa => .Some(65)
+        .Rrsp | .Lira => .Some(71)
+        _ => .None
+    }
+}
+
+pub fn Plan.primary(m: Plan) -> Option<Member> {
+    m.members.get_cloned(0)
+}
+
+/// The primary member's age in a given calendar year at a given month.
+pub fn Member.age_at(member: Member, year: i32, month: u8) -> u8 {
+    let age: i32 = year - member.birth_year
+    if (month.to_i32()) < (member.birth_month.to_i32()) { age -= 1 }
+    if age < 0 { return 0 }
+    age.to_u8()
+}

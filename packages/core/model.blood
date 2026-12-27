@@ -1,0 +1,293 @@
+/// The retirement plan document: one self-contained, schema-versioned `Plan` and its parts.
+///
+/// All money is integer cents (`*_cents: i64`). All rates are decimal fractions (`0.05` = 5%),
+/// never percentages, unless a field name says otherwise (e.g. `percent_bonds` is 0..=100).
+/// Dates are calendar months (`month` 1..=12). See `docs/agent-guide.md` for the JSON shape.
+namespace planner.core
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Country { Us, Ca }
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum FilingStatus { Single, MarriedFilingJointly, HeadOfHousehold }
+
+/// Account classification. Tax treatment, withdrawal rules and statutory limits derive
+/// from the kind.
+@derive(Copy, Eq, Show, std.Json)
+pub enum AccountKind {
+    Savings,
+    TaxableBrokerage,
+    Traditional401k,
+    Traditional403b,
+    TraditionalIra,
+    Hsa,
+    Roth401k,
+    Roth403b,
+    RothIra,
+    Rrsp,
+    EmployerRrsp,
+    Tfsa,
+    Rrif,
+    Lira,
+    Lif,
+    Fhsa,
+    NonRegistered,
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum TaxTreatment { Pretax, Roth, Taxable, Hsa, Cash }
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum IncomeKind { Wage, SocialSecurity, Pension, Annuity, TaxFree, OtherIncome, Rental, SelfEmployment }
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Frequency { OneTime, Yearly, Quarterly, Monthly, Biweekly, Weekly }
+
+/// A point in time relative to the plan. `Start` is the plan start; `Retirement` and
+/// `LifeExpectancy` follow the primary member; `Date`/`Age` are explicit.
+@derive(Copy, Eq, Show, std.Json)
+pub enum TimePoint {
+    Start,
+    Retirement,
+    LifeExpectancy,
+    Date { year: i32, month: u8 },
+    Age { age: u8 },
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum RetirementStrategy { FixedAge { age: u8 }, SwrTarget { rate: f64 } }
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum LeftoverRule { Spend, Save }
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum ExpenseKind { Essential, Discretionary }
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum SpendingMode { WithdrawalRate, Amount }
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum InterestType { Simple, Compound }
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Compounding { Daily, Monthly }
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum AssetKind { PrimaryResidence, Other }
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum PaymentMethod {
+    Cash,
+    Loan { down_payment_cents: i64, loan_balance_cents: i64, apr: f64, monthly_payment_cents: i64 },
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum SimulationMode {
+    FixedReturns,
+    StochasticReturns,
+    HistoricalReturns,
+    MonteCarloStochastic,
+    MonteCarloHistorical,
+}
+
+/// How a contribution rule draws money for one account.
+@derive(Copy, Eq, Show, std.Json)
+pub enum ContributionAmount {
+    /// A fixed annual dollar target, contributed in monthly increments.
+    DollarAmount { cents: i64 },
+    /// A percentage (0..=100) of the month's remaining surplus after earlier rules.
+    PercentRemaining { percent: f64 },
+    /// Contribute as much as statutory limits and caps allow.
+    Unlimited,
+}
+
+/// One step of an employer match: the employer adds `rate` of the employee contribution
+/// on contributions up to `up_to_salary_percent` of salary (cumulative tier bound).
+@derive(Copy, Eq, Show, std.Json)
+pub struct MatchTier { pub rate: f64, pub up_to_salary_percent: f64 }
+
+@derive(Show, std.Json)
+pub struct EmployerFormula {
+    /// Non-elective ("safe harbor") share of salary paid whether or not the employee contributes.
+    pub flat_salary_percent: f64 = 0.0,
+    /// Tiered match on employee contributions.
+    pub match_tiers: Vec<MatchTier> = [],
+    /// Optional dollar cap on the match portion per year.
+    pub annual_cap_cents: Option<i64> = .None,
+}
+
+/// A member of the household. `members[0]` is the primary member, whose age labels the arrows.
+@derive(Show, std.Json)
+pub struct Member {
+    pub name: str = "Primary",
+    pub birth_year: i32,
+    pub birth_month: u8 = 1,
+    pub retirement_age: u8,
+    pub life_expectancy: u8 = 90,
+    /// Gross salary in today's dollars, if working. Drives percent-of-salary contributions
+    /// and employer formulas and is taxed as wage income when > 0.
+    pub salary_cents: i64 = 0,
+    /// Real annual raise (on top of inflation).
+    pub salary_growth_rate: f64 = 0.0,
+}
+
+@derive(Show, std.Json)
+pub struct Account {
+    pub id: str,
+    pub name: str,
+    pub kind: AccountKind,
+    pub balance_cents: i64 = 0,
+    /// Share of the account invested in bonds, 0..=100; the remainder is stocks.
+    /// `Savings` accounts ignore this and earn the cash return.
+    pub percent_bonds: f64 = 0.0,
+    /// Taxable accounts: what the holdings cost (defaults to the balance).
+    pub cost_basis_cents: Option<i64> = .None,
+    /// Roth accounts: direct contributions (withdrawable without penalty).
+    pub contribution_basis_cents: Option<i64> = .None,
+    /// Earliest age this account may be withdrawn from (defaults by kind).
+    pub withdrawal_start_age: Option<u8> = .None,
+    /// Accumulation return override; when unset the account's allocation drives its return.
+    pub expected_return: Option<f64> = .None,
+    pub owner: u8 = 0,
+    pub disabled: bool = false,
+}
+
+@derive(Show, std.Json)
+pub struct IncomeStream {
+    pub id: str,
+    pub name: str,
+    pub kind: IncomeKind,
+    /// Amount per payment, pre-tax. For `Yearly`, the annual amount.
+    pub amount_cents: i64,
+    pub frequency: Frequency = .Yearly,
+    pub start: TimePoint = .Retirement,
+    /// When the stream stops (last payment is before this time point). `None` = lifelong.
+    pub end: Option<TimePoint> = .None,
+    /// True: `amount_cents` is in today's dollars and rises with inflation.
+    /// False: a fixed nominal payment that never changes.
+    pub inflation_adjusted: bool = true,
+    /// Real annual growth on top of inflation (ignored when inflation_adjusted is false).
+    pub growth_rate: f64 = 0.0,
+    pub withholding_rate: f64 = 0.0,
+    pub owner: u8 = 0,
+    pub disabled: bool = false,
+}
+
+@derive(Show, std.Json)
+pub struct Expense {
+    pub id: str,
+    pub name: str,
+    pub amount_cents: i64,
+    pub frequency: Frequency = .Yearly,
+    pub start: TimePoint = .Start,
+    pub end: Option<TimePoint> = .None,
+    pub inflation_adjusted: bool = true,
+    pub growth_rate: f64 = 0.0,
+    pub kind: ExpenseKind = .Essential,
+    pub disabled: bool = false,
+}
+
+@derive(Show, std.Json)
+pub struct Debt {
+    pub id: str,
+    pub name: str,
+    pub balance_cents: i64,
+    pub apr: f64,
+    pub interest_type: InterestType = .Compound,
+    pub compounding: Compounding = .Monthly,
+    pub monthly_payment_cents: i64,
+    pub start: TimePoint = .Start,
+    pub disabled: bool = false,
+}
+
+@derive(Show, std.Json)
+pub struct PhysicalAsset {
+    pub id: str,
+    pub name: str,
+    pub kind: AssetKind = .Other,
+    pub purchase_price_cents: i64,
+    pub market_value_cents: Option<i64> = .None,
+    /// Real annual appreciation (e.g. 0.03 = 3% above inflation).
+    pub appreciation_rate: f64 = 0.0,
+    pub purchase: TimePoint = .Start,
+    pub sale: Option<TimePoint> = .None,
+    pub payment: PaymentMethod = .Cash,
+    pub disabled: bool = false,
+}
+
+@derive(Show, std.Json)
+pub struct ContributionRule {
+    pub id: str,
+    pub account_id: str,
+    pub rank: u32,
+    pub amount: ContributionAmount,
+    pub max_balance_cents: Option<i64> = .None,
+    pub income_id: Option<str> = .None,
+    pub employer: Option<EmployerFormula> = .None,
+    pub disabled: bool = false,
+}
+
+/// One age-based spending change in `Amount` mode (today's dollars, after tax).
+@derive(Copy, Eq, Show, std.Json)
+pub struct SpendingStep { pub from_age: u8, pub annual_cents: i64 }
+
+@derive(Show, std.Json)
+pub struct SpendingSettings {
+    /// `WithdrawalRate`: spend `withdrawal_rate` x portfolio at retirement (pre-tax).
+    /// `Amount`: spend `annual_cents` (today's dollars, after tax), grossed up for tax.
+    pub mode: SpendingMode = .WithdrawalRate,
+    pub withdrawal_rate: f64 = 0.04,
+    /// Amount mode base annual spending from retirement (today's dollars, after tax).
+    pub annual_cents: i64 = 0,
+    pub steps: Vec<SpendingStep> = [],
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct MarketAssumptions {
+    /// Nominal annual total return and yield (dividend/interest share of the return).
+    pub stock_return: f64 = 0.07,
+    pub stock_yield: f64 = 0.015,
+    pub bond_return: f64 = 0.04,
+    pub bond_yield: f64 = 0.035,
+    pub cash_return: f64 = 0.03,
+    pub inflation: f64 = 0.025,
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct TaxSettings {
+    pub filing_status: FilingStatus = .Single,
+    /// Flat placeholder state rate on ordinary income; full state modules are a later slice.
+    pub state_tax_rate: f64 = 0.0,
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct SimulationSettings {
+    pub mode: SimulationMode = .FixedReturns,
+    pub seed: u64 = 9521,
+    pub sims: u32 = 500,
+    pub historical_start_year: Option<i32> = .None,
+    pub historical_retirement_year: Option<i32> = .None,
+}
+
+@derive(Show, std.Json)
+pub struct Plan {
+    pub schema_version: u32 = 1,
+    pub name: str = "My plan",
+    pub country: Country = .Us,
+    /// First simulated month (calendar).
+    pub start_year: i32 = 2026,
+    pub start_month: u8 = 1,
+    pub members: Vec<Member> = [],
+    pub strategy: RetirementStrategy = .FixedAge { age: 65 },
+    pub accounts: Vec<Account> = [],
+    pub incomes: Vec<IncomeStream> = [],
+    pub expenses: Vec<Expense> = [],
+    pub debts: Vec<Debt> = [],
+    pub physical_assets: Vec<PhysicalAsset> = [],
+    pub contribution_rules: Vec<ContributionRule> = [],
+    pub leftover: LeftoverRule = .Save,
+    pub spending: SpendingSettings = SpendingSettings {},
+    pub market: MarketAssumptions = MarketAssumptions {},
+    pub tax: TaxSettings = TaxSettings {},
+    pub simulation: SimulationSettings = SimulationSettings {},
+}

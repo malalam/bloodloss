@@ -1,0 +1,54 @@
+namespace planner.core_tests
+
+test "money formatting" {
+    assert planner.core.format_money(0, "$") == "$0.00"
+    assert planner.core.format_money(5, "$") == "$0.05"
+    assert planner.core.format_money(123456789, "$") == "$1,234,567.89"
+    assert planner.core.format_money(-905, "$") == "-$9.05"
+    assert planner.core.format_compact(123_000_000_000, "$") == "$1.23B"
+    assert planner.core.format_compact(150_000_000_000, "$") == "$1.5B"
+    assert planner.core.format_compact(15_000_000_000, "$") == "$150M"
+    assert planner.core.format_compact(150_000_000, "$") == "$1.5M"
+    assert planner.core.format_compact(95_000_000, "$") == "$950k"
+    assert planner.core.format_compact(1_234_500, "$") == "$12,345"
+}
+
+test "parse dollars" {
+    assert planner.core.parse_dollars("1,234.56") == .Some(123456)
+    assert planner.core.parse_dollars("1.5k") == .Some(150000)
+    assert planner.core.parse_dollars("2M") == .Some(200_000_000)
+    assert planner.core.parse_dollars("abc").is_none()
+    assert planner.core.parse_dollars("").is_none()
+}
+
+test "account classification" {
+    assert planner.core.AccountKind.Traditional401k.tax_treatment() == .Pretax
+    assert planner.core.AccountKind.RothIra.tax_treatment() == .Roth
+    assert planner.core.AccountKind.TaxableBrokerage.tax_treatment() == .Taxable
+    assert planner.core.AccountKind.Hsa.tax_treatment() == .Hsa
+    assert planner.core.AccountKind.Savings.tax_treatment() == .Cash
+    assert planner.core.AccountKind.Tfsa.tax_treatment() == .Roth
+    assert planner.core.AccountKind.Rrsp.tax_treatment() == .Pretax
+}
+
+test "member age" {
+    let m = planner.core.Member { birth_year: 1990, birth_month: 6, retirement_age: 65 }
+    assert planner.core.Member.age_at(m, 2026, 6) == 36
+    assert planner.core.Member.age_at(m, 2026, 5) == 35
+    assert planner.core.Member.age_at(m, 2026, 12) == 36
+    assert planner.core.Member.age_at(m, 1989, 1) == 0
+}
+
+test "plan json roundtrip" {
+    let acct = planner.core.Account { id: "a1", name: "401k", kind: .Traditional401k, balance_cents: 100_000 }
+    let plan = planner.core.Plan {
+        name: "test"
+        members: [planner.core.Member { birth_year: 1990, retirement_age: 65 }]
+        accounts: [acct]
+    }
+    let text = std.json.encode(plan)
+    let back = std.json.decode<planner.core.Plan>(text) ?? planner.core.Plan {}
+    assert back.name == "test" && back.accounts.len() == 1 && back.accounts[0].balance_cents == 100_000
+    assert back.accounts[0].kind == .Traditional401k && back.market.stock_return == 0.07
+    assert back.simulation.mode == .FixedReturns && back.spending.mode == .WithdrawalRate
+}
