@@ -3,13 +3,13 @@
 How to use the BloodLoss app: every screen, control and flow.
 
 > **Draft v0 (status).** The screens are being built in `packages/ui` (UI owner: thing3); the
-> native entry (`apps/native`) and the browser build (`apps/web`) are not in the repository yet.
-> This guide describes the designed screens and controls as they stand in the in-progress UI code
-> and in `docs/features.md`; the final screen-by-screen pass (with exact labels and screenshots)
-> is done when the app is runnable and QA-verified. Where a feature depends on the engine or tax
-> rules, it shows **planned** until those are implemented — results shown in the app come only
-> from what the engine actually computes (today `planner.engine.project_fixed` is a stub that
-> returns no rows, so the Results tab is empty until the engine lands).
+> native entry (`apps/native`) and the browser build (`apps/web`) are not on `main` yet.
+> This guide describes the designed screens and controls from the in-progress UI code and
+> `docs/features.md`; the final screen-by-screen pass (with exact labels and screenshots) is done
+> when the app is runnable and QA-verified. The calculation behind the screens now works: the M0
+> engine (`planner.engine.project_fixed`) produces a fixed-return US projection with annual tax
+> settlement, and `planner.engine.analyze` computes the headline metrics — see
+> `docs/methodology.md`.
 
 ---
 
@@ -166,11 +166,12 @@ Recurring income and expenses need an end time point (choose Life expectancy for
 
 ## 4. The Results tab
 
-*Status: **planned** — the tab is laid out and reads `planner.engine.project_fixed`, which is a
-stub returning no rows today. It shows an empty state ("the engine is not implemented yet")
-until the engine lands.*
+*Status: **designed; UI in progress.** The tab reads `planner.engine.project_fixed` and
+`planner.engine.analyze`, which work for fixed-return US projections (M0). Charts and the full
+category tables are later slices — the CLI text report (`planner.cli run`) shows the same yearly
+row data today.*
 
-When the engine lands, Results shows (from `docs/features.md` FR-130–FR-138):
+Results shows (from `docs/features.md` FR-130–FR-138):
 
 - **Key figures** — success, retirement age, years to retirement, portfolio at retirement, final
   portfolio, bankruptcy age, lifetime taxes and penalties, total shortfall, retirement spending.

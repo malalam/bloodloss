@@ -11,10 +11,12 @@ machine; nothing is sent to a server and no account is needed.
 - **Analysis** — fixed returns, Monte Carlo, historical backtest.
 - **Outputs** — year-by-year tables, charts, key metrics, CSV/JSON export, print report.
 
-> **Status: early development (pre-alpha).** The data model, validation and formatting in
-> `planner.core` work and are tested. The projection engine, the US/Canada tax rules, the UI and
-> the CLI are interfaces and stubs that the team is filling in. See
-> [Status](#status) and `docs/features-status.md` for exactly what works today.
+> **Status: early development (pre-alpha).** Working and tested today: the plan model, JSON
+> codec, validation, demo plans and formatting (`planner.core`); US federal 2026 tax rules
+> (`planner.us`); the M0 fixed-return monthly projection engine (`planner.engine`); and the CLI
+> (`planner.cli`). In progress: the UI (native + web). Not started: Monte Carlo / historical
+> providers, Canada, physical assets. See [Status](#status) and `docs/features-status.md` for
+> exactly what works today.
 
 ---
 
@@ -75,11 +77,16 @@ scripts/serve-web.sh        # serves apps/web/dist on http://localhost:8080
 ### Run the CLI
 
 ```sh
-blood run planner.cli.main -- <command> [options] < plan.json
+blood run planner.cli.main -- example > plan.json       # a realistic demo plan
+blood run planner.cli.main -- validate plan.json       # validate (exit 0 ok, 1 invalid)
+blood run planner.cli.main -- run plan.json            # text report: yearly table + metrics
+blood run planner.cli.main -- run plan.json --json     # the Projection as JSON
+blood run planner.cli.main -- run plan.json --csv      # yearly rows as CSV
+blood run planner.cli.main -- export-csv plan.json rows.csv
 ```
 
-*Status: `packages/cli` is an interface stub; command reference is in
-[`docs/agent-guide.md`](docs/agent-guide.md) and is updated as the CLI owner lands each command.*
+*Status: **works** (v0.1.0; `mc` exits 3 until Monte Carlo lands). Full command reference,
+output formats and exit codes: [`docs/agent-guide.md`](docs/agent-guide.md) §5.*
 
 ## Features at a glance
 
@@ -162,16 +169,23 @@ browser (Wasm); light/dark theme.
 | Area | State (see `docs/features-status.md` for the FR-by-FR view) |
 |---|---|
 | Plan model, JSON encode/decode, validation, demo plans, formatting | **Works** — 7 tests in `packages/core` |
-| Projection engine | **Stub** — `planner.engine.project_fixed(plan)` returns an empty `Projection` |
-| US tax rules | **Contract only** — `settle`, `rmd_divisor`, `contribution_limit`, `early_penalty_rate` return zeroes/placeholders |
-| Canadian rules | **Empty package** |
-| Monte Carlo / historical providers | **Not started** |
-| UI (native + web), CLI, fixtures | **Not in the repository yet** |
+| US federal 2026 tax rules (brackets, standard deduction, LTCG stacking, NIIT, Social Security, capital losses, FICA, flat state placeholder, RMDs, contribution limits, early penalties) | **Works** — 30 tests in `packages/us` |
+| Projection engine M0 (fixed returns, monthly ledger, annual settlement, withdrawals, RMDs, metrics) | **Works** — 23 tests in `packages/engine`; physical assets, SWR-target trigger, withdrawal-start-age enforcement and multi-member not in M0 |
+| CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`) | **Works** — 27 tests in `packages/cli`; `mc` exits 3 |
+| UI (native + web) | **In progress** — not on `main` yet |
+| Monte Carlo / stochastic / historical providers | **Not started** |
+| Canadian rules | **Empty package** (`planner.ca`) |
+| QA fixtures, parity, invariants | **Not started** (unit tests only) |
 
 ## Known limitations
 
-- **Not a finished product.** Today the repository is the plan model plus interface stubs; do not
-  rely on any projection from this code until `docs/features-status.md` marks it verified.
+- **Not a finished product.** Expect changes; `docs/features-status.md` says exactly what works
+  and what is verified. The M0 engine handles US fixed-return projections only.
+- **M0 engine scope**: fixed returns only (no Monte Carlo/historical yet); physical assets are not
+  simulated; debts capitalise monthly interest for both simple and compound types;
+  `withdrawal_start_age` is not enforced; `SwrTarget` falls back to the member's retirement age;
+  only the first household member is simulated; employer match tiers are percent numbers
+  (6.0 = 6%).
 - **US federal only** at first: state taxes are a flat placeholder rate in v1; ACA, IRMAA,
   itemized deductions and benefit taxation beyond the documented rules are later slices (see
   `docs/features.md`). Canada is a later slice.

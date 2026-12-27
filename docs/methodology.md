@@ -2,385 +2,515 @@
 
 What every number in BloodLoss means and exactly how it is computed.
 
-This page mirrors the code: `packages/engine` (the ledger and settlement loop), `packages/us`
-(United States federal rules and tables) and `packages/ca` (Canada rules and tables), with the
-plan and result shapes from `packages/core` (`model.blood`, `result.blood`). It is the reference
-for the "Methodology" view in the app.
+This page mirrors the code: `packages/engine` (the monthly ledger and settlement loop, fixed-return
+provider, metrics), `packages/us` (United States federal rules and tables) and `packages/ca`
+(Canada rules and tables), with the plan and result shapes from `packages/core` (`model.blood`,
+`result.blood`). It is the reference for the "Methodology" view in the app.
 
 > **How to read the status marks.** Each section carries a status line:
-> **[implemented]** = code exists and is covered by tests (the test file is named);
+> **[implemented]** = code exists and is covered by passing tests (the test file is named);
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
-> The document is updated when the owner's code lands. Last review: commit `86a78dc`
-> (`planner.us` US federal 2026 rules implemented and tested; `planner.engine` and
-> `planner.ca` are still stubs — see `docs/features-status.md`).
+> Last review: commit `8384d2e`. `blood test` → 87 passed (core 7, us 30, engine 23, cli 27).
+> Implemented: `planner.core`, `planner.us` (US federal 2026), `planner.engine` M0 (fixed-return
+> monthly projection, withdrawals, RMDs, tax settlement, `analyze`), `planner.cli`.
+> Not implemented yet: stochastic/Monte Carlo/historical return providers, physical assets,
+> Canada (`planner.ca`), SWR-target retirement trigger, withdrawal-start-age eligibility,
+> multi-member households — see §2.6 and `docs/features-status.md`.
 
 ---
 
 ## 1. Conventions
 
-**[implemented in `planner.core`]** — units; the engine that applies them is **[contract]**.
+**[implemented in `planner.core` and `planner.engine`]** — `money.blood` holds the rounding and
+rate helpers.
 
-- **Money is integer cents** (`i64`, `*_cents`). No floating-point money anywhere. Rates are
-  decimal fractions (`0.05` = 5%). Fields whose names contain `percent` are 0..=100 numbers
-  (`percent_bonds: 20.0`), except `MatchTier.up_to_salary_percent`, which is a percentage of
-  salary stated as a number (0.05 = "5% of salary").
-- **Time**: the plan is simulated **month by month** on calendar dates. "Today" is
-  `plan.start_year`/`start_month`; the engine never reads the clock. The horizon runs from the
-  start month to the primary member's life-expectancy month
-  (`Member.age_at(member, year, month)` = `year − birth_year`, minus 1 before `birth_month`).
-- **Dollar basis**: every amount is declared in one of two bases — *today's dollars* (real,
-  base = plan start year) or *fixed nominal*. Inflation-adjusted inputs are real; fixed inputs
-  are nominal. The ledger works in nominal dollars; display converts with the inflation index
-  (§4). `YearRow.inflation_index` is the cumulative CPI factor with the start year = 1.0.
-- **Rates**: annual nominal assumptions are converted to **effective monthly** rates:
-  `r_monthly = (1 + r_annual)^(1/12) − 1` — not `r_annual / 12`. The same compounding applies
-  to inflation. (DECISIONS D-005.)
-- **Rounding**: one rule everywhere — **nearest cent, ties away from zero** — applied at posting
-  boundaries (each monthly transaction or balance update), never after each intermediate
-  tax-bracket calculation unless the tax rule requires it. (D-005; to be locked by engine tests.)
-- **Tax year**: calendar year, January–December. Tax is settled once per year at year end; months
-  inside a year use provisional withholding and settle up at year close.
+- **Money is integer cents** (`i64`, `*_cents`). No floating-point money anywhere; rates are
+  floating-point decimals (`0.05` = 5%). Fields whose names contain `percent` are 0..=100 numbers
+  (`percent_bonds: 20.0`), **including** `MatchTier.up_to_salary_percent` and
+  `EmployerFormula.flat_salary_percent` (see §5 — the engine divides them by 100).
+- **Time**: the plan is simulated **month by month** on calendar months. "Today" is
+  `plan.start_year`/`start_month`; the engine never reads the clock. A calendar month is the
+  absolute index `year × 12 + (month − 1)` (`money.abs_month`).
+- **Dollar basis**: every amount is declared in one of two bases — *today's dollars* (real, base =
+  plan start year) or *fixed nominal*. Inflation-adjusted inputs are real; fixed inputs are
+  nominal. The ledger works in nominal dollars; display converts with the inflation index (§4).
+- **Rates**: annual nominal assumptions are converted to **effective monthly** rates
+  `r_monthly = (1 + r_annual)^(1/12) − 1` (`money.to_monthly`) — not `r_annual / 12`. The same
+  compounding applies to inflation.
+- **Rounding**: nearest cent, ties away from zero (`money.round_cents`), applied at posting
+  boundaries: each account's monthly growth posting, each stream's monthly amount, each tax
+  calculation's total. (D-005.)
+- **Tax year**: calendar year, January–December. Tax is settled on the last simulated month of the
+  calendar year (December, or the plan's final month) — §10.12.
 
 ---
 
-## 2. The projection (`planner.engine`)
+## 2. The projection engine (`planner.engine`)
 
-**[contract]** — `planner.engine.project_fixed(plan: planner.core.Plan) -> planner.core.Projection`
-is a stub returning an empty `Projection` (commit `86a78dc`). Everything in this section is the
-specification the implementation is written against; §10 (US federal tax rules) is already
-**[implemented]** in `planner.us` and waits for the engine to call it.
+**[implemented — M0]** — `packages/engine/lib.blood`, `sim.blood`, `returns.blood`, `money.blood`;
+23 hand-computed tests in `packages/engine/engine_tests.blood`. Deterministic, fixed returns,
+US federal rules via `planner.us`.
 
-### 2.1 What the engine is
+### 2.1 What the engine is and its API
 
-A pure, deterministic function of `(plan, return stream, seed)`:
+A pure, deterministic function of `(plan, return path)`:
 
 - no clock, file, network, OS randomness or UI state;
-- providers return monthly rates only (asset returns, yields, inflation) — they never touch
-  balances or taxes;
-- jurisdiction packages compute legal facts (tax, limits, RMDs, benefit amounts) — they never own
-  the cash-flow loop;
-- the output is a `Projection { rows: [YearRow], context: RunContext }` or a structured error; the
-  engine never silently repairs an invalid plan (validate with `planner.core.validate` first).
+- providers emit monthly `MonthReturns` (annualised nominal assumptions per asset class and
+  inflation) only — they never touch balances or taxes;
+- jurisdiction rules (`planner.us.settle` and the limit/RMD/penalty functions) compute legal facts
+  only — they never own the cash-flow loop;
+- the output is a `Projection { rows: [YearRow], context: RunContext }`.
 
-### 2.2 Order of operations within one simulated month
+| Function | Behaviour |
+|---|---|
+| `engine_version() -> str` | `"0.1.0"` |
+| `project_fixed(plan) -> Projection` | Builds a flat path of the plan's own `plan.market` assumptions for `plan_months(plan)` months and runs the loop |
+| `project_with_rates(plan, rates: Vec<MonthReturns>) -> Projection` | The same loop over any prepared monthly path (used by `project_fixed`; the seam future providers plug into). Empty projection if `rates.len() < n_months` |
+| `analyze(plan, projection) -> Metrics` | Key numbers for one projection (§2.5) |
+| `plan_months(plan) -> u64` | Number of simulated months (§2.2) |
 
-The order is fixed, documented and will be tested (FR-070; the same order is reproduced in
-`ARCHITECTURE.md`):
+### 2.2 Timeline and retirement trigger **[implemented]**
 
-1. **Advance the month** to the calendar month being processed.
-2. **Required minimum distributions** in the first month of the tax year (§8).
-3. **Market returns, yields and inflation** for the month (§3).
-4. **Income**: salaries, Social Security/CPP/OAS and other income streams (§6).
-5. **Expenses** (§7).
-6. **Physical assets** (purchase/sale events, §11).
-7. **Debts** (interest accrual, payments, §11).
-8. **Contributions and withdrawals** — contribution rules (§5) then withdrawals (§8, §9) to cover
-   spending, tax and shortfalls.
-9. **At tax-year close** (December): settle the year's taxes, apply refunds/amounts due, and
-   capture the year's `YearRow` (§2.3, §10).
+- Birth month of the primary member (`members[0]`): `birth_abs`. Plan start: `start_abs`.
+  `end_abs = birth_abs + life_expectancy × 12` (the member's life-expectancy birthday month).
+- `n_months = max(0, end_abs − start_abs)` — the plan starts at the plan start month and ends
+  **before** the life-expectancy month. A plan starting at/after life expectancy simulates 0
+  months (empty projection).
+- Ages are whole years: `age = (abs − birth_abs) / 12` (0 before birth). The annual row's `age`
+  is the age at December of that calendar year. `RunContext` carries `start_age`, `end_age` (age
+  at `end_abs − 1`) and `retirement_age` = `max(start_age, FixedAge age)` (so an already-retired
+  plan reports its current age).
+- **Retirement** begins in the month the primary member's age reaches `strategy = FixedAge { age }`:
+  `retired` flips to true once `age >= age`, and the phase of rows becomes `Retirement` from that
+  year on. `retire_abs = birth_abs + age × 12` (used by the `Retirement` time point and by
+  spending steps).
+- **`SwrTarget { rate }` is not implemented in M0**: the engine falls back to the primary member's
+  `retirement_age` (the `rate` is ignored). (FR-011 P1.)
+- Only `members[0]` is simulated; `owner` fields are carried but not interpreted (M0).
 
-The engine states exactly when balances earn the month's return and when new contributions enter
-the market (an implementation note in `ARCHITECTURE.md`); the rule is that a step never depends
-on an earlier step's rounding in a hidden way — each posting is rounded once per §1.
+### 2.3 Order of operations within one simulated month **[implemented]**
 
-### 2.3 Annual row (`YearRow`)
+Fixed, documented and tested (FR-070):
 
-One `YearRow` per simulated calendar year (`packages/core/result.blood`): `year`, `age` (primary
-member at year end), `phase` (`Accumulation` | `Retirement` | `Bankrupt`),
-`total_balance_cents`, `accounts` (`AccountYear` per account: `balance_cents`,
-`contributions_cents`, `employer_cents`, `withdrawals_cents`, `growth_cents`,
-`realized_gains_cents`), `income_cents`, `expenses_cents`, `contributions_cents`,
-`withdrawals_cents`, `taxes` (`TaxYear`, §10), `shortfall_cents`, `spending_target_cents`,
-`inflation_index`, and the annual rates actually applied (`stock_return`, `bond_return`,
-`cash_return`, `inflation`).
+1. **Calendar month** — `abs = start_abs + t`, `year`, `month`, `age`. In the first month of a
+   calendar year (January, or the plan's first month) snapshot the opening portfolio
+   (`year_start_bal`) and CPI (`year_start_cpi`).
+2. **Retirement transition** — if not yet retired and `age >= ret_age`: set retired, record
+   `port_ret = year_start_bal` (portfolio at the start of the retirement year) and
+   `cpi_ret = year_start_cpi`.
+3. **RMDs** — in the first month of a tax year (`first_of_year`), if the member's age in that
+   calendar year (`year − birth_year`) reaches `planner.us.rmd_start_age(birth_year)`: for every
+   enabled **pre-tax** account with a balance, `rmd = round(balance / rmd_divisor(age_year))`,
+   withdrawn and added to the month's cash. (The RMD is a withdrawal: ordinary income, counts
+   toward spending first; leftover goes through the leftover rule.)
+4. **Market returns and yields** — every enabled account grows (`apply_returns`, §3).
+5. **Income** — salary while working (§5.1), then every enabled income stream (§6).
+6. **Expenses** — enabled expense streams, plus the retirement spending target while retired (§7).
+7. **Debts** — monthly interest accrual and payment (§9).
+8. **Surplus or deficit** — if cash > 0: first repay carried shortfall (`shortfall_carry`), then
+   (not retired) run the contribution waterfall in rank order and route the remainder through the
+   leftover rule; if retired, route all cash through the leftover rule. If cash < 0: raise the
+   need through the withdrawal order (§8); anything not raised is recorded as the year's shortfall
+   and carried forward (`shortfall_carry`).
+9. **Inflation and annual return products** — `cpi *= 1 + monthly inflation`; multiply the
+   year-to-date return products (`yr_stock`, `yr_bond`, `yr_cash`, `yr_infl`). On the last month
+   of the tax year (December or the plan's final month): tax settlement, tax-payment withdrawals,
+   row capture and yearly resets (§2.4, §10.12).
 
-`Projection.context` (`RunContext`): `start_year`, `end_year`, `start_age`, `retirement_age`,
-`end_age`, `rules_id` (e.g. `"us-federal-2026.v1"`, from `planner.us.rules_id()`).
+Contribution rules run **only while not retired**; withdrawals during a pre-retirement deficit
+use the early-access order (§8).
 
-### 2.4 Retirement trigger (`plan.strategy`)
+### 2.4 Annual row capture (`YearRow`) **[implemented]**
 
-**[contract]**
+At the last month of each tax year (after settlement) one `YearRow` is recorded:
 
-- `FixedAge { age }` — the primary member's retirement month is their birthday month in the year
-  they reach `age`; before that the plan is in **Accumulation**, after in **Retirement**.
-- `SwrTarget { rate }` — retire at the first month the portfolio × `rate` covers the year's
-  spending plus debt payments ("sticky": once entered, retirement is not undone). (FR-011.)
+| Field | Meaning |
+|---|---|
+| `year` | calendar year |
+| `age` | primary member's age at December of that year |
+| `phase` | `Bankrupt` if the plan has gone bankrupt, else `Retirement` if retired, else `Accumulation`. Bankruptcy is set (sticky) when, after settlement, total balance ≤ 0 **and** the year had a shortfall or a carried shortfall exists |
+| `total_balance_cents` | sum of enabled account balances at year end |
+| `accounts` | one `AccountYear` per enabled account (plus the auto "Extra savings" bucket if it was used): `account` (index into `plan.accounts`, or `accounts.len()` for the extra bucket), `balance_cents`, `contributions_cents`, `employer_cents`, `withdrawals_cents`, `growth_cents`, `realized_gains_cents` |
+| `income_cents` | salary + all income-stream amounts received |
+| `expenses_cents` | expense streams + retirement spending target + debt payments (+ leftover `Spend`) |
+| `contributions_cents` | employee contributions + employer contributions (all accounts) |
+| `withdrawals_cents` | all withdrawals from accounts (spending, taxes, RMD) |
+| `taxes` | `TaxYear` from the settlement result (§10.10) |
+| `shortfall_cents` | this year's unfunded spending/tax |
+| `spending_target_cents` | this year's retirement spending target (0 in accumulation) |
+| `inflation_index` | cumulative CPI factor at year end (plan start = 1.0) |
+| `stock_return`, `bond_return`, `cash_return`, `inflation` | that year's realised annualised values: the product of the year's monthly `(1 + monthly)` factors minus 1 |
 
-An already-retired plan works: if the retirement age is at or below the current age, withdrawals
-start immediately and the year is labelled "this year". (FR-012.)
+`Projection.context` (`RunContext`): `start_year`, `end_year` (last row's year), `start_age`,
+`retirement_age` (effective), `end_age`, `rules_id` (`planner.us.rules_id()` for US;
+`""` for CA, which has no rules yet).
+
+### 2.5 Key metrics: `analyze(plan, projection) -> Metrics` **[implemented]**
+
+| Metric | Definition |
+|---|---|
+| `success` | the plan reaches the retirement age (`retirement_age <= end_age`), ends with `final_balance > 0`, and `total_shortfall == 0` |
+| `retirement_age` | `context.retirement_age` |
+| `years_to_retirement` | `max(0, retirement_age − start_age)` |
+| `portfolio_at_retirement_cents` | total balance at the **start** of the calendar year in which retirement begins — i.e. the year-end balance of the last `Accumulation` row, or (when the plan starts already retired) the sum of opening balances of the non-disabled accounts. The same baseline `WithdrawalRate` spending uses |
+| `final_balance_cents` | last row's `total_balance_cents` |
+| `bankruptcy_age` | age of the first `Bankrupt` row (0 = none) |
+| `lifelong_taxes_cents` | Σ `taxes.total_tax_cents` |
+| `lifelong_penalties_cents` | Σ `taxes.penalties_cents` |
+| `lifetime_growth_cents` | Σ `AccountYear.growth_cents` |
+| `lifetime_contributions_cents` | Σ `contributions_cents` |
+| `lifetime_withdrawals_cents` | Σ `withdrawals_cents` |
+| `total_shortfall_cents` | Σ `shortfall_cents` |
+| `retirement_spending_cents` | Σ `spending_target_cents` over non-`Accumulation` rows |
+
+> **Discrepancy to fix (reported):** `planner.cli.metrics_of` computes its own metrics with
+> three different definitions (`success` = no Bankrupt row and zero shortfall; portfolio at
+> retirement = last `Accumulation` row's year-end balance even when retirement starts with the
+> plan; `retirement_spending` = Σ `expenses_cents` over `Retirement` rows). The engine's
+> `analyze` is the definition of record; the CLI should call it (FR-130).
+
+### 2.6 M0 scope and known limitations
+
+Documented in `sim.blood` and true as of commit `8384d2e`:
+
+- **Fixed returns only**: `project_fixed` uses the plan's constant `market` assumptions every
+  month. Stochastic, Monte Carlo and historical modes are **not implemented** (the plan's
+  `simulation` settings are not read; `planner.cli mc` exits 3).
+- **Physical assets are not simulated** (purchases, sales, appreciation, loans on property, §121).
+- **Debts**: monthly interest is capitalised for both `Simple` and `Compound` interest types
+  (§9).
+- **Self-employment income** is ordinary income without self-employment tax; rental income is
+  ordinary income (no depreciation).
+- **Roth 401(k) employer money** lands in the same account (no generated pre-tax sub-account).
+- **`withdrawal_start_age` is not enforced** — all accounts are available to the withdrawal order
+  at any age (only tax character/penalties depend on age).
+- **`SwrTarget`** falls back to the member's retirement age; **multiple members** and `owner` are
+  not simulated.
+- **Ineffective yields**: on taxable accounts dividend/interest yield is taxed as it accrues while
+  the balance still grows by the full total return; reinvested dividends do not increase
+  `cost_basis_cents`.
+- Canada (`planner.ca`) is an empty package; `RunContext.rules_id` is `""` for `country = Ca`.
 
 ---
 
 ## 3. Returns and inflation
 
-**[planned]** — providers not implemented; assumptions exist in the plan (`plan.market`).
+**[implemented — fixed provider]** — `apply_returns` in `sim.blood`, `returns.blood`.
 
-`plan.market` (`MarketAssumptions`, all nominal annual): `stock_return` 7%, `stock_yield` 1.5%,
-`bond_return` 4%, `bond_yield` 3.5%, `cash_return` 3%, `inflation` 2.5% (defaults).
-Validation: yield ≤ total return; inflation 0..=20%.
+`plan.market` (`MarketAssumptions`, nominal annual, defaults): `stock_return` 7%, `stock_yield`
+1.5%, `bond_return` 4%, `bond_yield` 3.5%, `cash_return` 3%, `inflation` 2.5%. Validation: yield ≤
+total return; inflation 0..=20%.
 
-**Account return from allocation.** An account invests `percent_bonds`% in bonds and the rest in
-stocks (0..=100). Its nominal annual return is the allocation-weighted blend of the asset
-returns; an account with `expected_return` set overrides the allocation during accumulation.
-`Savings` accounts ignore `percent_bonds` and earn the cash return. Yields (dividend/interest
-share) are the income component; the rest is price growth.
+Each month every enabled account's balance `bal` grows as follows:
 
-**Effective monthly conversion.** An annual nominal rate `r` is applied as
-`(1 + r)^(1/12) − 1` per month (§1). Inflation compounds the same way; `inflation_index`
-multiplies by `1 + inflation_monthly` each month (start year = 1.0).
+- **Cash (`Savings`)**: earns the cash return: `growth = round(bal × monthly(cash_return))`; the
+  same amount is recorded as taxable **interest** (`interest_and_nonqualified_dividends_cents`).
+- **Other accounts**: bond share `pb = clamp(percent_bonds / 100, 0, 1)`, stock share `1 − pb`.
+  Annual return `r = pb × bond_return + (1 − pb) × stock_return`; if the account has
+  `expected_return = Some(e)` **and** the household is in accumulation, `r = e` instead (the
+  override is ignored in retirement). `growth = round(bal × monthly(r))`, added to the balance and
+  recorded in `AccountYear.growth_cents`.
+- **Taxable accounts** also recognise taxable yield income each month: `interest +=
+  round(bal × pb × monthly(bond_yield))` and `qualified_dividends += round(bal × (1 − pb) ×
+  monthly(stock_yield))`. Yields inside pre-tax, Roth and HSA accounts are not taxed until
+  withdrawn. (The balance still grows by the full return — see §2.6.)
 
-**Providers** (one versioned contract; FR-121):
+**Inflation**: `cpi` starts at 1.0 and multiplies by `1 + monthly(inflation)` each month. The
+row's `inflation_index` is `cpi` at the year's end.
+
+**Providers.** A provider emits one `MonthReturns` per simulated month (annualised nominal
+assumptions for stock return/yield, bond return/yield, cash return, inflation); the engine
+converts each to monthly rates and blends by account allocation.
 
 | Provider | Behaviour | Status |
 |---|---|---|
-| Fixed (`FixedReturns`) | Every month uses the plan's constant annual assumptions converted per above | planned |
-| Stochastic (`StochasticReturns` / `MonteCarloStochastic`) | Seeded draws around the plan's assumptions (per-asset expected return, volatility, correlation); the user's assumptions stay the means | planned |
-| Historical (`HistoricalReturns` / `MonteCarloHistorical`) | Actual monthly observations from a licensed, attributed, checksummed dataset: metric returns, inflation, yields. Contiguous windows only, never shuffled; the sampled window is recorded in provenance; `historical_start_year` / `historical_retirement_year` override the window | planned |
+| Fixed (`FixedReturns`) | One `MonthReturns` from `plan.market` repeated for every month (`fixed_rate_path`) | **implemented** |
+| Stochastic (`StochasticReturns` / `MonteCarloStochastic`) | Seeded draws around the assumptions (per-asset expected return, volatility, correlation), user assumptions stay the means; `simulation.seed`, `simulation.sims` (500 default, 1..10000) | planned (M1) |
+| Historical (`HistoricalReturns` / `MonteCarloHistorical`) | Actual monthly observations from a licensed, attributed, checksummed dataset; contiguous windows only, never shuffled; window recorded in provenance; `historical_start_year` / `historical_retirement_year` overrides | planned |
 
-**Determinism (D-006).** Randomness is engine-independent and seeded from `simulation.seed`
-(1..99999): a counter-based generator keyed by `(seed, trial, month, draw domain)`, versioned.
-Path identity does not depend on worker scheduling; changing the generator or its transform
-increments a version recorded in provenance. Monte Carlo defaults: `simulation.sims` runs
-(500 default, 1..10000). **[planned]**
+**Determinism (D-006)** — the engine is deterministic for the same `(plan, path)`: tested
+("determinism"). Monte Carlo randomness is planned as an engine-independent counter-based
+generator keyed by `(seed, trial, month, draw domain)` and versioned; path identity must not
+depend on worker scheduling. **[planned]**
 
 ---
 
 ## 4. Inflation and real dollars
 
-**[planned]** — the fields exist (`YearRow.inflation_index`), the engine is a stub.
+**[implemented]** — fields and deflation helper exist; the ledger is nominal.
 
-- The ledger is in nominal dollars. Each row records `inflation_index` = cumulative factor from
-  the plan start (start = 1.0).
-- **Real (today's) dollars** = nominal ÷ `inflation_index` for that year. Real aggregates deflate
-  each year's amount before summing (never deflate a nominal total).
-- Inflation-adjusted inputs (income/expenses with `inflation_adjusted: true`, spending in Amount
-  mode) are stated in start-year dollars and their nominal value is
-  `amount × inflation_index × (1 + growth)^years`.
+- The ledger is in nominal dollars. Each row records `inflation_index` = cumulative CPI factor
+  from the plan start (start = 1.0).
+- **Real (today's) dollars** = nominal ÷ that year's `inflation_index` (`planner.cli.real_cents`;
+  the CLI report shows today's-dollar lines for portfolio at retirement and final balance).
+- Inflation-adjusted streams (`inflation_adjusted: true`) and salary are stated in start-year
+  dollars; their nominal amount in month `t` is `amount × cpi × (1 + growth)^(t/12)` (§5, §6).
 - Fixed nominal inputs (`inflation_adjusted: false`) stay at their stated amount.
 
 ---
 
 ## 5. Contributions and employer money
 
-**[planned]** (FR-023, FR-024, FR-025, FR-027) — the contribution loop is the engine's (stub).
-Model present: `ContributionRule`, `ContributionAmount`, `EmployerFormula`, `MatchTier`;
-`planner.us.contribution_limit` / `catch_up_limit` / `hsa_limit` / `section_415c_limit` are
-**[implemented]** (§10.8) — the engine does not call them yet.
+**[implemented — M0]** — `run_contributions`, `apply_leftover`, `monthly_salary` in `sim.blood`
+(FR-023/024/025 basic; limits only as below).
 
-**Rule model.** Contribution rules are applied in ascending `rank` order every month, from the
-month's remaining surplus (income available that month after expenses, debt payments and taxes):
+### 5.1 Salary
 
-| `ContributionAmount` | Meaning |
+The primary member's **monthly salary** in month `t` (0 when retired, no member, or
+`salary_cents <= 0`): `round(salary_cents × cpi × (1 + salary_growth_rate)^(t/12) / 12)` where
+`t` is the count of months since plan start. It is added to cash, to `wages_cents` (taxed as
+wages, §10) and to `income_cents`.
+
+### 5.2 Rule model
+
+Contribution rules run each month in ascending `rank` order (ties: declaration order) against
+`cash` — the month's remaining surplus after expenses, debt payments and carried-shortfall
+repayment — **only while not retired**. Each rule targets the first enabled account whose id
+equals `account_id`. Disabled rules and rules whose account is missing are skipped.
+
+| `ContributionAmount` | Monthly employee target |
 |---|---|
-| `DollarAmount { cents }` | an annual dollar target, contributed in monthly increments (1/12 per month, adjusted for the months remaining) |
-| `PercentRemaining { percent }` | that percentage (0..=100) of the month's surplus remaining after earlier rules |
-| `Unlimited` | as much as statutory limits and account caps allow |
+| `DollarAmount { cents }` | `round(cents × cpi / 12)` — an annual target in today's dollars, paid monthly and inflated with CPI |
+| `PercentRemaining { percent }` | `round(remaining surplus × percent / 100)` (percent clamped 0..=100) |
+| `Unlimited` | `max(0, planner.us.contribution_limit(kind, age, year, tax_infl) − contributions so far this year)` — *this is the only mode that respects statutory limits* |
 
-- **`max_balance_cents`**: the rule stops contributing once the account's balance reaches the cap.
-- **`income_id`**: links the rule to an income stream — percent-of-salary contributions and
-  employer formulas use that salary (`Member.salary_cents` is the primary salary).
-- **`disabled`**: rule skipped.
-- **Leftover rule** (`plan.leftover`): what happens to surplus not claimed by any rule —
-  `Save` (into an auto "Extra savings" account) or `Spend` (discretionary expense). (FR-024.)
-- **Statutory limits** (US, §10.8): `planner.us.contribution_limit(kind, age, year, inflation_index)`
-  gives the annual limit in cents, indexed from `RULES_YEAR` by the plan's cumulative inflation
-  factor — **[implemented]** in `planner.us`, to be called by the engine. Behaviour: **warn**
-  when exceeded and project inputs as entered (conflict C-4: warnings by default, optional cap
-  later). Limits include catch-ups (age 50+ and 60–63 for 401(k)/403(b), 50+ for IRA, 55+ for
-  HSA), HSA self/family, §415(c) total additions, shared-limit groups.
+Then capped: by the remaining cash, by `max_balance_cents` (`desired ≤ max(0, cap − balance)`),
+and by `income_id` when set — the rule's cumulative contributions this year may not exceed the
+cumulative amount received this year from that income stream (`incomes_ytd[income] − rules_ytd[rule]`).
+The employee amount is added to the account balance, `contributions_cents`, and the rule's YTD
+total. For pre-tax and HSA accounts the contribution is also added to
+`TaxFacts.pre_tax_deferrals_cents` (reduces income tax, **not** FICA — §10.4). For Roth and
+taxable accounts the contribution increases the account's basis (Roth contribution basis /
+taxable cost basis).
 
-**Employer formula** (`EmployerFormula`, per rule):
+### 5.3 Employer formula
 
-- `flat_salary_percent` — non-elective share of salary paid regardless of employee contributions;
-- `match_tiers: [MatchTier { rate, up_to_salary_percent }]` — tiered match: each tier matches
-  `rate` × employee contribution on the portion of employee contributions up to
-  `up_to_salary_percent` of salary. The bound is **cumulative** (a tier "50% of next 2% after the
-  first 3%" is `{ rate: 0.5, up_to_salary_percent: 0.05 }`);
-- `annual_cap_cents` — optional dollar cap on the match portion per year.
+Paid only while not retired and monthly salary > 0, on a rule with `employer: Some(f)`:
 
-Example from `planner.core.demo_us()`: `[{rate 1.0, up_to 0.03}, {rate 0.5, up_to 0.05}]` on a
-$120,000 salary = 100% of the first $3,600 contributed plus 50% of the next $2,400 = $4,800
-maximum match when the employee contributes at least 5% ($6,000). The engine reports the match
-in `AccountYear.employer_cents`. (FR-025.)
+- **Non-elective**: `flat_salary_percent`% of the monthly salary — `round(salary_month ×
+  flat_salary_percent / 100)`.
+- **Tiered match** on the month's employee contribution: with `er = employee contribution ÷
+  monthly salary`, for each tier `MatchTier { rate, up_to_salary_percent }` the matched fraction
+  is `(clamp(er, prev_bound, bound) − prev_bound) × rate`, where `bound = up_to_salary_percent /
+  100` and bounds are cumulative in list order. Employer match = `round(salary_month × Σ
+  fractions)`.
+- **`annual_cap_cents`**: the match portion is limited to `cap − employer_ytd[rule]` per calendar
+  year.
+
+Employer money is added to the same account as the employee's (balance, `AccountYear.employer_cents`,
+`YearRow.contributions_cents`); it adds to the cost basis only for taxable accounts.
+
+> **Units:** `up_to_salary_percent` and `flat_salary_percent` are **percent numbers** — 6.0 means
+> "6% of salary" — because the engine divides them by 100. `planner.core.demo_us()` currently
+> stores `0.03`/`0.05` (which the engine reads as 0.03%/0.05%); the UI demo uses 6.0 correctly.
+> Reported to the lead; the core demo is to be fixed. `docs/agent-guide.md` §2.4 has been updated.
+
+### 5.4 Leftover rule
+
+Cash not claimed by any rule (or all cash when retired) goes through `plan.leftover`:
+
+- `Save`: into the first enabled `Savings` account, or — if there is none — into an automatic
+  **"Extra savings" bucket** (slot `accounts.len()`; a `Savings`-like account that appears in
+  `YearRow.accounts` with `account = accounts.len()` only once it has been used).
+- `Spend`: counted as discretionary spending (`expenses_cents`).
+
+Statutory limit warnings (FR-027 "warn when exceeded") and `§415(c)`/shared-limit checks are
+**not implemented in the engine**; the limit functions exist in `planner.us` (§10.8).
 
 ---
 
 ## 6. Income streams
 
-**[planned]** (FR-030–FR-036) — model present (`IncomeStream`, `Frequency`, `TimePoint`).
+**[implemented — M0]** — `step_month` steps 5, `stream_month_amount`, `resolve_tp` in `sim.blood`.
 
-An income stream has `amount_cents` per payment (pre-tax), a `frequency`, a `start` and an `end`
-`TimePoint`, `inflation_adjusted`, `growth_rate`, `withholding_rate`, `kind`, `owner`.
+An income stream is active from `start_abs = resolve_tp(start)` (inclusive) to the first month
+**at or after** its end: `end_abs = resolve_tp(end)` if `end` is set, otherwise `end_abs =
+plan end + 1` (lifelong). The last payment is before `end`. Disabled streams are skipped.
 
-**Time points** (resolved against the primary member / plan):
+**Time points** (`resolve_tp`):
 
-| `TimePoint` | Resolves to |
+| `TimePoint` | Absolute month |
 |---|---|
-| `Start` | the plan start month |
-| `Retirement` | the primary member's retirement month (§2.4) |
-| `LifeExpectancy` | the plan's last month (primary member's life-expectancy birthday month) |
+| `Start` | plan start month |
+| `Retirement` | `birth_abs + retirement_age × 12` (the strategy's fixed age) |
+| `LifeExpectancy` | `birth_abs + life_expectancy × 12` (plan end; payments stop there) |
 | `Date { year, month }` | that calendar month |
-| `Age { age }` | the primary member's birthday month in the year they turn `age` |
+| `Age { age }` | `birth_abs + age × 12` (primary member's birthday month in the year they turn that age) |
 
-**Frequency → monthly amount.** Payments per year (`Frequency.payments_per_year`): `OneTime` 1,
-`Yearly` 1, `Quarterly` 4, `Monthly` 12, `Biweekly` 26, `Weekly` 52. Recurring streams are
-prorated across the months they cover (annual amount ÷ 12 per month; quarterly ÷ 12 or paid in
-its months; biweekly/annual = 26 × payment ÷ 12; weekly = 52 × payment ÷ 12). `OneTime` pays once
-in its start month. Validation requires recurring streams to have an `end`; the last payment is
-before `end`.
+**Monthly amount** (`stream_month_amount`):
 
-**Growth.** Inflation-adjusted: nominal amount each year = `amount_cents × inflation_index ×
-(1 + growth_rate)^years` (real growth on top of inflation). Fixed nominal: `amount_cents` every
-payment.
+- `OneTime`: the full `amount_cents` once, only in the stream's first active month; 0 otherwise.
+- Other frequencies: `round(amount_cents × payments_per_year / 12)` per month, where
+  `payments_per_year` is Yearly 1, Quarterly 4, Monthly 12, Biweekly 26, Weekly 52 (so a weekly
+  payment is 52/12 of it per month — prorated evenly).
+- **Growth**: if `inflation_adjusted`, the monthly amount is multiplied by
+  `cpi × (1 + growth_rate)^(t/12)` (real growth compounded from the plan start); if false,
+  `amount_cents` never changes.
 
-**Kinds and tax treatment** (`IncomeKind`): `Wage` (wages, W-2, withholding honoured), `SocialSecurity`
-(provisional-income taxable share, §10.3; withholding 0/7/10/12/22%), `Pension`/`Annuity`
-(ordinary income), `TaxFree` (gifts, inheritances — not taxed), `OtherIncome` (ordinary),
-`Rental`, `SelfEmployment`. Payroll tax (FICA) applies to wages (§10.4). `Member.salary_cents > 0`
-is treated as wage income (and drives salary-linked contribution rules).
+Every amount is added to cash, `income_cents` and the stream's YTD total (used by the `income_id`
+cap on contribution rules, §5.2), and classified for tax by `kind`:
 
-**Withholding** (`withholding_rate`, 0..=0.5) is credited against the year's tax liability in the
-annual settlement (it is not a separate tax).
+| `IncomeKind` | Tax classification (M0) |
+|---|---|
+| `Wage` | `wages_cents` (income tax + FICA) |
+| `SocialSecurity` | `social_security_cents` (gross; taxable share via provisional income, §10.2) |
+| `TaxFree` | not taxed |
+| `Pension`, `Annuity`, `OtherIncome`, `Rental`, `SelfEmployment` | `other_ordinary_income_cents` (fully ordinary; no SE tax, no depreciation) |
 
-**Income pays for spending first**: all income counts toward the year's spending need, reducing
-withdrawals instead of stacking on top. (FR-036.)
+**Withholding**: each payment credits `withholding += round(amount × withholding_rate)` when
+`withholding_rate > 0`. Withholding is credited against the year's tax at settlement (it is not
+a separate tax).
+
+**Income pays for spending first**: all income enters the month's cash, so it reduces the need to
+withdraw (FR-036).
 
 ---
 
 ## 7. Expenses and spending
 
-**[planned]** (FR-040–FR-042) — model present (`Expense`, `SpendingSettings`, `SpendingStep`).
+**[implemented — M0]** — `step_month` step 6, `spending_monthly`, `step_amount` in `sim.blood`.
 
-**Expenses** (`plan.expenses`) have the same frequency/time-point/growth model as income:
-`amount_cents` per payment, `start`/`end` time points, `inflation_adjusted`, `growth_rate`,
-`kind` (`Essential` | `Discretionary`). Recurring expenses must have an `end`.
-`YearRow.expenses_cents` sums them for the year.
+**Expense streams** (`plan.expenses`) use the same time points, active window, frequency
+proration and growth formula as income (§6): `amount × payments_per_year / 12` (or once for
+`OneTime`), × `cpi × (1 + growth)^(t/12)` when `inflation_adjusted`. Total added to
+`expenses_cents` and subtracted from cash.
 
-**Spending goal** (`plan.spending.mode`, for the retirement phase):
+**Retirement spending target** (`plan.spending`, only while retired; 0 in accumulation):
 
-| Mode | Rule |
+| Mode | Monthly target (nominal) |
 |---|---|
-| `WithdrawalRate` | spend `withdrawal_rate` × portfolio at retirement (pre-tax). Default rate 4%, validation 0 < rate ≤ 20% |
-| `Amount` | spend `annual_cents` in **today's dollars, after tax** (nominal amount `annual_cents × inflation_index`), with `steps: [SpendingStep { from_age, annual_cents }]`: when the primary member reaches `from_age`, annual spending becomes that step's amount (the highest applicable step wins; steps are in today's dollars too) |
+| `WithdrawalRate` | `round(withdrawal_rate × port_ret × (cpi / cpi_ret) / 12)` — `port_ret` is the portfolio at the **start of the calendar year retirement begins**, `cpi_ret` that year's opening CPI, so the target is fixed in real terms and grows with CPI |
+| `Amount` | `round(real_annual × cpi / 12)` where `real_annual` comes from `step_amount` |
 
-`YearRow.spending_target_cents` is the year's goal in nominal cents.
+**Spending steps** (`step_amount`): steps with `from_age <= retirement_age` are ignored. Among
+the remaining steps, the one with the greatest `from_age <= current age` wins (ties: the later
+step in the list); with none reached the base `annual_cents` applies. Amounts are today's
+dollars (after tax).
 
-**Gross-up for tax (Amount mode; also the pre-tax conversion in WithdrawalRate mode):** the
-target is after tax, so withdrawals are grossed up iteratively until
-`spending + tax settled` converges within a tolerance and a maximum number of passes, with the
-convergence state recorded. The tax settlement and the withdrawal that pays it are a bounded
-fixed point (§10.6). (FR-042.)
-
-**Shortfall.** If available assets plus income cannot cover the year's spending and taxes, the
-unpaid amount is recorded in `YearRow.shortfall_cents`; unfunded amounts carry forward. The
-**portfolio depletion age** is the age at the first year with a shortfall — `Phase.Bankrupt`.
-An empty portfolio fully covered by income is not a depletion. (FR-042.)
+The target is added to `expenses_cents` and to `spending_target_cents` and subtracted from
+cash. If cash goes negative, withdrawals fund the shortfall (§8); anything still unfunded becomes
+`shortfall_cents` and is carried forward (`shortfall_carry`), repaid from the next month's
+surplus. **Gross-up for tax**: the target is after tax, so the annual tax settlement withdraws
+more when tax is due, iterating until it converges (§10.12). **Bankruptcy**: when, after
+settlement, total balance ≤ 0 and there is a shortfall (this year's or carried), the plan is
+marked bankrupt (`Phase.Bankrupt`, sticky); `bankruptcy_age` is the age of the first
+`Bankrupt` row. An empty portfolio covered by income with no shortfall is not bankrupt.
 
 ---
 
-## 8. Withdrawals, RMDs, cost basis
+## 8. Withdrawals, RMDs, cost basis, penalties
 
-**[planned]** (FR-070–FR-078) — the withdrawal loop is the engine's (stub). The US rule
-functions it will call (`rmd_start_age`, `rmd_divisor`, `rmd_cents`, `early_penalty_rate`,
-`contribution_limit`) are **[implemented]** in `planner.us` (§10).
+**[implemented — M0 US]** — `take`, `take_group`, `take_kind`, `take_roth_basis`,
+`take_everything`, `fund_need`, `bracket_fill_room` in `sim.blood`; limits/RMD/penalty rates from
+`planner.us`.
 
-### 8.1 Withdrawal order — United States
+### 8.1 Which order applies
 
-The default strategy expresses the specified order (C-3, FR-071):
+`order_for(age, retired)`: **Retirement order** when `retired && age >= 60` (integer age 60+
+stands for "59½ passed"); otherwise the **Early-access order** (also used for pre-retirement
+deficits). "Age" is the member's whole-year age in that month.
 
-1. **RMDs** from pre-tax accounts (§8.2);
-2. **Fill the low bracket** — withdraw from pre-tax to the top of the 12% bracket (standard
-   deduction + 12% bracket), never more than the year's remaining need (no silent conversions);
-3. **Roth**;
-4. **Taxable** (selling, realizing gains only — §8.3);
-5. **HSA**;
-6. **More pre-tax** (above the 12% bracket);
-7. **Early-access fallback** for accounts under their withdrawal age (penalty-free ones first).
+**Retirement order** (FR-071):
 
-**Under age 59½ variant**: savings → taxable → Roth contributions (basis only) → 401(k) → 403(b)
-→ IRA → Roth earnings → HSA.
+1. **Bracket fill** from pre-tax — the largest pre-tax withdrawal (up to the need) that keeps the
+   top ordinary marginal rate at or below 12% as reported by `planner.us.settle`. Solved by
+   bisection on `settle` with $1 resolution (≤ 60 iterations), adding the candidate to the
+   year-to-date tax-deferred withdrawals. Never withdraws more than the need (no conversions).
+2. **Roth** (contribution basis first, then earnings — see `take`, §8.3)
+3. **Cash (`Savings`)**
+4. **Taxable**
+5. **HSA**
+6. **Remaining pre-tax**
+7. **Everything else left**, in account order
 
-**Withdrawal availability.** An account may be withdrawn from once the primary member reaches its
-`withdrawal_start_age` (default by kind, `AccountKind.default_withdrawal_age`: 60 for
-401(k)/403(b)/IRA, 65 for HSA, 71 for RRSP/LIRA; `withdrawal_start_age` overrides). An account
-that owes a minimum distribution is always available from the minimum's start age. (FR-076.)
+**Early-access order** (FR-071 under 59½, and pre-retirement deficits):
 
-### 8.2 Required minimum distributions (US)
+1. **Cash (`Savings`)**
+2. **Taxable**
+3. **Roth contribution basis only** (never earnings)
+4. **Traditional 401(k)**
+5. **Traditional 403(b)**
+6. **Traditional IRA**
+7. **Other pre-tax kinds**
+8. **Roth** (remaining — earnings; ordinary + 10% penalty while age < 60)
+9. **HSA**
+10. **Everything else left**, in account order
 
-- **Start age** (`planner.us.rmd_start_age(birth_year)` — **[implemented]**): SECURE 2.0 —
-  **73** for those born before 1960, **75** for those born in 1960 or later.
-- **Divisor** (`planner.us.rmd_divisor(age)` and `rmd_cents(balance_cents, age)` —
-  **[implemented]**): the IRS Uniform Lifetime Table (IRS Pub. 590-B (2025) Appendix B,
-  Table III), ages 73–120+ (73 → 26.5, 74 → 25.5, 75 → 24.6, … 90 → 12.2, 100 → 6.4,
-  110 → 3.5, 120+ → 2.0), returns 0.0 below 73. `rmd_cents` = balance ÷ divisor (nearest cent).
-  The engine applies it per pre-tax account to the prior December 31 balance in the first month
-  of the tax year. Source and table version are cited in `packages/us/lib.blood`; update
-  `rules_id` if the table changes.
-- RMD proceeds are ordinary income; they count toward the year's spending need first and are
-  still due from accounts configured to start later. (FR-074.)
+Within a group or kind, accounts are drawn in plan order. A withdrawal never exceeds an account's
+balance. **`withdrawal_start_age` is not checked** in M0 — the order above is the only ordering,
+and age only affects tax character/penalties.
 
-### 8.3 Cost basis and realized gains
+### 8.2 Tax character of a withdrawal (`take`)
 
-- **Taxable accounts** (`TaxableBrokerage`, `NonRegistered`): withdrawal realizes gain by the
-  **pro-rata cost-basis ratio** — gain = amount × (1 − basis / balance); basis is reduced by the
-  basis share sold. `cost_basis_cents` defaults to the balance (§2.4). New contributions add to
-  basis; growth does not. Realized gain is reported in `AccountYear.realized_gains_cents` and
-  taxed per §10.2. (FR-077.)
-- **Roth accounts**: withdrawals draw **contribution basis first** (`contribution_basis_cents`),
-  then earnings; earnings are flagged for penalty before 59½. (FR-077.)
-- **Pre-tax accounts**: every dollar withdrawn is ordinary income.
+| Account treatment | What a withdrawal does |
+|---|---|
+| **Pre-tax** (Traditional 401(k)/403(b)/IRA, RRSP/LIRA/RRIF/LIF/FHSA — the Canadian kinds are never drawn differently in M0) | the full amount is added to `tax_deferred_withdrawals_cents`; if `planner.us.early_penalty_rate(kind, age) > 0`, a penalty of `round(amount × rate)` is added to `early_penalty` |
+| **Taxable** (Taxable brokerage, Non-registered) | **pro-rata cost basis**: basis share `bt = round(amount × basis / balance)`, clamped to `[0, min(basis, amount)]`; `gain = amount − bt` is realized long-term capital gain (`realized_ltcg` and `AccountYear.realized_gains_cents`); `basis −= bt` |
+| **Roth** (Roth 401(k)/403(b)/IRA, TFSA) | **contribution basis first** (`min(basis, amount)` is tax-free, basis reduced), then **earnings**: while age < 60 earnings are ordinary income (`other_ordinary`) plus the penalty rate; at age 60+ earnings are withdrawn tax-free (M0 simplification: qualified distributions assumed) |
+| **HSA** | age < 65: ordinary income + penalty rate; age ≥ 65: tax-free (qualified-medical assumption) |
+| **Cash** (`Savings`) | nothing — interest is taxed as it accrues (§3) |
 
-### 8.4 Early-withdrawal penalties
+### 8.3 Required minimum distributions **[implemented]**
 
-**[implemented in `planner.us`; engine application planned]** — `planner.us.early_penalty_rate(kind, age)`
-returns 10% for Traditional/Roth 401(k)/403(b)/IRA at integer age < 60 (under 59½), 20% for
-HSA at age < 65, 0 otherwise (and 0 for Canadian kinds).
+In the first month of each tax year, if the member's age in that calendar year
+(`year − birth_year`) is ≥ `planner.us.rmd_start_age(birth_year)` (73 for birth years before
+1960, 75 from 1960 — SECURE 2.0), then for **every enabled pre-tax account** with a positive
+balance at that point: `rmd = round(balance / planner.us.rmd_divisor(age_year))` and that amount is
+withdrawn (§8.2: ordinary income + penalty if under 59½). The RMD cash joins the month's cash
+and funds spending first; any remainder follows the normal surplus path (in retirement: leftover
+rule). The divisor is the IRS Uniform Lifetime Table (Pub 590-B (2025) App. B Table III;
+73 → 26.5 … 120+ → 2.0), 0 below 73. `planner.us.rmd_cents` is the same computation as a helper.
+An RMD is taken even if the plan does not need the cash. **Not** modelled: RMDs being due from
+accounts configured to start later (all pre-tax accounts are always available, §8.1).
 
-- US: **10%** additional tax on pre-tax withdrawals before 59½ (wherever in the order), **10%**
-  on Roth earnings before 59½ (the engine applies the rate to earnings only), **20%** on HSA
-  withdrawals before 65. Total in `TaxYear.penalties_cents` / `total_tax_cents`.
-- Canada: no early-withdrawal penalties. (FR-078, FR-072.)
+### 8.4 Early-withdrawal penalties **[implemented]**
+
+`planner.us.early_penalty_rate(kind, age)`: 10% for Traditional/Roth 401(k)/403(b)/IRA at
+integer age < 60; 20% for HSA at age < 65; 0 otherwise and 0 for all Canadian kinds. The engine
+applies the rate when a withdrawal happens (§8.2; for Roth to earnings only) and adds it to
+`TaxFacts.early_penalty_cents`, which `settle` carries into `total_tax_cents`;
+`TaxYear.penalties_cents` records it. Rule of 55 / 72(t) SEPP / qualified HSA exceptions: not
+modelled (P2).
 
 ### 8.5 Canadian minimum withdrawals
 
 **[planned]** (FR-075, FR-113): RRSP/LIRA convert at 71, first minimum at 72, existing RRIF/LIF
 every year; percentage by age on January 1 — `1/(90 − age)` below 71, the CRA prescribed factor
 table for 71–95, 20% from 95; FHSA treated as registered. Sources and table version cited in
-`packages/ca`.
+`packages/ca` when it lands. In M0 Canadian accounts use the US engine rules (no Canadian
+withdrawal order or minimums).
 
 ---
 
 ## 9. Debts and physical assets
 
-**[planned]** (FR-050–FR-053, FR-060–FR-061) — model present (`Debt`, `PhysicalAsset`,
-`PaymentMethod`).
+**Debt — [implemented — M0]**: `step_month` step 7. Each month from `start`, while the balance
+is > 0: `interest = round(balance × ((1 + apr)^(1/12) − 1))`; the interest is added to the
+balance (capitalised) for **both** `Simple` and `Compound` interest types (M0 simplification);
+`payment = min(monthly_payment_cents, balance + interest)`; `balance = balance + interest −
+payment`; the payment reduces cash and is counted in `expenses_cents`. A payment that would
+overpay is clipped to the remaining balance.
 
-**Debt.** `balance_cents`, `apr` (0..=40%), `interest_type` (`Simple` = interest carried forward
-in arrears; `Compound` = interest capitalised), `compounding` (`Daily` | `Monthly`, required for
-compound), `monthly_payment_cents`, `start` time point. Each month: accrue interest at APR ÷
-compounding periods; apply the payment; stop when paid off. Payments are outflows reducing the
-surplus available to contribute; the payoff estimate ("X yrs Y mo" / never if payment ≤ interest)
-is a presentation detail. Debt balance is included in net worth in the displays.
-
-**Physical asset.** `purchase_price_cents`, optional `market_value_cents`, `appreciation_rate`
-(real annual appreciation, 0.03 = 3% above inflation), `purchase` and optional `sale` time points,
-`payment`: `Cash` or `Loan { down_payment_cents, loan_balance_cents, apr, monthly_payment_cents }`
-(down payment + loan = price; APR 0..=25%). Purchase at `purchase` (with a loan: down payment
-outflow plus a monthly payment like a debt); value appreciates with inflation + real
-appreciation; a sale at `sale` turns proceeds into cash and taxes the gain (Section 121 exclusion
-for primary residences when it lands). (FR-061.)
+**Physical assets — [planned]**: `plan.physical_assets` is read by nothing in the engine yet
+(no purchases, sales, appreciation, loans on property or §121 exclusion — FR-060/061). The model
+(`PhysicalAsset`, `PaymentMethod.Cash | Loan { down_payment_cents, loan_balance_cents, apr,
+monthly_payment_cents }`) and its validation exist. Specification when implemented: purchase at
+`purchase` (cash outflow, or down payment plus a monthly loan payment); value appreciates with
+inflation + `appreciation_rate`; a sale at `sale` turns proceeds into cash and taxes the gain
+(Section 121 exclusion for primary residences, $250k/$500k).
 
 ---
 
 ## 10. Taxes — United States (`planner.us`)
 
-**[implemented]** — `packages/us/lib.blood`, covered by `packages/us/us_tests.blood`
-(30 tests: bracket boundaries for all three filing statuses, Social Security tiers, LTCG
-stacking, NIIT, capital-loss netting and carryover, FICA, indexing, RMDs, limits, penalty
-rates, rules id). `rules_id()` = `"us-federal-2026.v1"`; `RULES_YEAR` = 2026.
-The engine (`planner.engine`) does not call `settle` yet — it is still a stub — so the
-year-row tax fields in a projection are not yet populated.
+**[implemented; engine calls it]** — `packages/us/lib.blood`, covered by
+`packages/us/us_tests.blood` (30 tests: bracket boundaries for all three filing statuses, Social
+Security tiers, LTCG stacking, NIIT, capital-loss netting and carryover, FICA, indexing, RMDs,
+limits, penalty rates, rules id). `rules_id()` = `"us-federal-2026.v1"`; `RULES_YEAR` = 2026.
+The engine builds `TaxFacts` from the year's accumulators and calls `settle` at each year end
+(§10.12).
 
 ### 10.0 Source of the table set (US federal, tax year 2026)
 
@@ -400,8 +530,8 @@ Every citation below is reproduced in the header comment of `packages/us/lib.blo
 **Indexing convention.** Indexed table amounts = `base_2026 × inflation_index`, rounded to the
 nearest whole **dollar**, ties away from zero. Statutory fixed amounts (Social Security tier
 thresholds, NIIT and Additional Medicare thresholds, HSA catch-up) are never indexed.
-`inflation_index ≤ 0` falls back to 1.0. `inflation_index` is
-`(1 + inflation)^(year − 2026)` (D-005; supplied by the engine).
+`inflation_index ≤ 0` falls back to 1.0. The engine passes
+`inflation_index = (1 + plan.market.inflation)^(year − 2026)` (`build_facts`).
 
 ### 10.1 What `settle(facts: TaxFacts) -> TaxResult` does, step by step
 
@@ -411,6 +541,13 @@ Inputs (`TaxFacts`): `year`, `filing_status`, `wages_cents` (gross, before defer
 `qualified_dividends_cents`, `social_security_cents` (gross), `realized_ltcg_cents`,
 `realized_stcg_cents`, `capital_loss_carryover_in_cents`, `early_penalty_cents` (computed by
 the engine from `early_penalty_rate`), `state_tax_rate`, `inflation_index`.
+
+How the engine fills them each year (`build_facts`): wages = salary + `Wage` streams; pre-tax
+deferrals = employee contributions to pre-tax and HSA accounts; withholding = stream
+withholding; tax-deferred withdrawals, other ordinary income, interest, qualified dividends,
+Social Security, realized LTCG, early penalty = year-to-date accumulators; short-term gains 0
+(no STCG source in M0); capital loss carryover = `capital_loss_carryover_out_cents` of the
+previous year.
 
 1. **Capital gain/loss netting** (§10.6) produces net `st_net`, `lt_net`, the capital-loss
    deduction and `carry_out`.
@@ -426,8 +563,8 @@ the engine from `early_penalty_rate`), `state_tax_rate`, `inflation_index`.
    (floored at 0), `pref_taxable = min(preferential, total_taxable)`,
    `ordinary_taxable = total_taxable − pref_taxable`. The standard deduction offsets ordinary
    income first.
-6. **Federal ordinary tax** = progressive brackets over `ordinary_taxable` (§10.1 tables).
-7. **Preferential tax** = 0/15/20% LTCG brackets stacked on `ordinary_taxable` (§10.1).
+6. **Federal ordinary tax** = progressive brackets over `ordinary_taxable`.
+7. **Preferential tax** = 0/15/20% LTCG brackets stacked on `ordinary_taxable`.
 8. **NIIT** (§10.3), **flat state placeholder** (§10.5), **payroll** (§10.4),
    **early penalty** (`early_penalty_cents` as given).
 9. **Totals**: `total_tax = federal_income_tax + capital_gains_tax + niit + state_tax +
@@ -440,9 +577,8 @@ the engine from `early_penalty_rate`), `state_tax_rate`, `inflation_index`.
    ordinary bracket of the last dollar, the **lower** bracket at an exact boundary, 0.0 when
    ordinary taxable income is 0.
 
-**2026 ordinary bracket upper bounds (taxable income, dollars)** — single filers, from
-Rev. Proc. 2025-32 § 4.01 Tables 1–3 (rates 10, 12, 22, 24, 32, 35, 37% over the seven
-slices):
+**2026 ordinary bracket upper bounds (taxable income, dollars)** — Rev. Proc. 2025-32 § 4.01
+Tables 1–3 (rates 10, 12, 22, 24, 32, 35, 37% over the seven slices):
 
 | Status | Bracket upper bounds ($) |
 |---|---|
@@ -482,11 +618,11 @@ Functions: `taxable_social_security(status, other_agi_cents, social_security_cen
 
 `nii = max(0, interest + qualified_dividends + st_net + lt_net)` (net of loss netting, before
 the $3,000 deduction). `niit = 3.8% × min(nii, max(0, AGI − threshold))`, threshold $200,000
-Single/HOH, $250,000 MFJ (not indexed). Helps drive `TaxYear.niit_cents`.
+Single/HOH, $250,000 MFJ (not indexed). Drives `TaxYear.niit_cents`.
 
 ### 10.4 Payroll taxes (FICA; IRC 3101)
 
-On **gross wages** (the full `wages_cents`):
+On **gross wages**:
 `6.2% × min(wages, wage_base)` + `1.45% × wages` + `0.9% × max(0, wages − additional_medicare_threshold)`,
 where `wage_base = $184,500 × inflation_index` (indexed) and the Additional Medicare threshold
 is $200,000 Single/HOH, $250,000 MFJ (not indexed). **Pre-tax deferrals are not removed from
@@ -507,22 +643,16 @@ income excluding taxable Social Security); negative rates treated as 0. Result i
 The carryover from prior years has long-term character: it first reduces long-term gains, then
 any net loss nets against the other character (short-term losses reduce long-term gains and
 vice versa). A remaining net capital loss deducts at most **$3,000** against ordinary income
-and the rest carries forward to `capital_loss_carryover_out_cents` (`TaxFacts` carries it in
-again next year — the engine restores it on each settlement pass, FR-097). Losses never reduce
-taxable income below zero through this route beyond the $3,000 deduction.
+and the rest carries forward to `capital_loss_carryover_out_cents`; the engine stores it in
+`carry_loss` and supplies it to the next year's settlement (FR-097).
 
 ### 10.7 Required minimum distributions
 
-- **Start age** `rmd_start_age(birth_year)`: **73** for birth years before 1960, **75** from
-  1960 (SECURE 2.0 § 107).
-- **Divisor** `rmd_divisor(age)`: the IRS Uniform Lifetime Table (Pub 590-B (2025) App. B
-  Table III) for ages 73–120+: 73 → 26.5, 74 → 25.5, 75 → 24.6, … 90 → 12.2, 100 → 6.4,
-  110 → 3.5, 115 → 2.9, 120+ → 2.0; returns 0.0 below 73.
-- **Amount** `rmd_cents(balance_cents, age)`: `balance / divisor`, rounded to the nearest cent;
-  0 when no distribution is required.
-
-The engine applies RMDs per pre-tax account in the first month of the tax year to the prior
-December 31 balance; proceeds are ordinary income and count toward spending first. (FR-074.)
+See §8.3 for how the engine applies them. Rules:
+`rmd_start_age(birth_year)`: **73** for birth years before 1960, **75** from 1960 (SECURE 2.0
+§ 107). `rmd_divisor(age)`: IRS Uniform Lifetime Table (Pub 590-B (2025) App. B Table III),
+ages 73–120+: 73 → 26.5, 74 → 25.5, 75 → 24.6, … 90 → 12.2, 100 → 6.4, 110 → 3.5, 115 → 2.9,
+120+ → 2.0; 0.0 below 73. `rmd_cents(balance_cents, age)` = `balance / divisor` (nearest cent).
 
 ### 10.8 Contribution limits (IRS Notice 2025-67; HSA Rev. Proc. 2025-19)
 
@@ -539,47 +669,69 @@ amounts scale by `inflation_index` to the nearest dollar:
 
 Also exported: `catch_up_limit(age, idx)`, `hsa_limit(age, family_coverage, idx)`,
 `section_415c_limit(idx)` = $72,000 (IRC 415(c)(1)(A) total additions per person, employee +
-employer, excluding catch-ups). Shared-limit groups are enforced by summing per group in the
-engine. Behaviour when exceeded: **warn**, project inputs as entered (C-4). (FR-027.)
+employer, excluding catch-ups). In the engine, only `Unlimited` rules use
+`contribution_limit` (§5.2); shared-limit groups and "warn when exceeded" are **not** enforced
+yet (C-4). (FR-027.)
 
 ### 10.9 Early-withdrawal penalties
 
-`early_penalty_rate(kind, age)` — additional-tax rate applied by the engine:
-10% for Traditional/Roth 401(k)/403(b)/IRA at integer age < 60 (i.e. under 59½); 20% for HSA
-at age < 65; 0 otherwise and 0 for all Canadian kinds. For Roth kinds the engine applies the
-rate to **earnings only**. `TaxFacts.early_penalty_cents` is carried into `total_tax_cents`
-and `TaxYear.penalties_cents`. (FR-078.)
+See §8.4. `early_penalty_rate(kind, age)` — 10% Traditional/Roth 401(k)/403(b)/IRA at age < 60;
+20% HSA at age < 65; 0 otherwise and for all Canadian kinds.
 
-### 10.10 `TaxResult` field definitions
+### 10.10 `TaxResult` → `TaxYear` field mapping
 
-`gross_income_cents`, `agi_cents`, `standard_deduction_cents`, `taxable_income_cents`,
-`taxable_social_security_cents`, `ordinary_taxable_income_cents`,
-`preferential_taxable_income_cents` (qualified dividends + net LTCG actually taxed),
-`federal_income_tax_cents`, `capital_gains_tax_cents`, `niit_cents`, `state_tax_cents`,
-`payroll_tax_cents`, `early_penalty_cents`, `total_tax_cents`, `withholding_cents`,
-`net_tax_due_cents`, `marginal_rate`, `effective_rate`, `capital_loss_carryover_out_cents`.
-In a projection these map to `TaxYear` (`federal_tax_cents`, `capital_gains_tax_cents`,
-`niit_cents`, `state_tax_cents`, `payroll_tax_cents`, `penalties_cents`, `total_tax_cents`,
-`effective_rate`, `marginal_rate`, `ss_taxable_cents`, `withholding_cents`, …).
+| `TaxResult` (`planner.us`) | `TaxYear` (`planner.core`, in `YearRow.taxes`) |
+|---|---|
+| `gross_income_cents` | `gross_income_cents` |
+| `agi_cents` | `agi_cents` |
+| `taxable_income_cents` | `taxable_income_cents` |
+| `federal_income_tax_cents` | `federal_tax_cents` |
+| `capital_gains_tax_cents` | `capital_gains_tax_cents` |
+| `niit_cents` | `niit_cents` |
+| `state_tax_cents` | `state_tax_cents` |
+| `payroll_tax_cents` | `payroll_tax_cents` |
+| `early_penalty_cents` | `penalties_cents` |
+| `total_tax_cents` | `total_tax_cents` |
+| `effective_rate`, `marginal_rate` | same names |
+| `taxable_social_security_cents` | `ss_taxable_cents` |
+| `withholding_cents` | `withholding_cents` |
+| `net_tax_due_cents`, `standard_deduction_cents`, `ordinary_taxable_income_cents`, `preferential_taxable_income_cents`, `capital_loss_carryover_out_cents` | not stored in `TaxYear` (used inside settlement / carried in engine state) |
 
-### 10.11 Not yet implemented (engine or later slices)
+### 10.11 Not yet implemented (later slices)
 
-- **Engine integration**: wiring `settle` into the annual settlement loop and the iterative
-  tax/withdrawal convergence (FR-101, §10.6 above was the earlier draft of that procedure —
-  the loop is engine-owned and not implemented).
-- Itemized deductions (FR-092), credits/AMT/estate (FR-100), IRMAA/ACA (FR-104), age-65/blind
-  standard-deduction add-ons, HSA family coverage through `TaxFacts`, SEPP/72(t) (FR-078 P2),
-  Social Security benefit calculation/claiming (FR-103), and the 50-state modules (FR-099 P2 —
-  flat placeholder only).
+Itemized deductions (FR-092), credits/AMT/estate (FR-100), IRMAA/ACA (FR-104), age-65/blind
+standard-deduction add-ons, HSA family coverage through `TaxFacts`, SEPP/72(t) and Rule of 55
+(FR-078 P2), Social Security benefit calculation/claiming and WEP/GPO (FR-103), short-term
+gains, the 50-state modules (FR-099 P2 — flat placeholder only).
+
+### 10.12 Annual settlement inside the engine **[implemented]**
+
+At the last month of the tax year (`settle_and_capture` in `sim.blood`):
+
+1. `res = planner.us.settle(build_facts(...))`. `due = res.net_tax_due_cents` (total tax −
+   withholding).
+2. **Iterative tax payment**: while `pass < 10` and `due > withdrawn + $1`, raise `due −
+   withdrawn` through `fund_need` (the withdrawal order of §8.1; each withdrawal can itself add
+   taxable income), withdraw it, re-settle (`settle` again on the updated year-to-date facts) and
+   recompute `due`. Stops at 10 passes or when the remaining due is within $1.
+3. **Refund / over-withdrawal**: if `due < 0`, the refund is passed to the leftover rule
+   (`Save` into savings, or `Spend` counted as expenses); if the engine withdrew more than `due`,
+   the excess goes the same way.
+4. **Unpaid tax**: `unpaid = due − withdrawn`; if `unpaid > $1` it is added to this year's
+   `shortfall_cents` and to `shortfall_carry` (repaid from later surplus).
+5. `carry_loss = res.capital_loss_carryover_out_cents` for the next year.
+6. Bankruptcy/phase determination and the annual `YearRow` (§2.4); yearly accumulators reset.
+
+---
 
 ## 11. Taxes and benefits — Canada (`planner.ca`)
 
-**[planned]** — `packages/ca` is an empty namespace today. Specification (FR-110–FR-117):
+**[planned]** — `packages/ca` is an empty namespace today (specification FR-110–FR-117):
 
 - **Federal tax** (indexed brackets and basic personal amount as a non-refundable credit at the
   lowest rate) and **provincial/territorial tax** for all 13 jurisdictions (brackets, BPAs,
-  Ontario surtax, Quebec federal abatement, per-province indexation rules), from the CRA and
-  the province's published tables, versioned.
+  Ontario surtax, Quebec federal abatement, per-province indexation rules), from the CRA and the
+  province's published tables, versioned.
 - **Capital gains inclusion** at 50%, stacked on ordinary income.
 - **CPP**: annual amount at 65, start age 60–70 (−0.6%/mo early, +0.7%/mo late), 100% taxable.
 - **OAS**: amount at 65, start 65–70 (+0.6%/mo deferral), +10% from 75, recovery tax (clawback)
@@ -591,42 +743,45 @@ In a projection these map to `TaxYear` (`federal_tax_cents`, `capital_gains_tax_
   TFSA → non-registered (50% inclusion) → more registered → early-access fallback; no
   early-withdrawal penalties.
 
-Exact tables, years and sources are recorded in `packages/ca/lib.blood` and will be reproduced
-here with citations when the owner lands them.
+Exact tables, years and sources will be recorded in `packages/ca/lib.blood` and reproduced here
+with citations when the owner lands them. Until then a `country = Ca` plan runs the US engine
+rules and reports `rules_id = ""`.
 
 ---
 
 ## 12. Metrics and multi-run analysis
 
-**[planned]** — `planner.core.Metrics` exists as a shape; no function computes it yet.
+**Single-run metrics — [implemented]** in `planner.engine.analyze` (§2.5; `planner.core.Metrics`).
+`planner.cli.metrics_of` is a separate legacy implementation with three differing definitions —
+see the note in §2.5.
 
-**Single-run metrics** (nominal cents unless noted): `success` (the plan funds spending through
-life expectancy without a shortfall), `retirement_age`, `years_to_retirement`,
-`portfolio_at_retirement_cents`, `final_balance_cents`, `bankruptcy_age` (0 if none),
-`lifelong_taxes_cents`, `lifelong_penalties_cents`, `lifetime_growth_cents`,
-`lifetime_contributions_cents`, `lifetime_withdrawals_cents`, `total_shortfall_cents`,
-`retirement_spending_cents`. (FR-130.)
+**Monte Carlo — [planned]** (FR-131, FR-122–125): probability of success with the success
+definition and denominator stated; means; chance of retiring / of bankruptcy; min/max retirement
+and bankruptcy ages; per-year percentile bands (P10–P90); representative paths; results
+independent of worker scheduling; selected paths drillable to their full `Projection`. Parallel
+execution in a worker pool with progress and cancellation. `planner.cli mc` exits 3 until this
+lands.
 
-**Monte Carlo** (FR-131): probability of success with the success definition and denominator
-stated; means; chance of retiring / of bankruptcy; min/max retirement and bankruptcy ages;
-per-year percentile bands (P10–P90); representative paths; results independent of worker
-scheduling; selected paths drillable to their full `Projection`. Parallel execution runs chunks
-in a worker pool and cancels superseded runs (FR-125). **[planned]**
+**Historical backtest — [planned]** (FR-121c, FR-122): each run maps to a contiguous window of a
+licensed dataset; rows report the historical year each simulated year came from; provenance
+lists the window. No dataset is bundled.
 
-**Historical backtest** (FR-121c, FR-122): each run maps to a contiguous window of the dataset;
-the rows report the historical year each simulated year came from; provenance lists the window.
+**`project_with_rates(plan, rates)`** is the seam: a provider prepares one `MonthReturns` per
+month and the same loop runs — deterministic for the same path.
 
 ---
 
 ## 13. Sources and verification
 
-| Ruleset | Year / version | Source (cited in code) | Status |
+| Ruleset / area | Year / version | Source (cited in code) | Status |
 |---|---|---|---|
-| US federal | 2026, `us-federal-2026.v1` | IRS Rev. Proc. 2025-32 (brackets, standard deduction, LTCG thresholds); IRC 86 + Pub 915 (Social Security); IRC 1411 (NIIT); IRC 3101 + SSA wage base $184,500 (FICA); IRC 1211/1212 (capital losses); Pub 590-B Table III (RMDs); Notice 2025-67 + Rev. Proc. 2025-19 (limits); IRC 72(t)/223(f)(4)/408A(d)(2) (penalties). Exact citations in `packages/us/lib.blood` and §10.0 | **implemented** in `planner.us` (30 tests); engine integration pending |
+| US federal | 2026, `us-federal-2026.v1` | IRS Rev. Proc. 2025-32 (brackets, standard deduction, LTCG thresholds); IRC 86 + Pub 915 (Social Security); IRC 1411 (NIIT); IRC 3101 + SSA wage base $184,500 (FICA); IRC 1211/1212 (capital losses); Pub 590-B Table III (RMDs); Notice 2025-67 + Rev. Proc. 2025-19 (limits); IRC 72(t)/223(f)(4)/408A(d)(2) (penalties). Exact citations in `packages/us/lib.blood` and §10.0 | **implemented** in `planner.us` (30 tests), called by the engine |
+| Engine M0 | 0.1.0 | `packages/engine/{lib,sim,returns,money}.blood`; 23 tests in `engine_tests.blood` (drawdown, contributions, waterfall, leftover, match, inflation, spending steps, streams, RMD, basis, withdrawal orders, shortfall/bankruptcy, withholding refund, debt, determinism, conservation, already-retired) | **implemented** |
 | Canada | — | CRA and provincial tables; `packages/ca/lib.blood` | planned |
 | Historical market data | — | To be selected; licensed, attributed, checksummed (D-007) | planned |
 
 Verification (FR-183, QA-owned): independently authored hand-checked acceptance fixtures, tax
 bracket-boundary tests pinned to the table year, invariant/property tests (no negative balances,
-conservation, determinism, limits), RNG raw-word vectors, dataset checksums. See
-`docs/features-status.md` for which FRs are verified.
+conservation, determinism, limits), RNG raw-word vectors, dataset checksums. `blood test` today
+runs 87 tests (core 7, us 30, engine 23, cli 27). See `docs/features-status.md` for the FR-by-FR
+status and `docs/qa/` for QA's independent verification.

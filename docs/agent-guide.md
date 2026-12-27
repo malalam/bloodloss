@@ -13,7 +13,7 @@ yet) it is marked **contract** or **planned**.
 | **contract** | Type/signature exists in the package; behaviour is a stub or placeholder |
 | **planned** | Named here because a package owner is building it; not callable today |
 
-Last checked against `packages/core` commit `0dd2719` (see `git log`). If code and this file
+Last checked against commit `8384d2e` (`blood test` → 87 passed). If code and this file
 disagree, the code wins — message the documenter (`documenter`) with the correction.
 
 ---
@@ -87,8 +87,11 @@ Decoding (`std.json.decode<Plan>`):
 
 - **Money**: integer cents (`*_cents: i64`). `$12,000.00` → `1200000`. Never floats.
 - **Rates**: decimal fractions: `0.05` = 5%. Fields whose name says `percent` or `_percent` are
-  0..=100 numbers (`percent_bonds: 20.0` = 20% bonds; `MatchTier.up_to_salary_percent: 0.05` is
-  **not** a fraction — it is already a percentage, 0.05 = "of 5% of salary").
+  0..=100 numbers (`percent_bonds: 20.0` = 20% bonds; `MatchTier.up_to_salary_percent: 6.0` =
+  "6% of salary"; `EmployerFormula.flat_salary_percent: 3.0` = "3% of salary"). **Not 0.06** —
+  the engine divides these two by 100. (Heads-up: `planner.core.demo_us()` currently stores
+  0.03/0.05 there, which the engine reads as 0.03%/0.05%; the demo is being fixed. The UI demo
+  uses 6.0 correctly.)
 - **Months**: `start_month`, `birth_month`, `TimePoint.Date.month` are 1..=12.
 - **Ages**: integer years (`u8`). Age at a date is derived from `birth_year`/`birth_month`
   (`planner.core.Member.age_at(member, year, month)`), never stored as a degraded float.
@@ -162,10 +165,10 @@ cents; comments explain fields, they are not part of the file):
       "amount": { "DollarAmount": { "cents": 2350000 } },  // $23,500/yr
       "max_balance_cents": null, "income_id": null,
       "employer": {
-        "flat_salary_percent": 0.0,
+        "flat_salary_percent": 0.0,                     // percent number: 3.0 = 3% of salary
         "match_tiers": [
-          { "rate": 1.0, "up_to_salary_percent": 0.03 },   // 100% of first 3% of salary
-          { "rate": 0.5, "up_to_salary_percent": 0.05 }    // 50% of next 2% (bound is cumulative)
+          { "rate": 1.0, "up_to_salary_percent": 3.0 },   // 100% of first 3% of salary
+          { "rate": 0.5, "up_to_salary_percent": 5.0 }    // 50% of next 2% (bound is cumulative)
         ],
         "annual_cap_cents": null
       },
@@ -359,10 +362,11 @@ Loan constraints: `down_payment_cents >= 0`, `loan_balance_cents > 0`,
 | `employer` | `Option<EmployerFormula>` | `null` | see below |
 | `disabled` | `bool` | `false` | |
 
-`EmployerFormula`: `flat_salary_percent` (default `0.0`; non-elective share of salary),
+`EmployerFormula`: `flat_salary_percent` (default `0.0`; non-elective percent of salary, 3.0 = 3%),
 `match_tiers` (default `[]`; `MatchTier { rate, up_to_salary_percent }` — `rate` is the share of the
-employee contribution matched, `up_to_salary_percent` is a cumulative bound as a percentage of
-salary), `annual_cap_cents` (default `null`; dollar cap on the match portion per year).
+employee contribution matched, `up_to_salary_percent` is a cumulative bound as a **percent number**
+of salary, 5.0 = 5%), `annual_cap_cents` (default `null`; dollar cap on the match portion per year).
+(Engine: `packages/engine/sim.blood` `run_contributions`, see `docs/methodology.md` §5.3.)
 
 #### `SpendingSettings` and `MarketAssumptions`
 
@@ -472,7 +476,9 @@ What a projection returns — the contract the CLI and UI read. All are `std.Jso
 
 Exact JSON field names equal the field names above. In `YearRow`, `year` and `age` are required on
 decode; every other field has a default. In `Projection`, `rows` and `context` default. `Metrics`
-is not produced by any function yet (the analysis layer is **planned**).
+is produced by `planner.engine.analyze(plan, projection)` (definitions in `docs/methodology.md` §2.5;
+`planner.cli.metrics_of` is a legacy separate implementation with three differing definitions —
+prefer `analyze`).
 
 ---
 
@@ -488,20 +494,30 @@ pub fn run(plan_text: str) -> str {
     if issues.len() > 0 {
         return "invalid: ${issues[0].field}: ${issues[0].message}"
     }
-    let projection = planner.engine.project_fixed(plan)     // contract: empty rows until thing1 lands
+    let projection = planner.engine.project_fixed(plan)     // works: M0 fixed-return projection
     std.json.encode(projection)
 }
 ```
 
-What exists in `planner.engine` today (`packages/engine/lib.blood`):
+What exists in `planner.engine` today (`packages/engine/` — **implemented, M0**, 23 tests in
+`engine_tests.blood`):
 
 | Function | Status | Contract |
 |---|---|---|
 | `engine_version() -> str` | works | `"0.1.0"` |
-| `project_fixed(plan: planner.core.Plan) -> planner.core.Projection` | **contract** | deterministic fixed-return projection; returns `Projection {}` (no rows) today |
+| `project_fixed(plan: planner.core.Plan) -> planner.core.Projection` | works | deterministic fixed-return monthly projection using `plan.market` (US federal tax via `planner.us`); returns `Projection { rows, context }` |
+| `project_with_rates(plan, rates: Vec<MonthReturns>) -> planner.core.Projection` | works | the same loop over any prepared monthly path (the seam for future providers); empty projection when `rates.len() < plan_months(plan)` |
+| `analyze(plan, projection) -> planner.core.Metrics` | works | key metrics (definitions: `docs/methodology.md` §2.5) |
+| `plan_months(plan) -> u64` | works | number of simulated months (0 if the plan starts at/after life expectancy) |
+
+`MonthReturns` (in `returns.blood`): `{ stock_return, stock_yield, bond_return, bond_yield,
+cash_return, inflation }` — annualised nominal assumptions for one month. `fixed_rate_path(plan, n)`
+repeats the plan's own assumptions; stochastic/Monte Carlo/historical providers are **planned**.
+Not simulated in M0: physical assets, `SwrTarget`, `withdrawal_start_age`, members beyond
+`members[0]` (see `docs/methodology.md` §2.6).
 
 What exists in `planner.us` today (`packages/us/lib.blood`) — **implemented**, covered by 30 tests
-in `packages/us/us_tests.blood`; the engine does not call it yet. Rules and tables are documented
+in `packages/us/us_tests.blood`, called by the engine. Rules and tables are documented
 with sources in `docs/methodology.md` §10:
 
 | Function | Status | Contract |
@@ -526,9 +542,9 @@ with sources in `docs/methodology.md` §10:
 | `early_penalty_rate(kind, age) -> f64` | works | 10% for 401(k)/403(b)/IRA (Traditional and Roth) at age < 60; HSA 20% at age < 65; else 0.0 |
 
 `planner.ca` is an empty `namespace planner.ca` (placeholder). The engine will add multi-run and
-provider entry points (`project_many`, return providers, `Metrics` computation) as it is
-implemented — the design is in `ARCHITECTURE.md`; this section is updated when the signatures
-land. Check with `blood show planner.engine` / `blood map packages/us --sig` for the current list.
+provider entry points for Monte Carlo and historical backtests as they are implemented — the
+design is in `ARCHITECTURE.md`; this section is updated when the signatures land. Check with
+`blood show planner.engine` / `blood map packages/us --sig` for the current list.
 
 ### Running from the shell without writing a package
 
@@ -544,9 +560,8 @@ tree cannot path-depend on a workspace member — Blood requires both in one wor
 
 *Status: **works** (v0.1.0, commit `533c26c`) — commands `example`, `validate`, `run`,
 `export-csv`, `version`, `help` work as documented below; `mc` exits 3 ("not implemented yet").
-`run` prints the text report, JSON or CSV from `planner.engine.project_fixed`, which is still a
-stub, so a `run` today yields an empty projection (`rows: []`) and zero metrics — the CLI itself is
-complete and will show numbers as soon as the engine lands.*
+`run` prints the text report, JSON or CSV from `planner.engine.project_fixed` (now implemented:
+what `run` prints is real). `blood test packages/cli` runs 27 tests in `packages/cli/cli_tests.blood`.*
 
 Build a standalone binary or run it in the workspace:
 
@@ -608,7 +623,10 @@ Table columns (whole dollars, nominal): year, age, phase (`Accumulation` | `Reti
 With an empty projection the report prints `(no rows: planner.engine returned an empty
 projection — the engine is still a stub)`.
 
-**Metric definitions** (as implemented in `planner.cli.metrics_of`): `success` = no `Bankrupt`
+**Metric definitions** (as implemented in `planner.cli.metrics_of` — **legacy**: the engine's
+`planner.engine.analyze` is the definition of record and differs in `success`,
+`portfolio_at_retirement` and `retirement_spending`; the CLI is to be aligned — see
+`docs/methodology.md` §2.5): `success` = no `Bankrupt`
 row and total shortfall = 0; `retirement_age` = `context.retirement_age`;
 `years_to_retirement` = `max(0, retirement_age − start_age)`;
 `portfolio_at_retirement` = end-of-year total balance of the last `Accumulation` row (first row
@@ -644,9 +662,9 @@ planner.cli 0.1.0`.
 
 ### CLI tests
 
-No test file for `packages/cli` is committed yet (the library functions are pure — strings in,
-strings out — so `cmd_*` / `parse_args` can be tested directly; QA fixtures will cover the CLI).
-Verify by running the commands in this section against `planner.cli example`.
+`blood test packages/cli` runs 27 tests in `packages/cli/cli_tests.blood` (argv parsing, number
+formatting, metrics, table rendering, summary, CSV quoting/BOM/metadata, example plan, validate,
+run text/json/csv, mc, help, export-csv).
 
 ---
 
