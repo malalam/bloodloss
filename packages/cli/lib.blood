@@ -415,7 +415,19 @@ pub fn csv_row(fields: Vec<str>) -> str {
 }
 
 /// The header labels of the yearly-rows CSV (FR-152: raw numbers, cents and 10-dp rates).
-pub fn csv_header() -> Vec<str> {
+/// Column positions are fixed; two labels follow the plan's country: the AGI column is
+/// "Tax AGI (cents)" for US and "Net Income (cents)" for Canada (T1 line 236), and the
+/// sub-national tax column is "State Tax (cents)" for US and "Provincial Tax (cents)" for
+/// Canada (provincial/territorial tax incl. ON surtax + health premium).
+pub fn csv_header(country: planner.core.Country) -> Vec<str> {
+    let agi_label: str = match country {
+        .Us => "Tax AGI (cents)".clone(),
+        .Ca => "Net Income (cents)".clone(),
+    }
+    let subnational_label: str = match country {
+        .Us => "State Tax (cents)".clone(),
+        .Ca => "Provincial Tax (cents)".clone(),
+    }
     let h: Vec<str> = []
     h.push("Year".clone())
     h.push("Age".clone())
@@ -428,12 +440,12 @@ pub fn csv_header() -> Vec<str> {
     h.push("Contributions (cents)".clone())
     h.push("Withdrawals (cents)".clone())
     h.push("Tax Gross Income (cents)".clone())
-    h.push("Tax AGI (cents)".clone())
+    h.push(agi_label)
     h.push("Tax Taxable Income (cents)".clone())
     h.push("Federal Tax (cents)".clone())
     h.push("Capital Gains Tax (cents)".clone())
     h.push("NIIT (cents)".clone())
-    h.push("State Tax (cents)".clone())
+    h.push(subnational_label)
     h.push("Payroll Tax (cents)".clone())
     h.push("Penalties (cents)".clone())
     h.push("Total Tax (cents)".clone())
@@ -472,7 +484,7 @@ pub fn projection_csv(plan: planner.core.Plan, proj: planner.core.Projection) ->
     out.push_byte(0xEF)
     out.push_byte(0xBB)
     out.push_byte(0xBF)
-    append_row(mut out, csv_header())
+    append_row(mut out, csv_header(plan.country))
     for r in proj.rows {
         let t = r.taxes
         let f: Vec<str> = []

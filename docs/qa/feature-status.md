@@ -33,14 +33,14 @@ blood run planner.cli.main -- example > /tmp/demo.json && blood run planner.cli.
 
 ## Verification snapshot
 
-FINAL snapshot at `a42d771` (content `a7a0747`: engine 98bb41a opt-in Medicare/ACA + bcc843b Roth conversions + 87c30fd limit breaches/SS benefits + 6f26f86 drawdown strategies; core income_splitting/glide_path/province; UI `a7a0747` Report tab + FR-164 focus/keyboard on top of `641d465`/`3968e1d`/`5d7c7c7`), on Blood 0.0.25, 2026-12-27:
+FINAL snapshot at `a7a0747` + QA commits (CLI country-aware CSV labels; 13-province engine wiring + CPP-only + fixtures/ca-oas-clawback) — engine 98bb41a opt-in Medicare/ACA + bcc843b Roth conversions + 87c30fd limit breaches/SS benefits + 6f26f86 drawdown strategies; core income_splitting/glide_path/province; UI `a7a0747` Report tab + FR-164 focus/keyboard — on Blood 0.0.25, 2026-12-27:
 
 | Suite | Result |
 |---|---|
 | `blood check` (workspace) | ok |
-| `blood test` (whole workspace) | 344 picked · **344 passed · 0 failed · 0 skipped** |
-| `blood test packages/cli` | 33 passed, 0 failed |
-| `blood test packages/qa` | 76 passed, 0 failed, 0 skipped |
+| `blood test` (whole workspace) | 348 picked · **348 passed · 0 failed · 0 skipped** |
+| `blood test packages/cli` | 34 passed, 0 failed |
+| `blood test packages/qa` | 79 passed, 0 failed, 0 skipped |
 | `blood test packages/ui` (headless UI, thing3) | 52 passed, 0 failed |
 | `blood run planner.cli.main -- run fixtures/zero-return-savings-drawdown/plan.json` | exact: 5 rows, $20,000/yr, balances 80k/60k/40k/20k/0, success yes |
 | `blood run planner.cli.main -- example` / `validate` / `--json` / `--csv` / `export-csv` | works (manual) |
@@ -144,6 +144,14 @@ QA tests that pass today:
   765,000 FICA) and employer_contributions_roth keeps it in the Roth account (balance
   1,699,996); TaxSettings.prior_year_income_cents drives the year-1 OAS clawback (98,190c ->
   total 216,222c) while later years use the settled net income (118,032c, no clawback).
+- **CA engine wiring: 13 provinces, CPP-only, OAS clawback (pass, 3 tests + 1 fixture):** the same
+  $100,000 Ontario-style pension plan (member 65 in 2026) with the member's province varied over
+  all 13 jurisdictions gives exactly the planner.ca.settle oracle values for the first year
+  (federal, provincial/territorial, total tax) with RunContext.province carried — 13 distinct
+  provincial results; CPP-only stream (no OAS, born 1954, age 72): income_cents = cpp_cents =
+  1,000,000c, oas_cents 0, tax 0, saved 1,000,000/yr; fixtures/ca-oas-clawback (prior-year income
+  $100,000 -> 98,190c clawback in 2026 only). The tax-parts invariant now includes
+  TaxYear.oas_clawback_cents (clawback is reported in its own field and added to total tax).
 - **US statutory limit tables — thing2 (IRS Notice 2025-67, Rev. Proc. 2025-19) (pass, 1 test, a42d771):**
   402(g) 24,500 + catch-up 8,000 at 50-59/64+ and 11,250 super catch-up at 60-63 (2,450,000 /
   3,250,000 / 3,575,000 / 3,250,000 at 40/50/60/64; 403(b)/Roth variants share it; indexed 1.1
@@ -259,7 +267,8 @@ the oracle tests in the same file: `fixtures/ss-taxation` (US) and `fixtures/ca-
 | `ca-rrif-minimums` | RRIF/LIRA prescribed factors 5.40% / 5.53% / 5.67% at ages 72/73/74 + RRSP minimum from 72; 1,350,000 / 1,307,845 / 1,266,800 withdrawn to the auto savings bucket; total balance $250,000; tax 0 | ✅ exact |
 | `ca-cpp-oas` | CPP $10,000/yr + OAS $9,150/yr at 65, OAS x1.10 from 75 (2029): income 1,915,000 then 2,006,500; ON tax 40,000 (fed 37,772 + prov 2,228) then 62,440 (50,582 + 11,858 with health premium 390); surplus saved 1,875,000/yr then 1,944,060/yr | ✅ exact |
 | `ca-contribution-limits` | Unlimited rules: RRSP capped at 18% of $40,000 = 720,000 (< $33,810 dollar limit), TFSA 700,000, ON tax 358,918 (fed 228,872 + prov 130,046), leftover 2,221,082/yr to the bucket; 30 accumulation years + retirement row 2056 | ✅ (tolerance 12c) |
-| `ca-retirement` | Combined CA plan (Ontario, born 1954, ages 72-75): RRIF minimum + CPP $10,000 + OAS $9,150 (x1.10 from 75) with tax: 2026 min 540,000, tax 197,440 (fed 113,372 + prov 84,068 incl. reduction 1,616); 2029 min 490,634 (age 75 factor 5.82%), OAS 1,006,500, tax 209,610; leftover to bucket 9,025,157; lifetime taxes 786,835 | ✅ exact |
+| `ca-retirement` | Combined CA plan (Ontario, born 1954, ages 72-75): RRIF minimum + CPP $10,000 + OAS $9,150 (x1.10 from 75) with tax and age-65 credits: tax 27,300 / 26,288 / 25,303 / 29,828; final balance 17,642,781; lifetime taxes 108,719 | ✅ exact |
+| `ca-oas-clawback` | CA OAS recovery tax in year 1 from TaxSettings.prior_year_income_cents = $100,000: 2026 clawback 98,190c (total tax 216,222 = 48,860 fed + 69,172 ON + clawback), 2027/2028 no clawback (118,032); balances 2,698,778 / 5,495,746 / 8,292,714 | ✅ exact |
 
 ## CLI (`packages/cli`, verified)
 
@@ -286,6 +295,13 @@ rule contributions + employer + surplus saved via leftover Save (RMD proceeds re
 savings included), not statutory retirement-plan contributions (D5 decision); lifetime
 withdrawals = sum of row `withdrawals_cents`; retirement spending = sum of
 `spending_target_cents` over every non-Accumulation row (Bankrupt rows included).
+
+CSV column labels are country-aware (architect review): column positions are unchanged, but the
+AGI column is `Tax AGI (cents)` for US plans and `Net Income (cents)` for Canadian plans (T1 line
+236) and the sub-national column is `State Tax (cents)` for US and `Provincial Tax (cents)` for
+Canada. `planner.cli.csv_header(country)` takes the plan's country; CLI test "csv header labels
+follow the plan country" pins both headers (31 columns, identical otherwise) and the CA CSV
+metadata (`# country: Canada`, `# rules_id: ca-2026.v1`).
 
 CLI boundary (architect's review): `packages/cli/lib.blood` is pure (argv parsing, formatting,
 table, CSV, command results — 30 unit tests, no host access); `packages/cli/main.blood` is the
@@ -376,11 +392,11 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-103 | P1 (stream) / P2 (claiming) | Social Security benefit modelling: benefit entered at claiming age or computed from earnings; early-claim … | ◐ partial | P1 stream path verified: Member.ss_amount_at_fra_cents / ss_claim_age / ss_benefit_kind -> planner.us benefit factors streamed from the claim age — retired worker 62/65/70 (2,080,000 / 3,104,000 / 1,680,000c), spousal 1,000,000c, survivor 1,716,000c in the engine; UI member fields for SS amount/claim age/benefit type exist (headless tests). P2 earning-based estimate, earnings test, WEP/GPO not started. |
 | FR-104 | P2 | IRMAA (2-year lookback MAGI surcharges, bracket/tier insight), ACA premium tax credits (MAGI vs FPL, cliff), … | ◐ partial | Verified (UI 3968e1d adds the switches "Include Medicare Part B+D premiums (age 65+)" and "ACA premium tax credit (before 65)" + benchmark/family-size fields, headless test "Medicare premiums opt-in and ACA premium tax credit fields (US)"): rule oracles (2026 IRMAA Part B/D tiers single/HOH/MFJ + indexing, total Medicare premiums; ACA PTC FPL/applicable %/required contribution/credit/400% cliff/100% floor) and the engine opt-in path — include_medicare charges the standard premium 290,268c/yr or IRMAA tier 1 405,108c/yr from the year the primary turns 65 (YRow.medicare_premium_cents), include_aca_credit refunds 714,012c at $30,000 AGI, 0 above 400% FPL and 0 at 65 (TaxYear.aca_credit_cents; gross tax unchanged). UI switches + captions exist (47 headless UI tests). Not yet: multi-year IRMAA lookback beyond the 3-row case (120,000 prior-year), tier-insight display, ACA cliff planning aid. |
 | FR-110 | P1 | Federal tax: indexed brackets (14 / 20.5 / 26 / 29 / 33%) with the basic personal amount as a non-refundable … | ✅ verified | QA oracles: 2026 federal brackets 14/20.5/26/29/33% with the BPA credit at 14% (BPA $16,452, phased out $181,440-$258,482); $100,000 net -> federal 1,439,273c; $150,000 -> 2,645,525c; marginal rates 20.5% / 26%. Also exercised end-to-end through the engine (ca-cpp-oas: federal 37,772c at 19,150 income, 50,582c at 20,065). |
-| FR-111 | P1 | Provincial/territorial tax for all 13 jurisdictions: brackets, BPAs, Ontario surtax (20%/36% tiers), Quebec … | ◐ partial | QA oracles cover Ontario (brackets, 20%/36% surtax tiers, health premium, tax reduction formula), Alberta and Quebec (4 brackets) — federal + one province each exact; Ontario is exercised end-to-end in the engine (ca-cpp-oas 2,228c / 11,858c; ca-contribution-limits 130,046c). The other 10 jurisdictions have no QA oracle yet (planner.ca has tables + owner tests). |
+| FR-111 | P1 | Provincial/territorial tax for all 13 jurisdictions: brackets, BPAs, Ontario surtax (20%/36% tiers), Quebec … | ✅ verified | QA oracles: all 13 provincial/territorial tables at $100,000 (AB 695,448; BC 590,228; MB 1,012,926; NB 1,030,826; NL 1,090,789; NT 609,524; NS 1,266,708; NU 453,961; ON 712,784; PE 1,176,789; SK 926,935; YT 642,547; QC 1,362,947), Ontario surtax 20%/36% tiers + health-premium tiers + partial tax reduction, BC tax reduction, Manitoba 47,000/100,000 + BPAMB, Quebec abatement. Engine wiring: the same pension plan with the province varied over all 13 gives exactly the ca.settle oracle values per province (13 distinct provincial results). Ontario plans are fixtured end-to-end (ca-* fixtures). |
 | FR-112 | P1 | Capital gains inclusion at 50%, stacked on ordinary income (no separate CG brackets). | ◐ partial | planner.ca implements 50% capital-gains inclusion (ITA s.38(a)) and capital-loss offset against gains only; no QA oracle covers a non-zero gain yet (ca-savings-drawdown and ca-tfsa-order withdraw at a 1.0 basis ratio -> gain 0). |
 | FR-113 | P1 | RRIF/LIRA/LIF/FHSA minimum withdrawals (see FR‑075). | ✅ verified | verified by the RRIF minimum oracles (FR-075) and the engine fixture ca-rrif-minimums (RRIF/LIRA/RRSP minimum amounts and balances exact over 2026-2028). |
-| FR-114 | P1 | CPP: annual amount at 65, start age 60–70 (clamped), −0.6%/mo early, +0.7%/mo late, 100% taxable. | ✅ verified | QA oracles: max at 65 $18,091.80; claim 60 -> 1,157,875c (-36%), 62 -> 1,418,397c (-21.6%), 65 -> 1,809,180c, 70 -> 2,569,036c (+42%), clamp below 60 / above 70; 100% taxable. Engine fixture ca-cpp-oas pays CPP $10,000/yr at 65 as income. Per-age start mid-horizon not in a fixture. |
-| FR-115 | P1 | OAS: amount at 65, start 65–70 (+0.6%/mo deferral), +10% from 75, recovery tax (clawback) 15% of prior-year … | ✅ verified | QA oracles: max at 65 $9,150; deferral +0.6%/mo to 70 (+36%), +10% from 75 (1.36 x 1.10 = 1,368,840c), claim at 67 -> 1,046,760c; recovery tax 15% of prior-year income over $93,454 capped at OAS (0 / 150,000 / 915,000c) reported separately and added to total tax (settle case total 403,034c). Engine fixture ca-cpp-oas applies the 10% increase from the year the member reaches 75 (OAS 915,000 -> 1,006,500 from 2029). Clawback inside the engine (prior-year income path) not in a fixture. |
+| FR-114 | P1 | CPP: annual amount at 65, start age 60–70 (clamped), −0.6%/mo early, +0.7%/mo late, 100% taxable. | ✅ verified | QA oracles: max at 65 $18,091.80; claim 60 -> 1,157,875c (-36%), 62 -> 1,418,397c (-21.6%), 65 -> 1,809,180c, 70 -> 2,569,036c (+42%), clamp below 60 / above 70; 100% taxable. Engine: ca-cpp-oas pays CPP $10,000/yr at 65 alongside OAS; a CPP-only plan (no OAS, age 72) streams 1,000,000c/yr with oas_cents 0 and tax 0. Per-age start mid-horizon not in a fixture. |
+| FR-115 | P1 | OAS: amount at 65, start 65–70 (+0.6%/mo deferral), +10% from 75, recovery tax (clawback) 15% of prior-year … | ✅ verified | QA oracles: max at 65 $9,150; deferral +0.6%/mo to 70 (+36%), +10% from 75 (1.36 x 1.10 = 1,368,840c), claim at 67 -> 1,046,760c; recovery tax 15% of prior-year income over $93,454 capped at OAS (0 / 150,000 / 915,000c) reported separately and added to total tax (settle case total 403,034c). Engine: ca-cpp-oas applies the 10% increase from the year the member reaches 75 (915,000 -> 1,006,500 from 2029); fixtures/ca-oas-clawback drives the year-1 clawback from TaxSettings.prior_year_income_cents ($100,000 -> 98,190c; tax 216,222c) and shows year-2 uses the settled net income (no clawback, 118,032c); TaxYear.oas_clawback_cents carries it. |
 | FR-116 | P1 | Couple/splitting: "taxed as a couple" = twice the tax on half the household income; double bracket-fill … | ◐ partial | QA oracle: couple_split doubles the tax on half the household income (Ontario $200,000 -> 4,304,114c; senior couple split 150,000 -> 2,643,160c both / 2,723,056c one / 2,802,952c none); engine wiring verified: TaxSettings.income_splitting drives the even split (150,000 pension -> 2,802,952c vs 4,162,565c single); UI toggle "Taxed as a couple — even income split" (5d7c7c7, headless test "Canada even income split toggle, province chrome and CPP/OAS breakdown"). Double bracket-fill target not verified. |
 | FR-117 | P1 | Tax-table indexation from the tables' own year; fixed (unindexed) thresholds exactly as law. | ◐ partial | planner.ca tables carry 2026 bases and an inflation_index scaling convention (indexed amounts x idx, nearest dollar; statutory thresholds documented per function); no QA oracle at inflation_index != 1.0 yet. |
 | FR-120 | P0 | Market assumptions: nominal stock return & dividend yield, bond return & yield, cash return, inflation rate; … | ◐ partial | stock return 5% verified (single-401k-contribution-growth bounds), cash return 0 and zero inflation verified; yields/dividends and validation rules only partially exercise. |
@@ -404,8 +420,8 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-142 | P2 | Onboarding: first-run tour explaining dashboard / simulator / insights / resources; demo plan shortcut; Help … | ⬜ not started | P2. |
 | FR-150 | P0 | Local persistence with autosave on change, schema version + migrations, all-or-nothing multi-key writes with … | ◐ partial | native Save/Load (PlanStore, atomic write to ~/bloodloss-plan.json) implemented with headless UI tests; QA smoke could not exercise interactive save/load; browser persistence is status-message only by design. |
 | FR-151 | P0 | JSON save/load: dated pretty-printed file of the whole plan + schema version + timestamp; load validates … | ◐ partial | JSON decode/encode + validation verified (CLI `validate`, 10 fixture plans, `example` roundtrip); documents over 1 MB rejected (cli test), schema_version != 1 rejected, country-incompatible account kinds rejected both ways; UI file save/load + preview pending. |
-| FR-152 | P1 | CSV export of the active table view: RFC 4180, UTF‑8 BOM, CRLF, header first, raw numbers (currency to cents, … | ◐ partial | planner.cli export-csv verified by tests: UTF-8 BOM, CRLF only, RFC 4180 quoting through Blood's csv package, formula neutralisation, raw cents + 10-dp rates, real balance + inflation factor columns, metadata block after blank line, deterministic metadata; UI active-view export + file naming pending. |
-| FR-153 | P1 | Print / Save-as-PDF report: cover, plan inputs, summary with charts, accumulation, retirement, taxes, … | ◐ partial | UI a7a0747: 5th top-bar tab Report — print-friendly light view (cover with mode/rules/country/start/scenario stamps + disclaimer, Plan inputs card, headline figures, all year rows with no inner scroll, MC bands table, methodology card), self-contained printable HTML report (report_html: inline CSS, no scripts), native "Save report" writes ~/bloodloss-report.html atomically (BLOODLOSS_REPORT override), web print stylesheet in index.html. Headless UI tests pass (the Report tab renders a light print-friendly report; lays out every year row with no inner scroll; printable HTML report is self-contained); QA did not save/open the HTML or print to PDF interactively. |
+| FR-152 | P1 | CSV export of the active table view: RFC 4180, UTF‑8 BOM, CRLF, header first, raw numbers (currency to cents, … | ◐ partial | planner.cli export-csv verified by tests: UTF-8 BOM, CRLF only, RFC 4180 quoting through Blood's csv package, formula neutralisation, raw cents + 10-dp rates, real balance + inflation factor columns, metadata block after blank line, deterministic metadata; country-aware header labels (US Tax AGI / State Tax; CA Net Income / Provincial Tax, same 31 column positions); UI active-view export + file naming pending. |
+| FR-153 | P1 | Print / Save-as-PDF report: cover, plan inputs, summary with charts, accumulation, retirement, taxes, … | ◐ partial | UI a7a0747: report_html() escapes every interpolated string (html_escape: & < > ") and the headless test asserts no <script tag, doctype, title, tables, methodology, US and CA rules ids and MC summary/bands; native Save report writes ~/bloodloss-report.html ($BLOODLOSS_REPORT override) from the same report model (code-inspected; headless test covers the status note only — no programmatic click in QA). 5th top-bar tab Report — print-friendly light view (cover with mode/rules/country/start/scenario stamps + disclaimer, Plan inputs card, headline figures, all year rows with no inner scroll, MC bands table, methodology card), self-contained printable HTML report (report_html: inline CSS, no scripts), native "Save report" writes ~/bloodloss-report.html atomically (BLOODLOSS_REPORT override), web print stylesheet in index.html. Headless UI tests pass (the Report tab renders a light print-friendly report; lays out every year row with no inner scroll; printable HTML report is self-contained); QA did not save/open the HTML or print to PDF interactively. |
 | FR-154 | P3 | Sync / sharing (not local-first): accounts, multi-device sync, view-only plan sharing with spouse/advisor, … | ⬜ not started | P3. |
 | FR-161 | P0 | Input editing: accordion sections with summary readouts (accounts, profile, income streams, assumptions), … | ◐ partial | formatting/parsing helpers verified (core + cli tests); UI forms with validation exist (25 headless UI tests); interactive editing not QA-verified. |
 | FR-162 | P0 (responsive) / P1 (polish) | Results presentation: tabs/category selector, collapsible regions, chart tooltips, responsive (stacked single … | ◐ partial | UI results presentation exists (25 headless UI tests); responsive/table-scroll behaviour not QA-verified. |
@@ -439,11 +455,13 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
     rendered canvas (WebGPU): builds + headless tests + headless page load are verified; visual
     rendering needs a real GPU browser.
 11. Performance (FR-184) and a behaviour-level parity report against the reference apps (FR-183).
-13. Canada: 6 CA plan fixtures run the engine (ca-savings-drawdown, ca-tfsa-order,
-    ca-rrif-minimums, ca-cpp-oas, ca-contribution-limits, ca-retirement) plus 8 rule-oracle tests.
-    Still missing: a non-zero capital-gains inclusion fixture, OAS clawback through the engine
-    (prior-year income path), Quebec/Alberta/other-province plans, couple even-split through the
-    engine, CA indexation at inflation > 0, a mid-horizon CPP/OAS start age.
+13. Canada: 7 CA plan fixtures run the engine (ca-savings-drawdown, ca-tfsa-order,
+    ca-rrif-minimums, ca-cpp-oas, ca-contribution-limits, ca-retirement, ca-oas-clawback) plus 8
+    rule-oracle tests; the 13 provincial tables are wired (same plan, province varied, ==
+    ca.settle oracle); CPP-only and couple even-split (income_splitting) covered. Still missing: a
+    non-zero capital-gains inclusion fixture, CA indexation at inflation > 0, a mid-horizon
+    CPP/OAS start age, and a full CA projection for provinces other than Ontario (only the
+    first-year tax is compared per province).
 14. FR-124 scenarios: engine functions verified; UI switch + footer stamp exist (headless UI tests),
     not walked through. FR-048: row fields verified; UI columns exist (headless tests).
 15. Not yet QA-verified despite landing: FR-104/045 engine opt-in Medicare premiums + ACA credit

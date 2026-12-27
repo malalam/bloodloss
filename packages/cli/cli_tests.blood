@@ -491,3 +491,29 @@ test "validate: a Canadian account kind inside a US plan is rejected (country co
     assert out2.code == 1
     assert out2.stderr.contains("account type")
 }
+
+test "csv header labels follow the plan country (State Tax/AGI vs Provincial Tax/Net Income)" {
+    let us = planner.cli.csv_header(.Us)
+    let ca = planner.cli.csv_header(.Ca)
+    assert us.len() == 31 && ca.len() == 31
+    // same column positions, same labels except the two country-aware ones
+    assert us[11] == "Tax AGI (cents)"
+    assert ca[11] == "Net Income (cents)"
+    assert us[16] == "State Tax (cents)"
+    assert ca[16] == "Provincial Tax (cents)"
+    for i in 0..us.len() {
+        if i != 11 && i != 16 { assert us[i] == ca[i] }
+    }
+    // the US example plan's CSV keeps the US labels; a Canadian plan's CSV switches them
+    let us_csv = planner.cli.cmd_run_json(planner.cli.cmd_example().stdout, .Csv)
+    assert us_csv.code == 0
+    assert us_csv.stdout.contains("Year,Age,Phase,Total Balance (cents),Total Balance (real cents),Inflation Factor,Income (cents),Expenses (cents),Contributions (cents),Withdrawals (cents),Tax Gross Income (cents),Tax AGI (cents),Tax Taxable Income (cents),Federal Tax (cents),Capital Gains Tax (cents),NIIT (cents),State Tax (cents),Payroll Tax (cents)")
+    let ca_plan = "{\"name\":\"CA\",\"country\":\"Ca\",\"members\":[{\"name\":\"P\",\"birth_year\":1961,\"retirement_age\":65,\"life_expectancy\":70}],\"accounts\":[{\"id\":\"s\",\"name\":\"TFSA\",\"kind\":\"Tfsa\",\"balance_cents\":1000000}],\"spending\":{\"mode\":\"Amount\",\"annual_cents\":200000}}"
+    let ca_csv = planner.cli.cmd_run_json(ca_plan, .Csv)
+    assert ca_csv.code == 0
+    assert ca_csv.stdout.contains("Tax Gross Income (cents),Net Income (cents),Tax Taxable Income (cents),Federal Tax (cents),Capital Gains Tax (cents),NIIT (cents),Provincial Tax (cents),Payroll Tax (cents)")
+    assert !ca_csv.stdout.contains("State Tax (cents)")
+    assert !ca_csv.stdout.contains("Tax AGI (cents)")
+    assert ca_csv.stdout.contains("# country: Canada\r\n")
+    assert ca_csv.stdout.contains("# rules_id: ca-2026.v1\r\n")
+}

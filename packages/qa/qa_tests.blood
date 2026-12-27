@@ -1748,6 +1748,69 @@ test "US limits 2026: 402(g) deferral with catch-ups, IRA, HSA, 415(c) and kinds
     assert planner.us.contribution_limit(.Rrsp, 40, 2026, 1.0) == 0
 }
 
+// ───────────────────────────── CA: 13-province engine wiring + CPP-only stream ─────────────────────────────
+
+/// Every province/territory table is wired through the engine: the same plan (Ontario-style
+/// $100,000 pension, member 65 in 2026, one row) with the member's province varied across all
+/// 13 jurisdictions must give exactly the planner.ca.settle oracle values for the first year
+/// (federal, provincial/territorial and total tax), and the run context must carry the province.
+test "CA engine: all 13 provinces/territories wire the provincial table (first-year tax == ca.settle oracle)" {
+    let provinces: Vec<planner.core.Province> = [
+        .Alberta, .BritishColumbia, .Manitoba, .NewBrunswick, .NewfoundlandAndLabrador,
+        .NorthwestTerritories, .NovaScotia, .Nunavut, .Ontario, .PrinceEdwardIsland,
+        .Quebec, .Saskatchewan, .Yukon
+    ]
+    assert provinces.len() == 13
+    let seen: Vec<i64> = []
+    for prov in provinces {
+        let plan = planner.core.Plan {
+            name: "Province wiring"
+            country: .Ca
+            start_year: 2026, start_month: 1
+            members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 66, province: prov }]
+            incomes: [planner.core.IncomeStream { id: "pen", name: "Pension", kind: .OtherIncome, amount_cents: 10_000_000, frequency: .Yearly, start: .Start, end: .None, inflation_adjusted: false }]
+            spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+            market: zero_market()
+        }
+        let proj = planner.engine.project_fixed(plan)
+        assert proj.rows.len() == 1
+        let oracle = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: prov, other_ordinary_income_cents: 10_000_000, filer_65_plus: true, inflation_index: 1.0 })
+        let r = proj.rows[0]
+        assert r.taxes.state_tax_cents == oracle.provincial_tax_cents
+        assert r.taxes.federal_tax_cents == oracle.federal_tax_cents
+        assert r.taxes.total_tax_cents == oracle.total_tax_cents
+        assert proj.context.province is .Some(p) && p == prov
+        assert proj.context.rules_id == "ca-2026.v1"
+        seen.push(r.taxes.state_tax_cents)
+    }
+    // the 13 provincial results are all different (the table really varies by province)
+    let distinct: Vec<i64> = []
+    for v in seen { if !distinct.contains(v) { distinct.push(v) } }
+    assert distinct.len() == 13
+}
+
+/// FR-035/114: a CPP-only plan (no OAS): CPP $10,000/yr at 65, born 1954 (72 in 2026, life
+/// expectancy 75 -> 3 rows), Ontario, no spending. Row income_cents = cpp_cents = 1,000,000,
+/// oas_cents = 0; income below the BPA credit -> tax 0; saved 1,000,000/yr -> bucket.
+test "FR-035: CPP-only stream (no OAS) in the engine" {
+    let plan = planner.core.Plan {
+        name: "CPP only"
+        country: .Ca
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1954, birth_month: 1, retirement_age: 70, life_expectancy: 75, province: .Ontario, cpp_amount_at_65_cents: 1_000_000, cpp_start_age: 65 }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 3
+    assert proj.rows[0].income_cents == 1_000_000
+    assert proj.rows[0].cpp_cents == 1_000_000
+    assert proj.rows[0].oas_cents == 0
+    assert proj.rows[0].taxes.total_tax_cents == 0
+    assert proj.rows[0].total_balance_cents == 1_000_000
+    assert proj.rows[2].total_balance_cents == 3_000_000
+}
+
 // ───────────────────────────── engine acceptance fixtures ─────────────────────────────
 // Every fixture is described in fixtures/<name>/expected.json (plan + hand arithmetic).
 
@@ -1831,6 +1894,10 @@ test "fixture: ca-contribution-limits" {
 
 test "fixture: ca-retirement" {
     provide { std.sys.Host } { assert_fixture("ca-retirement")? }
+}
+
+test "fixture: ca-oas-clawback" {
+    provide { std.sys.Host } { assert_fixture("ca-oas-clawback")? }
 }
 
 // ───────────────────────────── invariants over every fixture ─────────────────────────────

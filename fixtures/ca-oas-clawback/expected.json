@@ -1,0 +1,26 @@
+{
+  "fixture": "ca-oas-clawback",
+  "status": "pending-engine",
+  "tolerance_cents": 0,
+  "arithmetic": "Born 1954-01 (age 72 in 2026, 65+ -> federal age credit 128,912c, Ontario age credit 32,028c), life expectancy 75 -> rows 2026-2028 (ages 72..74); Ontario; OAS $9,150/yr from 65 (915,000c) + a fixed $20,000/yr pension (OtherIncome); no accounts, no spending; zero market. TaxSettings.prior_year_income_cents = $100,000 feeds the OAS recovery tax (ITA s.180.2) in the FIRST simulated year only: 2026 clawback = 15% x (100,000 - 93,454) = $981.90 = 98,190c; later years use the previous settled net income (29,150) -> no clawback. Income 2,915,000/yr. 2026 tax: federal 14% x 2,915,000 = 408,100 - BPA 230,328 - age 128,912 = 48,860; Ontario basic 5.05% x 2,915,000 = 147,208 - 65,594 - 32,028 = 49,586; health premium 6% x 9,150 = 54,900 capped 30,000; reduction min(49,586, 60,000 - 49,586 = 10,414) = 10,414 -> provincial 49,586 - 10,414 + 30,000 = 69,172; total 48,860 + 69,172 + 98,190 = 216,222; leftover 2,915,000 - 216,222 = 2,698,778 -> auto savings bucket. 2027/2028: no clawback -> 118,032 tax; leftover 2,796,968 each -> bucket 5,495,746 / 8,292,714. Lifetime taxes 452,286; contributions 8,292,714; withdrawals 0; retirement_spending 0; success true.",
+  "expect": {
+    "rows": 3,
+    "success": true,
+    "retirement_age": 72,
+    "years_to_retirement": 0,
+    "bankruptcy_age": 0,
+    "final_balance_cents": 8292714,
+    "lifetime_taxes_cents": 452286,
+    "lifetime_penalties_cents": 0,
+    "lifetime_growth_cents": 0,
+    "lifetime_contributions_cents": 8292714,
+    "lifetime_withdrawals_cents": 0,
+    "total_shortfall_cents": 0,
+    "retirement_spending_cents": 0,
+    "years": [
+      {"year": 2026, "age": 72, "phase": "Retirement", "income_cents": 2915000, "total_tax_cents": 216222, "total_balance_cents": 2698778, "account_balances_cents": [2698778]},
+      {"year": 2027, "age": 73, "income_cents": 2915000, "total_tax_cents": 118032, "total_balance_cents": 5495746},
+      {"year": 2028, "age": 74, "income_cents": 2915000, "total_tax_cents": 118032, "total_balance_cents": 8292714}
+    ]
+  }
+}

@@ -24,6 +24,7 @@ pub fn fixture_names() -> Vec<str> {
     v.push("ca-cpp-oas".clone())
     v.push("ca-contribution-limits".clone())
     v.push("ca-retirement".clone())
+    v.push("ca-oas-clawback".clone())
     v
 }
 
@@ -146,9 +147,11 @@ pub fn row_invariants(proj: planner.core.Projection) -> Vec<str> {
         if r.total_balance_cents < 0 { fails.push("${r.year}: negative total balance ${r.total_balance_cents}") }
         if neg { fails.push("${r.year}: a negative account balance") }
         let t = r.taxes
-        let parts = t.federal_tax_cents + t.capital_gains_tax_cents + t.niit_cents + t.state_tax_cents + t.payroll_tax_cents + t.penalties_cents
+        // total tax = federal + capital gains + NIIT + state/provincial + payroll + penalties
+        // + the CA OAS recovery tax (clawback, reported in its own TaxYear field)
+        let parts = t.federal_tax_cents + t.capital_gains_tax_cents + t.niit_cents + t.state_tax_cents + t.payroll_tax_cents + t.penalties_cents + t.oas_clawback_cents
         if parts != t.total_tax_cents {
-            fails.push("${r.year}: tax parts ${parts} != total_tax_cents ${t.total_tax_cents}")
+            fails.push("${r.year}: tax parts (incl. OAS clawback) ${parts} != total_tax_cents ${t.total_tax_cents}")
         }
         if t.total_tax_cents < 0 { fails.push("${r.year}: negative total tax") }
         if r.shortfall_cents < 0 { fails.push("${r.year}: negative shortfall") }
