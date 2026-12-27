@@ -14,6 +14,7 @@ reference inventory. Start at the root [`README.md`](../README.md) if you are ne
 | [`methodology.md`](methodology.md) | Exactly how every number is calculated: conventions, monthly ledger and annual settlement, returns/inflation, contributions and employer match, income, spending and gross-up, withdrawal order (US/CA), RMDs, cost basis, taxes (US federal, Canada), settlement convergence, metrics, Monte Carlo/historical; sources per table and status of each section | users, reviewers, QA |
 | [`features-status.md`](features-status.md) | FR-001…FR-187 → implemented where (file/function) → verified by (test/fixture) → status; kept in sync with QA's `docs/qa/feature-status.md` | team, QA |
 | [`development.md`](development.md) | Toolchain, building (native/web), testing, Blood gotchas, troubleshooting | developers |
+| [`../CHANGELOG.md`](../CHANGELOG.md) | Release notes (v0.3.0, architect-signed) | everyone |
 | [`faq.md`](faq.md) | Short answers about scope, accuracy, privacy, licensing | everyone |
 | [`working-agreement.md`](working-agreement.md) | Team/agent working agreement: package ownership, toolchain, git protocol, non-negotiables | team |
 

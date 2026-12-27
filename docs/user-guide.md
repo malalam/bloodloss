@@ -2,9 +2,18 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `a7a0747` (engine **0.3.0**): the shared screens (`packages/ui`), the native
+Status at commit `9dadb62` (engine **0.3.0**): the shared screens (`packages/ui`), the native
 desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm, installable PWA) are on
-`main`; `blood check` passes; `blood test` → 344 picked, 344 passed, 0 failed, 0 skipped.
+`main`; `blood check` passes; `blood test` → 356 picked, 356 passed, 0 failed, 0 skipped.
+
+**Palette (`9dadb62`)** — the default palette is now **Red** (classic crimson), one of **five**
+palettes selectable from the row of colour dots in the top bar (between the tabs and Light/Dark):
+**Red (default), Violet, Blue, Emerald, Amber**. Dark Red: accent `#EF4444`, hover `#F87171`,
+primary button `#DC2626`, accent text `#FCA5A5`, page `#141012`, cards `#1E1A1B`, nested
+`#262122`. Light Red: accent `#C52B30`, hover `#A51F25`, tint `#FEF2F2`, page `#FFFAFA`, white
+cards. Status colours stay green / amber / rose. The earlier violet palette is still available as
+**Violet**. Theme and palette are remembered across restarts on the desktop app (kept in the
+session file, §6).
 
 **Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
 and flows below are unchanged; the look is:
@@ -48,8 +57,8 @@ scripts/build-native.sh        # builds ./bloodloss-native (macOS arm64; Windows
 The window is titled **BloodLoss** (1200 × 800) and opens with the **minimal plan**
 (`planner.core.minimal_plan`, the UC-01 "start here" checklist): one member (age 35 in 2026,
 retires at 65, life expectancy 90), one Savings account with $10,000, no income or expenses, 4%
-withdrawal-rate spending — already projected and validated. **Load demo** swaps in the richer
-built-in demo plan (`planner.core.demo_us()`):
+withdrawal-rate spending — already projected and validated. **New from template → Standard** (in
+the Plan tab's template row) swaps in the richer built-in demo plan (`planner.core.demo_us()`):
 
 - one member (Alex, born June 1986, retires at 65, life expectancy 90, salary $95,000, 1% real
   raise);
@@ -428,9 +437,19 @@ announce their on/off state to assistive technology; Escape closes dialogs.
   claiming the cross-platform requirement done. The shipped scope is **native-desktop persistence
   only** (atomic single-slot JSON file + schema checks + import preview); FR-150 is not marked
   complete.
-- **Load demo** loads `planner.core.demo_us()`; **Reset** starts the Minimal plan named "My
-  plan", keeps the chosen country and theme, resets the return scenario to Expected and switches
-  to the Plan tab (status "Started a new plan (country and theme kept)").
+- **Templates**: **New from template → Standard** loads `planner.core.demo_us()` (the old top-bar
+  **Load demo** button was removed); **Early retirement** and **Minimal** likewise. **Reset** starts
+  the Minimal plan named "My plan", keeps the chosen country and theme, resets the return scenario
+  to Expected and switches to the Plan tab (status "Started a new plan (country and theme kept)").
+- **Temporary session (desktop, `9dadb62`)**: `~/bloodloss-session.json` (`$BLOODLOSS_SESSION`
+  overrides the path) is **auto-saved after every action** and holds the working plan, theme,
+  palette and an "unsaved draft" flag. On start the app restores it: "Restored your unsaved
+  session — Save to keep it as ~/bloodloss-plan.json" when the draft had edits; otherwise only
+  theme and palette are restored. Explicit **Save** writes `~/bloodloss-plan.json` and clears the
+  draft. So a crash or force-quit never loses edits.
+- **Unsaved-changes prompt (desktop, `9dadb62`)**: closing the window or Cmd+Q with unsaved edits
+  shows **"You have unsaved changes"** with **Save and close** / **Discard and close** / **Cancel**
+  (Escape = Cancel). A clean plan closes immediately. *Discard and close* clears the draft.
 - **Plans and templates (Plan tab, top of the inputs column)**: **New from template** buttons —
   **Standard** (`demo_us`), **Early retirement** (`demo_early_retirement`: Amount-mode spending
   with a step at 75), **Minimal** (`minimal_plan`); a right-aligned ghost **Clone plan** button
@@ -451,8 +470,9 @@ announce their on/off state to assistive technology; Escape closes dialogs.
   **https or localhost**, and after the first load the app works offline (installable from the
   browser menu).
 - **Save/Load are still native-only and there is no browser persistence** (no
-  localStorage/IndexedDB): the plan is lost when the tab closes — see the M0 persistence
-  exception in §6.
+  localStorage/IndexedDB): the plan is lost when the tab closes; theme/palette are not persisted
+  across reloads and the tab close cannot be intercepted (the desktop app's temporary session and
+  unsaved-changes prompt do not exist here) — see the M0 persistence exception in §6.
 
 ## 8. Known limitations
 

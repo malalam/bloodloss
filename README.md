@@ -22,7 +22,7 @@ machine; nothing is sent to a server and no account is needed.
 > (`planner.cli`); the shared UI screens (`packages/ui`, 52 headless tests), the native desktop
 > app (`apps/native`) and the browser build with PWA shell (`apps/web`); independent QA fixtures,
 > invariants and oracles (`packages/qa`, 75 tests; `fixtures/`; `docs/qa/feature-status.md`).
-> **Workspace: 352 tests, 352 passing** (`blood test`; core 14, engine 91, us 48, ca 31, qa 80, cli 36, ui 52).
+> **Workspace: 356 tests, 356 passing** (`blood test`; core 14, engine 91, us 48, ca 31, qa 80, cli 36, ui 56).
 >
 > Not modelled (deferred, see `docs/features-status.md`): historical backtest (no licensed
 > dataset yet), physical assets / real estate, a full two-member household (single member plus
@@ -178,6 +178,7 @@ browser (Wasm); light/dark theme.
 | [`docs/qa/feature-status.md`](docs/qa/feature-status.md) | QA's independent verification record (thing4): whether each requirement was verified, with evidence |
 | [`docs/design-review-001.md`](docs/design-review-001.md), [`docs/design-review-002.md`](docs/design-review-002.md) | Architect's design reviews (Blood alignment; Canada/UI architecture) |
 | [`docs/development.md`](docs/development.md) | Building, testing, Blood pitfalls, web build, troubleshooting |
+| [`CHANGELOG.md`](CHANGELOG.md) | Release notes (v0.3.0, architect-signed) |
 | [`docs/faq.md`](docs/faq.md) | Short answers |
 | [`docs/features.md`](docs/features.md) | Master requirement list (FR-001…FR-187), conflicts, delivery slices |
 | [`docs/use-cases.md`](docs/use-cases.md) | Personas and 20 use cases mapped to requirements |
@@ -198,7 +199,7 @@ browser (Wasm); light/dark theme.
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Works in `planner.ca`, the engine and the UI** — CA facts/settle, FR-072 order, RRIF/RRSP minimums, CPP/OAS + clawback, age credits, limits, even-split couple; `rules_id` `ca-2026.v1`; UI country/province selector, CPP/OAS member fields, income-split toggle |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`3e993b1`) | `blood check` ok; `blood test`: 352 picked, **352 passed, 0 failed, 0 skipped** (core 14, engine 91, us 48, ca 31, qa 80, cli 36, ui 52); engine version 0.3.0 |
+| `blood check` / `blood test` (`9dadb62`) | `blood check` ok; `blood test`: 356 picked, **356 passed, 0 failed, 0 skipped** (ui 56); engine version 0.3.0 |
 
 ## Known limitations
 

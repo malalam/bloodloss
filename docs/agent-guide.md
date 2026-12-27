@@ -895,13 +895,20 @@ The trait/function names are the engine owner's decision; watch `planner.engine`
 `planner.core.demo_us()`, `planner.core.demo_early_retirement()` (early-retirement template,
 commit `325d810`) and `planner.core.minimal_plan()`; `planner.core.templates()` returns
 `[demo_us(), demo_early_retirement(), minimal_plan()]`. The UI starts from `minimal_plan` and
-**Load demo** loads `demo_us()`.
+The UI's **New from template → Standard** loads `demo_us()` (the old top-bar *Load demo* button
+was removed); *Early retirement* / *Minimal* load the other two. **Desktop session file**:
+`~/bloodloss-session.json` (`$BLOODLOSS_SESSION` overrides) — JSON
+`{"schema_version":1,"plan":Plan,"dark":bool,"palette":0..4,"unsaved":bool}` (`palette` 0 Red
+default, 1 Violet, 2 Blue, 3 Emerald, 4 Amber), auto-saved after every action and restored on
+start (the plan only when `unsaved` is true); cleared on Save / Discard. Unsaved edits trigger a
+"You have unsaved changes" prompt on window close / Cmd+Q (Save and close / Discard and close /
+Cancel).
 
 ## 8. Fixtures and tests
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace (349 picked, **349 passed, 0 failed, 0 skipped** at `ea2a2fa`, ui 52).
+  the whole workspace (356 picked, **356 passed, 0 failed, 0 skipped** at `9dadb62`, ui 56).
   `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
   `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests
   and return-scenario tests) + `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`,
