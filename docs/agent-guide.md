@@ -95,6 +95,24 @@ Decoding (`std.json.decode<Plan>`):
 - **Ages**: integer years (`u8`). Age at a date is derived from `birth_year`/`birth_month`
   (`planner.core.Member.age_at(member, year, month)`), never stored as a degraded float.
 - **"Today"** is `plan.start_year`/`plan.start_month`; the engine never reads the clock.
+- **Canada fields on `Member`** (additive schema, commit `a20c746`, all defaulted):
+  `province` (`Province` enum, default `Ontario` — the primary member's province sets provincial
+  tax; ignored for US plans), `cpp_amount_at_65_cents` (default 0 = none; annual CPP pension at
+  65 in today's dollars), `cpp_start_age` (default 65; 60..=70), `oas_amount_at_65_cents`
+  (default 0; annual OAS at 65 today's dollars), `oas_start_age` (default 65; 65..=70).
+  "Taxed as a couple" (Canada) = `tax.filing_status: "MarriedFilingJointly"`.
+  `Province` variants: `Alberta`, `BritishColumbia`, `Manitoba`, `NewBrunswick`,
+  `NewfoundlandAndLabrador`, `NorthwestTerritories`, `NovaScotia`, `Nunavut`, `Ontario`,
+  `PrinceEdwardIsland`, `Quebec`, `Saskatchewan`, `Yukon`.
+- **Canada fields on `Member`** (additive schema, commit `a20c746`, all defaulted):
+  `province` (`Province` enum, default `Ontario` — the primary member's province sets provincial
+  tax; ignored for US plans), `cpp_amount_at_65_cents` (default 0 = none; annual CPP pension at
+  65 in today's dollars), `cpp_start_age` (default 65; 60..=70), `oas_amount_at_65_cents`
+  (default 0; annual OAS at 65 today's dollars), `oas_start_age` (default 65; 65..=70).
+  "Taxed as a couple" (Canada) = `tax.filing_status: "MarriedFilingJointly"`.
+  `Province` variants: `Alberta`, `BritishColumbia`, `Manitoba`, `NewBrunswick`,
+  `NewfoundlandAndLabrador`, `NorthwestTerritories`, `NovaScotia`, `Nunavut`, `Ontario`,
+  `PrinceEdwardIsland`, `Quebec`, `Saskatchewan`, `Yukon`.
 - **Inflation-adjusted amounts** are stated in the plan's start-year dollars (today's dollars) and
   grow with the simulated inflation. **Fixed nominal** amounts never change.
 - **Dates in time points** are calendar months (`{"Date":{"year":2030,"month":6}}`).
@@ -241,10 +259,15 @@ field is omitted on decode; "—" means the field is required on decode.
 | `name` | `str` | `"Primary"` | |
 | `birth_year` | `i32` | — | Age at start = `start_year - birth_year` minus 1 if `start_month < birth_month` |
 | `birth_month` | `u8` | `1` | 1..12 |
-| `retirement_age` | `u8` | — | ≥ current age, < `life_expectancy` |
+| `retirement_age` | `u8` | — | must not be beyond `life_expectancy`; at/below current age = already retired |
 | `life_expectancy` | `u8` | `90` | 50..110, > current age; the plan horizon is its birthday month in that year |
 | `salary_cents` | `i64` | `0` | gross annual salary in today's dollars; taxed as wages when > 0 |
 | `salary_growth_rate` | `f64` | `0.0` | real annual growth above inflation |
+| `province` | `Province` | `Ontario` | Canada: province/territory of residence for provincial tax (ignored for US) |
+| `cpp_amount_at_65_cents` | `i64` | `0` | Canada: annual CPP pension at 65 in today's dollars; 0 = none. Engine applies the claiming-age adjustment (60..=70) |
+| `cpp_start_age` | `u8` | `65` | Canada: CPP claiming age 60..=70 |
+| `oas_amount_at_65_cents` | `i64` | `0` | Canada: annual OAS pension at 65 in today's dollars; 0 = none |
+| `oas_start_age` | `u8` | `65` | Canada: OAS claiming age 65..=70 (+0.6%/mo deferral, +10% from 75) |
 
 #### `Account`
 
@@ -478,6 +501,18 @@ decode; every other field has a default. In `Projection`, `rows` and `context` d
 is produced by `planner.engine.analyze(plan, projection)` (definitions in `docs/methodology.md`
 §2.5) — the UI and `planner.cli.metrics_of(plan, projection)` both delegate to it.
 
+`Projection.context` (`RunContext`): `start_year`, `end_year` (last row's year), `start_age`,
+`retirement_age` (effective), `end_age`, `rules_id` — `"us-federal-2026.v1"` for US,
+`"ca-2026.v1"` for Canada; for a rejected plan the rejection tag
+(`"unsupported-simulation-mode:historical"`, `"mode-mismatch:use-stochastic-entry"`,
+`"mode-mismatch:use-project-many"`, `"rejected:short-rate-path"`; all-zero ages, no rows).
+
+`Projection.context` (`RunContext`): `start_year`, `end_year` (last row's year), `start_age`,
+`retirement_age` (effective), `end_age`, `rules_id` — `"us-federal-2026.v1"` for US,
+`"ca-2026.v1"` for Canada; for a rejected plan the rejection tag
+(`"unsupported-simulation-mode:historical"`, `"mode-mismatch:use-stochastic-entry"`,
+`"mode-mismatch:use-project-many"`, `"rejected:short-rate-path"`; all-zero ages, no rows).
+
 ---
 
 ## 4. Calling the engine from Blood
@@ -504,7 +539,7 @@ What exists in `planner.engine` today (`packages/engine/` — **implemented, eng
 | Function | Status | Contract |
 |---|---|---|
 | `engine_version() -> str` | works | `"0.2.0"` (the UI footer/help and the CLI report show it) |
-| `project_fixed(plan) -> planner.core.Projection` | works | deterministic fixed-return monthly projection using `plan.market` (US federal via `planner.us`). **Fixed-provider gate**: only `simulation.mode == FixedReturns` runs; `StochasticReturns` / `MonteCarloStochastic` are rejected as `mode-mismatch:use-stochastic-entry` (use `project_single` / `project_many`). A rejected plan returns an empty projection whose `context.rules_id` is the rejection tag (`"unsupported-country:ca"`, `"unsupported-simulation-mode:historical"`, `"mode-mismatch:use-stochastic-entry"`, `"rejected:short-rate-path"`) |
+| `project_fixed(plan) -> planner.core.Projection` | works | deterministic fixed-return monthly projection using `plan.market`; tax via `planner.us` (US) or `planner.ca` (Canada) — both countries run (commit `a20c746`). **Fixed-provider gate**: only `simulation.mode == FixedReturns` runs (plus historical modes, which are then rejected); `StochasticReturns` / `MonteCarloStochastic` are rejected as `mode-mismatch:use-stochastic-entry` (use `project_single` / `project_many`). A rejected plan returns an empty projection whose `context.rules_id` is the rejection tag (`"unsupported-simulation-mode:historical"`, `"mode-mismatch:use-stochastic-entry"`, `"rejected:short-rate-path"`) |
 | `project_single(plan) -> planner.core.Projection` | works | follows `plan.simulation.mode`: `FixedReturns` → fixed; `StochasticReturns` → one seeded trial (trial 0, `plan.simulation.seed`); `MonteCarloStochastic` → rejected `mode-mismatch:use-project-many`; `HistoricalReturns` → rejected `unsupported-simulation-mode:historical` |
 | `project_fixed_detailed(plan) -> DetailedProjection` | works | the same + `settlements: Vec<SettlementNote>` — one `{ year, passes, residual_cents }` per tax year (FR-101) |
 | `project_with_rates(plan, rates: Vec<MonthReturns>) -> Projection fails { EngineError }` | works | the same loop over any prepared monthly path (the seam the providers use); fails with `UnsupportedCountry`, `UnsupportedMode` or `ShortRatePath { need, got }` |
@@ -513,7 +548,7 @@ What exists in `planner.engine` today (`packages/engine/` — **implemented, eng
 | `project_many(plan, sims, seed) -> planner.core.MultiSummary` | works | Monte Carlo summary: `runs` (denominator = all runs), `successes`, `probability_of_success`, `chance_of_retiring`, `chance_of_bankruptcy`, final-balance mean/median/P10/P90, mean portfolio at retirement, mean lifetime taxes/penalties/shortfall, bankruptcy age min/max/mean, `runs_with_tax_residual`, `max_tax_residual_cents`, `trials: Vec<TrialStats>` (per trial: `trial`, `success`, `final_balance_cents`, `portfolio_at_retirement_cents`, `lifetime_taxes_cents`, `total_shortfall_cents`, `bankruptcy_age`, `mean_stock_return`, `early_stock_return`, `tax_residual_cents`), `mean_metrics: planner.core.Metrics`, `retirement_age_min/max/mean`, `p10_final_trial` / `p50_final_trial` / `p90_final_trial`, `years: Vec<planner.core.YearPercentiles>` (mean + P10/P25/P50/P75/P90 balance, mean taxes/withdrawals/spending, phase shares), run context (`start_year`, `start_age`, `retirement_age`, `end_age`, `rules_id`), `seed`, `rng_version`, `provider` (`"stochastic-philox4x32-10/v1"`, or `"rejected:<tag>"` with `runs = 0`). A trial index identifies its path: `project_stochastic(plan, seed, trial)` reproduces it |
 | `analyze(plan, projection) -> planner.core.Metrics` | works | key metrics; `success` = retirement age reached and no shortfall in any year; `retirement_spending_cents` = Σ `spending_target_cents` over every non-`Accumulation` row (see `docs/methodology.md` §2.5) |
 | `plan_months(plan) -> u64` | works | number of simulated months (0 if the plan starts at/after life expectancy) |
-| `unsupported_reason(plan) -> Option<str>` / `unsupported_mode(plan) -> Option<str>` | works | why a plan cannot be projected (Canada; historical modes) before projecting |
+| `unsupported_reason(plan) -> Option<str>` / `unsupported_mode(plan) -> Option<str>` | works | why a plan cannot be projected before projecting — now equal: **only historical simulation modes** (both countries are implemented) |
 | `rejection_tag(plan) -> str`, `rejected_projection(plan, why)` | works | the tag and the empty projection used for rejected plans |
 
 `MonthReturns` (in `returns.blood`): `{ stock_return, stock_yield, bond_return, bond_yield,
@@ -564,9 +599,10 @@ with sources in `docs/methodology.md` §10:
 | `section_415c_limit(inflation_index) -> i64` | works | $72,000 (IRC 415(c)) |
 | `early_penalty_rate(kind, age) -> f64` | works | 10% for 401(k)/403(b)/IRA (Traditional and Roth) at age < 60; HSA 20% at age < 65; else 0.0 |
 
-`planner.ca` (`packages/ca/lib.blood`) — **Canada rules implemented, 24 tests in
-`ca_tests.blood`; the engine is NOT wired to them yet** (a `country = Ca` plan is rejected with
-`rules_id = "unsupported-country:ca"` until M4). `rules_id()` = `"ca-2026.v1"`, `RULES_YEAR` = 2026.
+`planner.ca` (`packages/ca/lib.blood`) — **Canada rules implemented AND wired into the engine**
+(`packages/engine/country.blood`, commit `a20c746`; 24 owner tests in `ca_tests.blood`, 8 QA
+oracles in `fixtures/ca-tax/cases.json`, 8 Canada engine tests). A `country = Ca` plan runs with
+`rules_id = "ca-2026.v1"`. `rules_id()` = `"ca-2026.v1"`, `RULES_YEAR` = 2026.
 Functions: `settle(facts) -> TaxResult` (federal + provincial/territorial tax for 13
 jurisdictions, Ontario surtax/health premium/reduction, BC reduction, Quebec federal abatement,
 50% capital gains inclusion, RRSP deduction, OAS recovery tax, even-split couple
@@ -581,7 +617,10 @@ $8,000/yr), `early_penalty_rate` (always 0.0), `cpp_max_at_65_cents(idx)`,
 `docs/methodology.md` §11. `TaxFacts`/`TaxResult` mirror `planner.us` (province/region field etc.
 — see `packages/ca/lib.blood`).
 
-Check with `blood show planner.engine` / `blood map packages/engine --sig` for the current list.
+The country dispatch lives in `packages/engine/country.blood` (US `planner.us` / CA `planner.ca`
+facts + settle, bracket-fill predicate, mandatory minimums, province mapping); see
+`docs/methodology.md` §11.2. Check with `blood show planner.engine` / `blood map packages/engine
+--sig` for the current list.
 
 ### Running from the shell without writing a package
 
@@ -595,11 +634,12 @@ tree cannot path-depend on a workspace member — Blood requires both in one wor
 
 ## 5. CLI (`planner.cli`)
 
-*Status: **works** (v0.1.0, commits `533c26c` → `8cc02fa`) — commands `example`, `validate`,
+*Status: **works** (v0.1.0, commits `533c26c` → `278ed7d`) — commands `example`, `validate`,
 `run`, `export-csv`, `mc`, `version`, `help` all work as documented below. `run` follows the
 plan's `simulation.mode` via `planner.engine.project_single` (so a StochasticReturns plan shows
-one seeded trial; a MonteCarloStochastic plan must go through `mc`). Rejected plans (Canada,
-historical mode, wrong entry point) report their rejection tag and exit 1.
+one seeded trial; a MonteCarloStochastic plan must go through `mc`). US **and Canada** plans
+project (`rules_id` `us-federal-2026.v1` / `ca-2026.v1`); rejected plans (historical mode, wrong
+entry point) report their rejection tag and exit 1.
 `run` prints the text report, JSON or CSV from `planner.engine.project_fixed` (now implemented:
 what `run` prints is real) and its metrics come from `planner.engine.analyze` (commit `66044eb`).
 CSV field quoting uses Blood's `csv` package (`csv.write_field`); the package declares caps
@@ -627,7 +667,7 @@ command name is `args[0]`, as shown above.
 | `validate <plan.json>` | Decodes the file (documents over **1 MB = 1,048,576 bytes** are rejected — FR-151), checks `schema_version == 1`, then runs `planner.core.validate`. Valid: prints `valid: <name> — <Country>, N member(s), N account(s), N income(s), N expense(s), N debt(s), N contribution rule(s)` on stdout and exits 0. Invalid: prints one `error: <field>: <message>` line per problem plus `<N> problem(s) found; the plan is not valid` to **stderr** and exits 1. A JSON syntax/type error prints `error: not a valid plan JSON: <details>` and exits 1. Country/account-kind mismatches are rejected both ways (US plan with RRSP; CA plan with 401(k)). |
 | `run <plan.json> [--json \| --csv]` | Validates the plan, then runs `planner.engine.project_single(plan)` (dispatches on `simulation.mode`: FixedReturns → fixed path; StochasticReturns → seeded trial 0; a `MonteCarloStochastic` plan is rejected with `rules_id = "mode-mismatch:use-project-many"` — use `mc`) and prints, by default, a readable report; `--json` prints the `Projection` as pretty JSON; `--csv` prints the yearly-rows CSV (same format as `export-csv`). Invalid plan → same errors as `validate`, exit 1. |
 | `export-csv <plan.json> <out.csv>` | Runs the projection and writes the yearly-rows CSV to `<out.csv>`; prints `wrote <out.csv>`. |
-| `mc <plan.json> [--sims N] [--seed S] [--json]` | Monte Carlo: validates the plan, runs `planner.engine.project_many(plan, sims, seed)` and prints a text summary by default (`BloodLoss Monte Carlo — <plan>`; `Runs N · seed S · rng stochastic-philox4x32-10/v1 · rng version 1`; `Start <year> (age S) · retirement age R · plan end age E · rules <rules_id>`; then Metrics: Probability of success `X% (k/N runs)`, Chance of retiring, Chance of bankruptcy, Final balance median / mean / P10..P90 / min..max, Retirement age `min · max · mean`, Portfolio at retirement mean, Lifetime taxes mean (penalties), Total shortfall mean, Bankruptcy age `min · max · mean`, Runs with tax residual; then `Yearly percentiles (total balance, nominal)` table: Year, Age, P10, P50, P90) or the `MultiSummary` (type `planner.core.MultiSummary`) as pretty JSON with `--json`. `--sims` 1..10000 (default `plan.simulation.sims`); `--seed` > 0 (default `plan.simulation.seed`). Same `(plan, sims, seed)` → byte-identical output. Invalid plan exits 1; a rejected plan (e.g. Canada) exits 1 with `error: the plan cannot be simulated: rejected:…`. |
+| `mc <plan.json> [--sims N] [--seed S] [--json]` | Monte Carlo (US or Canada plan): validates the plan, runs `planner.engine.project_many(plan, sims, seed)` and prints a text summary by default (`BloodLoss Monte Carlo — <plan>`; `Runs N · seed S · rng stochastic-philox4x32-10/v1 · rng version 1`; `Start <year> (age S) · retirement age R · plan end age E · rules <rules_id>`; then Metrics: Probability of success `X% (k/N runs)`, Chance of retiring, Chance of bankruptcy, Final balance median / mean / P10..P90 / min..max, Retirement age `min · max · mean`, Portfolio at retirement mean, Lifetime taxes mean (penalties), Total shortfall mean, Bankruptcy age `min · max · mean`, Runs with tax residual; then `Yearly percentiles (total balance, nominal)` table: Year, Age, P10, P50, P90) or the `MultiSummary` (type `planner.core.MultiSummary`) as pretty JSON with `--json`. `--sims` 1..10000 (default `plan.simulation.sims`); `--seed` > 0 (default `plan.simulation.seed`). Same `(plan, sims, seed)` → byte-identical output. Invalid plan exits 1; a rejected plan (e.g. Canada) exits 1 with `error: the plan cannot be simulated: rejected:…`. |
 | `version` | Prints `bloodloss planner.cli 0.1.0`. |
 | `help` | Prints the usage text. |
 

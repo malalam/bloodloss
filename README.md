@@ -145,7 +145,7 @@ browser (Wasm); light/dark theme.
 | `packages/core` | `planner.core` | Plan model (`model.blood`), JSON codec, validation (`validate.blood`), demo plans (`demo.blood`), formatting/parsing (`format.blood`), result shapes (`result.blood`, incl. `Metrics`, `MultiSummary`, `TrialStats`, `YearPercentiles`) | **works** |
 | `packages/engine` | `planner.engine` | Engine 0.2.0: monthly loop, withdrawals, RMDs, settlement + notes, fixed + stochastic providers, Philox4x32-10 RNG, `project_many` Monte Carlo summary, `analyze` | **M0 + M1 works** (`engine_tests` + `mc_tests`); historical rejected; physical assets not simulated |
 | `packages/us` | `planner.us` | US federal rules and versioned tables (`settle`, `rmd_start_age`, `rmd_divisor`, `contribution_limit`, `early_penalty_rate`) | **works** (30 tests) |
-| `packages/ca` | `planner.ca` | Canada 2026 federal/provincial rules, CPP/OAS, RRIF minimums, limits (`ca-2026.v1`) | **works in `planner.ca`** (24 tests); engine still rejects `country = Ca` until wired |
+| `packages/ca` | `planner.ca` | Canada 2026 federal/provincial rules, CPP/OAS, RRIF minimums, limits (`ca-2026.v1`) | **works and wired into the engine** (`a20c746`; 24 owner tests, 8 CA engine tests, 8 QA oracles); UI still offers US only |
 | `packages/ui` | `planner.ui` | Shared screens (`draw(s, v)` / `on(s, msg, cmds)`), state, PlanStore/import preview, results cards/charts/table | **on main**; 19 headless tests passing |
 | `packages/cli` | `planner.cli` | CLI: plan JSON in, projection/CSV/Monte Carlo out | **works** (`validate`, `run`, `example`, `export-csv`, `mc`) |
 | `apps/native` | `bloodloss.app` | Native desktop entry (`ui.app.run`), Save/Load to `~/bloodloss-plan.json` | **on main** |
@@ -185,9 +185,9 @@ browser (Wasm); light/dark theme.
 | UI: screens, native app, browser build | **On `main`** — Fixed / Stochastic / Monte Carlo modes, MC cards + fan chart + yearly bands table, tax settlement notes, Monte Carlo all-simulations table (sortable) + trial drill-down, Plan check, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
 | QA fixtures + invariants | **On `main`** — 10 fixtures + US SS oracles (`ss-taxation`) + Canada rule oracles (`ca-tax`) + invariants (`docs/qa/feature-status.md` at `358ebce`: 201 passed, qa 33, ui 28), all green |
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
-| Canadian rules (`planner.ca`, `ca-2026.v1`) | **Rules work in `planner.ca`** (24 tests); the engine still rejects `country = Ca` (`unsupported-country:ca`) until wired (M4) |
+| Canadian rules (`planner.ca`, `ca-2026.v1`) | **Works in `planner.ca` and in the engine** (`a20c746`: CA facts/settle, FR-072 order, RRIF/RRSP minimums, CPP/OAS, limits; `rules_id` `ca-2026.v1`); UI still offers US only |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`358ebce`) | `blood check` ok; `blood test`: 201 picked, **201 passed, 0 failed, 0 skipped** (10 fixtures + US/CA rule oracles; QA verdict doc refreshed at `358ebce`: 201 passed, qa 33, ui 28) |
+| `blood check` / `blood test` (`a20c746`) | `blood check` ok; `blood test`: 209 picked, 205 passed, **4 failed** (CLI/QA/UI tests still expecting Canada to be rejected — owners updating), 0 skipped |
 
 ## Known limitations
 
@@ -200,9 +200,10 @@ browser (Wasm); light/dark theme.
   member's retirement age; only the first household member is simulated; employer match tiers
   are percent points (6.0 = 6%); stochastic volatility/correlation are fixed constants (stock
   0.17, bond 0.06, inflation 0.015; corr +0.10/−0.10/+0.20); Canada plans are rejected until M4.
-- **US federal only** at first: state taxes are a flat placeholder rate in v1; ACA, IRMAA,
-  itemized deductions and benefit taxation beyond the documented rules are later slices (see
-  `docs/features.md`). Canada is a later slice.
+- **US federal + Canada 2026** in the engine and CLI (US state taxes are a flat placeholder
+  rate; Canada: basic personal credits only — no CPP/EI credits, dividend tax credit, pension
+  splitting). The UI still offers the US only. ACA, IRMAA, itemized deductions and further
+  credits are later slices (see `docs/features.md`).
 - **Single member** in the first usable release — the plan schema has a member list, but couple
   tax workflows come later (`DECISIONS.md` D-003).
 - **Pre-alpha toolchain.** Blood 0.0.25 has no backwards-compatibility promises and its

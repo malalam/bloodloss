@@ -91,8 +91,10 @@ assets, rules) an **Off** toggle that disables the item without deleting it.
 ### 3.1 Profile & timeline
 
 - **Start year** and **Start month (1-12)** — the first simulated month; the plan's "today".
-- **Country** — read-only: "United States — US federal rules only in this build" (the engine
-  rejects Canada plans until the Canada rules are wired; the UI offers only US).
+- **Country** — read-only: "United States — US federal rules only in this build" (the UI offers
+  US plans only; the engine and CLI can run Canada plans — `ca-2026.v1`, §11.2 of the
+  methodology — but the country switch/reset and Canadian fields (`province`, CPP/OAS) are not
+  in these screens yet).
 - **Leftover** — what to do with unclaimed surplus: **Save** (first Savings account or an
   automatic Extra savings bucket) or **Spend**.
 - **Retirement strategy** — tabs **Fixed retirement age** (with the age field) or **SWR target**
@@ -327,7 +329,8 @@ summarises lifetime contributions, withdrawals, growth and taxes.
   money for a Roth 401(k) in a separate pre-tax sub-account, contribution-limit warnings for
   non-Unlimited rules, itemized deductions, credits, IRMAA/ACA.
 - **Debts**: monthly interest is capitalised for both simple and compound types.
-- **US federal only**; state tax is a flat placeholder rate.
+- **UI: US federal only** (state tax is a flat placeholder rate); the engine and CLI also run
+  Canada 2026 plans, but the UI has no country switch or Canadian fields yet.
 - **Charts**: three nominal charts; fuller chart views and category tables are later slices.
 - **The app is early software** — expect changes; check `docs/features-status.md` (where code
   lives) and `docs/qa/feature-status.md` (QA's independent verification).
