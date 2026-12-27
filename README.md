@@ -183,11 +183,11 @@ browser (Wasm); light/dark theme.
 | Projection engine 0.2.0 — tax reserve pays the year's tax first, fixed/stochastic/Monte Carlo, RNG, settlement notes, metrics | **Works** — `engine_tests.blood` + `mc_tests.blood` (incl. Philox raw-word vectors); physical assets, SWR-target trigger, withdrawal-start-age enforcement and multi-member not implemented |
 | CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`, `mc`) | **Works** — `packages/cli` tests; `mc` prints the Monte Carlo summary or `--json` |
 | UI: screens, native app, browser build | **On `main`** — Fixed / Stochastic / Monte Carlo modes, MC cards + fan chart + yearly bands table, tax settlement notes, Monte Carlo all-simulations table (sortable) + trial drill-down, Plan check, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
-| QA fixtures + invariants | **On `main`** — 10 fixtures + US SS oracles (`ss-taxation`) + Canada rule oracles (`ca-tax`, `358ebce`) + invariants (`docs/qa/feature-status.md`), all green |
+| QA fixtures + invariants | **On `main`** — 10 fixtures + US SS oracles (`ss-taxation`) + Canada rule oracles (`ca-tax`) + invariants (`docs/qa/feature-status.md` at `358ebce`: 201 passed, qa 33, ui 28), all green |
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Rules work in `planner.ca`** (24 tests); the engine still rejects `country = Ca` (`unsupported-country:ca`) until wired (M4) |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`358ebce`) | `blood check` ok; `blood test`: 201 picked, **201 passed, 0 failed, 0 skipped** (10 fixtures + US/CA rule oracles; QA verdict doc refreshed at `5d9d5ac`, its CA verdicts pending the `358ebce` oracle refresh) |
+| `blood check` / `blood test` (`358ebce`) | `blood check` ok; `blood test`: 201 picked, **201 passed, 0 failed, 0 skipped** (10 fixtures + US/CA rule oracles; QA verdict doc refreshed at `358ebce`: 201 passed, qa 33, ui 28) |
 
 ## Known limitations
 
