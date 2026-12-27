@@ -2,226 +2,247 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-> **Draft v0 (status).** The screens are being built in `packages/ui` (UI owner: thing3); the
-> native entry (`apps/native`) and the browser build (`apps/web`) are not on `main` yet.
-> This guide describes the designed screens and controls from the in-progress UI code and
-> `docs/features.md`; the final screen-by-screen pass (with exact labels and screenshots) is done
-> when the app is runnable and QA-verified. The calculation behind the screens now works: the M0
-> engine (`planner.engine.project_fixed`) produces a fixed-return US projection with annual tax
-> settlement, and `planner.engine.analyze` computes the headline metrics — see
-> `docs/methodology.md`.
+Status of the app at commit `bbcc8ab` / `242d17b`: the shared screens (`packages/ui`), the native
+desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm) are on `main`; `blood check`
+passes and the UI's headless tests run (`blood test packages/ui` → 19 tests, 1 failing at the time
+of writing: "a plan with no rows shows the empty projection note" — the engine now always returns
+rows for a valid plan). Labels and behaviour below are taken from `packages/ui/draw_root.blood`,
+`draw_plan.blood`, `draw_results.blood`, `apply.blood`, `state.blood`, `apps/native/main.blood` and
+`apps/web/`. The calculation behind the screens is the M0 engine (`planner.engine`, fixed US
+federal returns) — see [`methodology.md`](methodology.md).
 
 ---
 
 ## 1. Getting started
 
-1. Build and launch the desktop app (see [`development.md`](development.md) §6):
-   `blood build -o bloodloss && ./bloodloss` — or open the browser build served by
-   `scripts/serve-web.sh`.
-2. The app opens with the **built-in demo plan** already loaded so the screens are not empty:
-   a single US filer (Alex, born 1986, retires at 65, life expectancy 90, salary $95,000), a
-   checking/savings account, a brokerage account, a 401(k) with an employer match, a Roth IRA,
-   Social Security at 67, a pension at retirement, living expenses and travel, a mortgage and a
-   home. You can edit it, **Load demo** to get it back, or **Reset** to a clean plan.
-3. Your plan is a JSON document (`planner.core.Plan`). **Save** writes it to a file; **Load**
-   reads one back and validates it. Nothing is sent anywhere.
+**Desktop (native).** Build and run:
+
+```sh
+scripts/build-native.sh        # builds ./bloodloss-native (macOS arm64; Windows experimental)
+./bloodloss-native
+```
+
+(The script runs `blood pkg lock` and `blood build -o ../bloodloss-native` inside `apps/native`.)
+The window is titled **BloodLoss** (1200 × 800) and opens with the **built-in demo plan** already
+loaded and projected:
+
+- one member (Alex, born June 1986, retires at 65, life expectancy 90, salary $95,000, 1% real
+  raise);
+- accounts: Checking & savings, Brokerage (taxable, cost basis $85,000), 401(k), Roth IRA
+  (contribution basis $40,000);
+- income: Social Security from age 67 ($2,400/month), Pension from retirement ($18,000/yr);
+- expenses: Living expenses $60,000/yr from retirement, Travel $8,000/yr from retirement to
+  age 80;
+- a Mortgage debt and a primary-residence Home;
+- contribution rules: 401(k) $23,000/yr with a 50% match up to 6% of salary, Roth IRA $7,000/yr,
+  Brokerage 20% of remaining surplus; leftover Save; 4% withdrawal-rate spending.
+
+**Browser (Wasm).**
+
+```sh
+scripts/build-web.sh           # builds apps/web/surface.wasm
+scripts/serve-web.sh [port]    # serves apps/web at http://localhost:8080/
+```
+
+The browser build runs the same screens and the same engine locally. It keeps the plan **in
+memory for the session only** — there is no file save/load and no local persistence in the browser
+(see §6).
 
 ## 2. The window at a glance
 
 | Area | What it does |
 |---|---|
-| **Top bar** | Plan name, the four tabs **Plan · Results · Methodology · Help**, the **theme** toggle (dark/light), and the plan actions **Load demo**, **Reset**, **Save**, **Load** |
-| **Status line** | Short feedback for the last action (saved, loaded, errors) |
-| **Plan tab** | Every input as collapsible sections. The tab shows a badge with the number of validation errors |
-| **Results tab** | Key figures and the year-by-year projection once the engine produces one; otherwise an empty state |
-| **Methodology tab** | What the numbers mean and how they are computed (mirrors [`methodology.md`](methodology.md)) |
-| **Help tab** | Short usage help, the demo plan, known limitations, the disclaimer |
+| **Top bar** | **BloodLoss** title · **Plan name** field (edits `plan.name` live) · the four tabs **Plan · Results · Methodology · Help** · the status line (last action's feedback) · a **"N to fix"** warning badge when there are validation errors · **Light/Dark** theme toggle (shows the theme it switches to) · **Load demo** · **Save** · **Load** · **Reset** |
+| **Body** | The active tab |
+| **Footer** | "Planning estimates only — not tax, legal or investment advice." plus the currency symbol, country, start year-month and "Fixed returns" |
 
-The layout adapts to narrow windows (single column, scrollable lists). The dark theme is the
-default; the theme toggle switches to light and is remembered while the app runs.
+The dark theme is the default; **Light/Dark** switches the palette for the session.
+
+**Recompute.** Every valid edit recomputes the projection immediately (`planner.engine` →
+`planner.engine.analyze` for the headline metrics). An invalid edit shows a message under the
+field, leaves the stored value unchanged, and the badge counts it.
 
 ## 3. The Plan tab
 
-Sections are accordions — click a heading to collapse or expand it. All sections start open.
-Each field validates as you type: an invalid entry gets an inline message under the field and the
-Plan tab badge counts it; valid edits recompute immediately.
+Two panes on wide windows (≥ 900 pt): the **inputs** column on the left (scrollable, 500 pt) and
+the **summary** column on the right; on narrow windows they stack into one scroll.
 
-### 3.1 Plan
+The summary column shows the four headline metric cards (§4.1), the **Portfolio balance over
+time** chart (stacked by account + Total), and the hint "Open the Results tab for income, tax and
+year-by-year detail." When the engine returns no rows it shows a "No projection yet" card instead.
 
-- **Name** — the plan's display name.
-- **Country** — United States or Canada. Account kinds must match the country (see §3.4).
-- **Start year / start month** — the first simulated month; this is the plan's "today"
-  (the app never reads the computer clock).
-- **Filing status** — Single, Married filing jointly, Head of household (Single is the supported
-  scope of the first release).
-- **State tax rate** — flat placeholder state tax on ordinary income (percent).
+The inputs are eight collapsible sections. Click a header to collapse or expand it; each header
+shows a short summary (e.g. "Alex · 2026 start · retire at 65", "4 accounts", "3 rules"). List
+rows have an **Add …** button and a **Remove** button.
 
-### 3.2 Household & retirement
+### 3.1 Profile & timeline
 
-- **Member** — name, birth month and year, retirement age, life expectancy, salary (today's
-  dollars) and salary growth (real annual raise on top of inflation). The first member is the
-  primary: ages and retirement/life-expectancy time points refer to it. Add/remove member rows
-  for a household (couple tax workflows are a later slice).
-- **Strategy** — how retirement is triggered:
-  - **Fixed age** — retire at the given age;
-  - **SWR target** — retire at the first point where portfolio × withdrawal rate covers the
-    year's spending and debt payments (sticky once reached).
+- **Country** (United States / Canada) — account kinds must match the country.
+- **Start year** and **Start month (1-12)** — the first simulated month; the plan's "today".
+- **Filing status** (Single / Married filing jointly / Head of household) and **State tax rate %**
+  (flat placeholder state tax).
+- **Member 1** (Add member / Remove): **Name**, **Birth month**, **Birth year**,
+  **Retirement age**, **Life expectancy**, **Salary $/yr** (today's dollars), **Real raise %/yr**.
+  The first member is the primary: ages, retirement and life-expectancy time points, and the
+  simulation horizon refer to it.
+- **Retirement strategy** — **Fixed age** (a retirement age) or **SWR target** (a withdrawal
+  rate). *The engine currently uses only the fixed age; the SWR target falls back to the member's
+  retirement age (planned).*
 
-### 3.3 Money fields
+### 3.2 Accounts
 
-Money inputs accept what you'd type in a spreadsheet: `1,234.56`, `$1,234.56`, `1.5k`, `2M`,
-`950k`, or a blank meaning zero/default. While you type you see your raw text; when the field
-loses focus the value is shown formatted. Percent fields take a percentage number (e.g. `4` for
-4%). Rates/decimals are stored as fractions by the app.
+Cards with **Add account** / **Remove**: **Name**, **Account type** (US: Savings, Taxable
+brokerage, Traditional 401(k)/403(b)/IRA, HSA, Roth 401(k)/403(b)/IRA; Canada: RRSP, Employer
+RRSP, TFSA, RRIF, LIRA, LIF, FHSA, Non-registered), **Balance $**, **Bonds % (0-100)** (the rest
+is stocks; Savings earns the cash return), **Cost basis $** (taxable; blank = the balance),
+**Contribution basis $** (Roth), **Withdraw age** (blank = default by kind), **Return override %**
+(blank = blended from the market assumptions), **Kind** / **Excluded** (disabled) controls.
 
-### 3.4 Accounts
+*Note: the engine does not yet enforce "Withdraw age"; the withdrawal order and tax character are
+the same at every age except for penalties (under 60 / HSA under 65).*
 
-Each account is a card with edit/remove controls; **Add account** appends one. Fields:
+### 3.3 Income streams
 
-- **Name** and **kind** — US: Savings, Taxable brokerage, Traditional 401(k), Traditional 403(b),
-  Traditional IRA, HSA, Roth 401(k), Roth 403(b), Roth IRA. Canada: RRSP, Employer RRSP, TFSA,
-  RRIF, LIRA, LIF, FHSA, Non-registered.
-- **Balance** — current value in today's dollars.
-- **% in bonds** — 0–100; the rest is stocks. Savings ignores it and earns the cash return.
-- **Cost basis** (taxable accounts; defaults to the balance) and **contribution basis** (Roth
-  accounts; direct contributions) — optional; blank means default/unset.
-- **Withdrawal start age** — optional; blank uses the kind's default (60 for 401(k)/403(b)/IRA,
-  65 for HSA, 71 for RRSP/LIRA).
-- **Expected return** — optional accumulation return override; blank uses the allocation and the
-  market assumptions.
-- **Owner** — which member owns the account.
+**Add income** / **Remove**: **Name**, **Income type** (Wages & salary, Social Security, Pension,
+Annuity, Tax-free, Other income, Rental income, Self-employment), **Amount per payment $**,
+**Frequency** (one-time, yearly, quarterly, monthly, biweekly, weekly), **Starts** and **Ends**
+time points (an end left blank means lifelong), **Inflation-adjusted** toggle, **Real growth
+%/yr**, **Withholding %**.
 
-### 3.5 Contribution rules
+Time points are typed/picked as: `Start`, `Retirement`, `LifeExpectancy`, `Age 67`, or
+`Date 2030-01`.
 
-Ordered rules that decide where each month's surplus goes. **Add rule** appends one; rule fields:
+### 3.4 Expenses & spending
 
-- **Rank** — the order rules apply in (lower first).
-- **Account** — which account to fund.
-- **Amount type** — **Dollar amount** (an annual dollar target, contributed monthly),
-  **% of remaining** (percent of the month's surplus left after earlier rules) or **Unlimited**
-  (as much as statutory limits and the cap allow).
-- **Amount / percent** — the value for the chosen type.
-- **Max balance** — optional cap: the rule stops once the account reaches it.
-- **Income** — optional link to an income stream (salary-linked rules).
-- **Employer** — optional employer formula: **flat % of salary** (non-elective), **match tiers**
-  (rate matched on employee contributions up to a percentage of salary; bounds are cumulative —
-  "100% of the first 3%, 50% of the next 2%" is `1.0 up to 3` then `0.5 up to 5`), and an optional
-  **annual cap** on the match portion.
-- **Leftover** — what to do with surplus no rule claims: **Save** (an automatic extra-savings
-  account) or **Spend** (discretionary spending).
+- **Expense cards** (**Add expense** / **Remove**): **Name**, **Amount per payment $**,
+  **Frequency**, **Starts**/**Ends**, **Inflation-adjusted**, **Real growth %/yr**, **Kind**
+  (Essential / Discretionary; *classification only in M0*).
+- **Retirement spending**: **Spending rule** — **Target withdrawal rate %** (SWR mode, spent on
+  the portfolio at retirement, growing with inflation) or **Annual spending $ (today's dollars)**
+  (Amount mode, grossed up for tax).
+- **Spending changes by age** (**Add change** / **Remove**): **From age** and **Annual amount $**
+  (today's dollars). Steps at or below the retirement age are ignored.
 
-### 3.6 Income streams
+### 3.5 Debts & physical assets
 
-**Add income** adds a row: name, **kind** (Wages & salary, Social Security, Pension, Annuity,
-Tax-free, Other income, Rental income, Self-employment), **amount per payment** (pre-tax),
-**frequency** (one-time, yearly, quarterly, monthly, biweekly, weekly), **start** and **end**
-time points, **inflation-adjusted** toggle (today's dollars that rise with inflation vs a fixed
-nominal payment), **growth** (real growth on top of inflation), **withholding %**, and **owner**.
+- **Debts** (**Add debt** / **Remove**): **Name**, **Balance $**, **APR %**, **Interest**
+  (Simple / Compound), **Compounding** (Daily / Monthly), **Monthly payment $**, **Starts** time
+  point. *M0: the engine accrues monthly interest on the declining balance and capitalises it for
+  both interest types.*
+- **Physical assets** (**Add physical asset** / **Remove**): **Name**, **Asset kind** (Primary
+  residence / Other), **Purchase price $**, **Market value $**, **Real appreciation %/yr**,
+  **Purchased** (time point), **Sold** (blank = never), **Payment** (Cash or Loan: **Down
+  payment $**, **Loan balance $**, **Loan APR %**, **Loan payment $/mo**). *M0: stored and
+  validated, but **not simulated** by the engine yet (no purchase/sale cash flows, appreciation or
+  §121 exclusion).*
 
-### 3.7 Expenses
+### 3.6 Contribution rules
 
-**Add expense** adds a row: name, **amount per payment**, **frequency**, **start**/**end** time
-points, **inflation-adjusted**, **growth**, and **kind** (Essential or Discretionary).
+**Add rule** / **Remove**: **Order (rank)**, **Account** (Choose account), **Amount rule**
+(fixed annual dollar amount / percent of surplus / unlimited), the amount or percent, **Stop at
+balance $**, **Linked income #** (1-based index of an income stream; blank for none), and
+**Employer contribution**: **Flat % of salary**, match tiers (**Match % of your contribution**,
+**Match up to % of salary** — percent points, 6 = 6%, cumulative bound), **Annual match cap $**,
+toggle on/off. **Leftover** — what to do with unclaimed surplus: Save (to the first Savings
+account or an automatic "Extra savings" bucket) or Spend. Rules apply in rank order each month
+while accumulating. Add an account before adding rules.
 
-### 3.8 Debts
+*Units: employer percentages are percent **points** (3 = 3% of salary). Rank order and the
+waterfall run in the engine; drag-reorder is not in the UI yet.*
 
-**Add debt** adds a row: name, **balance**, **APR** (0–40%), **interest type** (simple/compound),
-**compounding** (daily/monthly, for compound), **monthly payment**, and **start** time point.
+### 3.7 Market assumptions
 
-### 3.9 Physical assets
+Nominal annual **Stock total return %**, **Stock yield %**, **Bond total return %**, **Bond
+yield %**, **Cash return %**, **Inflation %** (defaults 7/1.5/4/3.5/3/2.5). Yields cannot exceed
+total returns. The section header shows the current assumptions. Fixed-return simulations use
+these nominal returns; the stochastic and historical modes use the simulation settings below.
 
-**Add asset** adds a row: name, **kind** (Primary residence / Other), **purchase price**,
-optional **market value**, **real annual appreciation** (above inflation), **purchase** and
-optional **sale** time points, and **payment method** — cash, or a loan with **down payment**,
-**loan balance**, **APR** (0–25%) and **monthly payment** (down payment + loan must equal the
-purchase price).
+### 3.8 Tax & simulation
 
-### 3.10 Spending
-
-- **Mode** — **Withdrawal rate** (spend a percentage of the portfolio at retirement, pre-tax) or
-  **Amount** (spend a target amount in today's dollars, after tax, grossed up for taxes).
-- **Withdrawal rate** — used in WithdrawalRate mode (default 4%).
-- **Annual spending** — used in Amount mode.
-- **Spending steps** — in Amount mode, age-based changes: from age *N* spend $*X* (today's
-  dollars). **Add step** appends one.
-
-### 3.11 Market assumptions
-
-Nominal annual **stock return** and **stock yield**, **bond return** and **bond yield**,
-**cash return**, and **inflation** (all defaults present). Yields cannot exceed total returns.
-
-### 3.12 Simulation settings
-
-**Mode** — Fixed returns, Stochastic returns, Historical returns, Monte Carlo stochastic,
-Monte Carlo historical; **seed**; **number of simulations**; optional **historical start year**
-and **historical retirement year** overrides. (Monte Carlo and historical modes are **planned**
-until the engine's providers land; only Fixed returns is in the first slice.)
-
-### 3.13 Time points
-
-Where a start/end field is a time point, choose among: **Start** (plan start), **Retirement**
-(the primary member's retirement month), **Life expectancy** (plan end), a **date** (year and
-month) or an **age** (the primary member's birthday month in the year they reach that age).
-Recurring income and expenses need an end time point (choose Life expectancy for lifelong).
+**Simulation mode** (Fixed returns, Stochastic returns, Historical returns, Monte Carlo
+stochastic, Monte Carlo historical), **Random seed**, **Runs (Monte Carlo)**, **Historical start
+year**, **Historical retirement year**. *M0: the Plan screen always projects fixed returns; the
+other modes are saved with the plan but not computed yet.*
 
 ## 4. The Results tab
 
-*Status: **designed; UI in progress.** The tab reads `planner.engine.project_fixed` and
-`planner.engine.analyze`, which work for fixed-return US projections (M0). Charts and the full
-category tables are later slices — the CLI text report (`planner.cli run`) shows the same yearly
-row data today.*
+Shows the four headline cards, three charts and the year-by-year table for the current plan.
 
-Results shows (from `docs/features.md` FR-130–FR-138):
+### 4.1 Headline cards
 
-- **Key figures** — success, retirement age, years to retirement, portfolio at retirement, final
-  portfolio, bankruptcy age, lifetime taxes and penalties, total shortfall, retirement spending.
-- **Year-by-year table** — one row per year: age, phase, balances, income, expenses,
-  contributions, withdrawals, taxes, shortfall, inflation index.
-- **Charts** — portfolio/net worth over time (and later the other chart views: cash flow, taxes,
-  returns, contributions, withdrawals, Monte Carlo bands).
-- **Warnings** — validation and planning callouts (life expectancy vs retirement age,
-  contribution limit exceeded, portfolio runs out early, missing-input checklist).
-- Every figure is in **nominal dollars**, with a **today's-dollars** equivalent for headline
-  numbers; the rules version (`rules_id`) and return assumptions are shown with the results.
+| Card | Value | Sub-line |
+|---|---|---|
+| **Portfolio at retirement** | total balance at the start of the retirement year (compact, nominal) | "at age N · N years away" |
+| **Lasts to** | "Age N" (no shortfall) or "Runs short" | "no shortfall across the plan" / "shortfall at age N" (red) |
+| **Retirement spending** | retirement spending total | "per year in retirement (nominal)" |
+| **Lifetime taxes** | sum of yearly total tax | "incl. $N penalties" |
 
-## 5. The Methodology tab and Help tab
+With no projection the cards show "–" and "load or edit a plan".
 
-- **Methodology** — a plain-language page generated from the engine's constants showing the
-  rules in effect (brackets and their tax year, standard deduction, RMD table and ages,
-  withdrawal order, assumptions, and what is not modelled). The full reference is
-  [`methodology.md`](methodology.md).
-- **Help** — how to use the app, the known limitations (§7), the disclaimer: BloodLoss is an
-  educational planning tool, **not financial, tax or legal advice**.
+### 4.2 Charts
 
-## 6. Saving, loading and sharing
+- **Portfolio balance over time** — stacked by account (legend lists account names + Total) with
+  a caption of the peak and the year/age range.
+- **Income vs spending by year** — two series, Income and Spending, with the peak per year.
+- **Taxes by year** — total tax per year (nominal), with the peak.
 
-- **Save** writes the whole plan as a pretty-printed JSON file (schema version, timestamp, plan
-  name) — the same document described in [`agent-guide.md`](agent-guide.md) §2. **Load** reads
-  a file back, validates every field and shows readable errors for anything invalid; unknown
-  fields are ignored and older same-version documents fill missing defaults. The file can be
-  edited by hand, kept in version control, or produced by the CLI.
-- Nothing is stored on a server; the plan never leaves your machine unless you copy the file.
-- The browser build has no file dialogs: there Save copies the JSON to the clipboard or
-  downloads it, and Load pastes JSON (to be finalised when `apps/web` lands).
+All charts and amounts are nominal (in today's purchasing power only where stated).
+
+### 4.3 Year-by-year projection table
+
+Columns: **Year, Age, Phase, Balance, Income, Expenses, Taxes, Withdrawals, Shortfall** (compact
+money, nominal). Phase reads "Accumulate", "Retired" or "Shortfall" (bankrupt). A footer line
+summarises lifetime contributions, withdrawals, growth and taxes.
+
+## 5. The Methodology and Help tabs
+
+- **Methodology** — a static summary: how a projection runs (monthly calendar ledger, annual tax
+  settlement Jan–Dec, integer cents and decimal rates), account growth by allocation (bonds/stock/
+  cash, per-account return override), contribution rules and employer formula, withdrawal order
+  and income streams, spending modes and gross-up, year-versioned rules tables (`planner.us` /
+  `planner.ca`), nominal-ledger note, percentage conventions, a "This run" line (years, ages,
+  retirement age, rules id, engine version) and a "Not modelled" note (state-by-state tax beyond
+  the flat state rate, estate/gift tax, AMT, non-fixed return modes on this screen). The full
+  reference with sources is [`methodology.md`](methodology.md).
+- **Help** — getting started (demo plan loads on start; Load demo/Reset; two-pane Plan tab;
+  Results tab contents; Save/Load behaviour), field formats (dollar amounts `25000`, `25,000`,
+  `25k`, blank optional amounts, percentages typed as `4.5`, bond share 0–100, time points, an
+  end left blank means lifelong, contribution rule linking by 1-based income index, invalid
+  entries leave the stored value unchanged and count in the top bar), and notes (planning and
+  education only — not advice; the browser build has no file save/load and no local persistence;
+  nothing leaves your machine either way).
+
+## 6. Saving, loading, resetting
+
+- **Desktop app**: **Save** writes the whole plan as JSON to `~/bloodloss-plan.json` and the
+  status line confirms ("Saved to …"); **Load** reads that file back (validating it; unknown
+  fields are ignored, missing defaults filled, a newer `schema_version` is refused with "That
+  plan was written by a newer version of BloodLoss") and shows "Loaded \"name\"" or "No saved plan
+  at …" / "Could not read that plan file". There is one save slot (no file picker).
+- **Browser build**: Save/Load only show "Saving is available in the desktop app" / "Loading is
+  available in the desktop app". The plan lives in memory for the session.
+- **Load demo** restores the built-in demo plan; **Reset** starts an empty single-member plan.
+- The saved JSON is the same `Plan` document described in [`agent-guide.md`](agent-guide.md) §2 —
+  it can be produced by `planner.cli` (`example`) and edited by hand.
 
 ## 7. Browser build differences
 
-- The browser build runs the same engine compiled to WebAssembly and the same screens; all
-  computation is local.
-- No filesystem access: saving/loading is via download/upload or clipboard.
-- First load needs the page assets; once loaded the app works offline (full PWA install and
-  service-worker caching are a later slice, FR-165).
+- Same screens and the same engine (Wasm); all computation is local.
+- No file save/load and no persistence: the plan is lost when the tab closes.
+- The first load needs `index.html`, the JS host (`apps/web/js/`), `ui.wgsl` and
+  `apps/web/surface.wasm`; after that the app runs in the page.
 
-## 8. Known limitations (what the first usable release does **not** do)
+## 8. Known limitations
 
-- **Not a finished product yet** — see [`features-status.md`](features-status.md) for what
-  actually works today.
-- **US federal only** at first; state tax is a flat placeholder rate; ACA/IRMAA, itemized
-  deductions, credits and benefit rules beyond the documented ones are later slices.
-- **Single member** flow; couple filing (MFJ / even split) and survivor scenarios come later.
-- **Canada** (provincial tax, CPP/OAS) is a later slice.
-- **Monte Carlo and historical backtests** arrive with the engine's providers; only fixed
-  returns is in the first slice.
-- **No bundled market data** — historical datasets must be licensed and attributed first.
-- No sync, accounts, sharing or AI assistant in the core (all optional, later, off by default).
+- **M0 engine only**: fixed-return US federal projections; the other simulation modes are saved
+  but not computed; Monte Carlo/historical are not implemented (`planner.cli mc` exits 3).
+- **Not modelled by the engine yet**: physical assets, the SWR-target retirement trigger,
+  withdrawal-start-age enforcement, multiple members (only the first is simulated), employer
+  money for a Roth 401(k) in a separate pre-tax sub-account, contribution-limit warnings,
+  itemized deductions, credits, IRMAA/ACA, Canada's rules.
+- **Debts**: monthly interest is capitalised for both simple and compound types.
+- **US federal only**; state tax is a flat placeholder rate.
+- **Charts**: three nominal charts on the Results/Plan tabs; fuller chart views and category
+  tables are later slices (see `docs/features-status.md`).
+- **The app is early software** — expect changes; check `docs/features-status.md` for what works.
 - **Not financial, tax or legal advice.**

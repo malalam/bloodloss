@@ -89,9 +89,8 @@ Decoding (`std.json.decode<Plan>`):
 - **Rates**: decimal fractions: `0.05` = 5%. Fields whose name says `percent` or `_percent` are
   0..=100 numbers (`percent_bonds: 20.0` = 20% bonds; `MatchTier.up_to_salary_percent: 6.0` =
   "6% of salary"; `EmployerFormula.flat_salary_percent: 3.0` = "3% of salary"). **Not 0.06** —
-  the engine divides these two by 100. (Heads-up: `planner.core.demo_us()` currently stores
-  0.03/0.05 there, which the engine reads as 0.03%/0.05%; the demo is being fixed. The UI demo
-  uses 6.0 correctly.)
+  the engine divides these two by 100. Example: 3% of salary is `3.0`, not `0.03`
+  (`planner.core.demo_us()` uses 3.0/5.0; the UI demo uses 6.0).
 - **Months**: `start_month`, `birth_month`, `TimePoint.Date.month` are 1..=12.
 - **Ages**: integer years (`u8`). Age at a date is derived from `birth_year`/`birth_month`
   (`planner.core.Member.age_at(member, year, month)`), never stored as a degraded float.
@@ -150,7 +149,7 @@ cents; comments explain fields, they are not part of the file):
       "amount_cents": 6000000,           // $60,000 per payment
       "frequency": "Yearly",             // OneTime|Yearly|Quarterly|Monthly|Biweekly|Weekly
       "start": "Start",                  // TimePoint
-      "end": "Retirement",               // required for recurring streams
+      "end": "Retirement",               // optional; null/omitted = lifelong
       "inflation_adjusted": true,
       "growth_rate": 0.0,
       "kind": "Essential",               // Essential | Discretionary
@@ -286,7 +285,7 @@ field is omitted on decode; "—" means the field is required on decode.
 | `amount_cents` | `i64` | — | per payment, pre-tax; `> 0`. For `Yearly`, the annual amount |
 | `frequency` | `Frequency` | `Yearly` | `OneTime` \| `Yearly` \| `Quarterly` (4) \| `Monthly` (12) \| `Biweekly` (26) \| `Weekly` (52) |
 | `start` | `TimePoint` | `Retirement` | |
-| `end` | `Option<TimePoint>` | `null` | **required for recurring streams** (use `LifeExpectancy` for lifelong); last payment is before this point |
+| `end` | `Option<TimePoint>` | `null` | optional; `null` = lifelong (for every frequency, including recurring ones); the last payment is before this point |
 | `inflation_adjusted` | `bool` | `true` | true: amount is in today's dollars and rises with inflation; false: fixed nominal |
 | `growth_rate` | `f64` | `0.0` | real growth on top of inflation (ignored when `inflation_adjusted` is false) |
 | `withholding_rate` | `f64` | `0.0` | 0..=0.5 (0..50%) |
@@ -302,7 +301,7 @@ field is omitted on decode; "—" means the field is required on decode.
 | `amount_cents` | `i64` | — | per payment; `>= 0` |
 | `frequency` | `Frequency` | `Yearly` | |
 | `start` | `TimePoint` | `Start` | |
-| `end` | `Option<TimePoint>` | `null` | required for recurring expenses |
+| `end` | `Option<TimePoint>` | `null` | optional; `null` = recurring for life (or a single payment for `OneTime`) |
 | `inflation_adjusted` | `bool` | `true` | |
 | `growth_rate` | `f64` | `0.0` | |
 | `kind` | `ExpenseKind` | `Essential` | `Essential` \| `Discretionary` |
@@ -405,14 +404,14 @@ of salary, 5.0 = 5%), `annual_cap_cents` (default `null`; dollar cap on the matc
 | `members` | at least one member (returns immediately if none) |
 | `members[0].birth_year` | current age at start must be 18..=100 |
 | `members[0].life_expectancy` | 50..=110; must be > current age |
-| `members[0].retirement_age` | ≥ current age; must be < `life_expectancy` (when life expectancy > current age) |
+| `members[0].retirement_age` | must not be beyond `life_expectancy` (`retirement_age <= life_expectancy`); a retirement age at or below the current age means **already retired** and is allowed (FR-012) |
 | `members[0].salary_cents` | ≥ 0 |
 | `start_month` | 1..=12 |
 | `accounts` | id not empty; no duplicate account id |
 | `account <id>` | balance ≥ 0; `percent_bonds` 0..=100; kind matches country; cost basis 0..=balance; contribution basis 0..=balance |
 | `incomes` | no duplicate income id |
-| `income <id>` | `amount_cents` > 0; withholding 0..=0.5; recurring income (`frequency != OneTime`) must have an `end` |
-| `expense <id>` | amount ≥ 0; recurring expense must have an `end` |
+| `income <id>` | `amount_cents` > 0; withholding 0..=0.5 |
+| `expense <id>` | amount ≥ 0 |
 | `debt <id>` | balance ≥ 0; APR 0..=0.4; monthly payment ≥ 0 |
 | `asset <id>` | purchase price > 0; loan: down ≥ 0, loan > 0, down + loan = price, APR 0..=0.25, payment > 0 |
 | `contribution_rules` | no duplicate rule id |
@@ -757,7 +756,7 @@ The trait/function names are the engine owner's decision; watch `planner.engine`
 | `str has no +` | Blood strings don't concatenate with `+`: use interpolation `"${a}${b}"` or `let s = a.clone(); s.push(b)`. |
 | `no method .<name> on <type>` | Check the real signature with `blood show <Type> --docs` or `blood map <pkg> --sig`. |
 | `no method 'mut'` / `let mut` syntax error | Locals are mutable by default in Blood: write `let x = 1`. |
-| Validation issue returned from `validate` | See the message and the `field` path (it is a human-readable message such as `Retirement age must be at least the current age`); fix the plan field named. |
+| Validation issue returned from `validate` | See the message and the `field` path (e.g. `Life expectancy must be greater than current age`); fix the plan field named. |
 
 More Blood pitfalls (ownership, `needs`/`fails` order, `pub` on fields, `@derive`) are in
 `docs/development.md` and `docs/working-agreement.md`.

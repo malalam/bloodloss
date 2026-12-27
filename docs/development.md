@@ -70,9 +70,10 @@ announced to the lead and reflected in docs.
 | Re-run failures | `blood test --failed` |
 | Slowest tests / test output | `blood test --slowest 5`, `blood test --show-output` |
 | Trace one test | `blood test --trace "validation catches bad input"` |
-| Build the native app | `blood build -o bloodloss` (entry in `apps/native`) |
+| Build the native app | `scripts/build-native.sh` → `./bloodloss-native` (or in `apps/native`: `blood pkg lock && blood build -o ../../bloodloss-native`) |
 | Run a workspace program | `blood run planner.cli.main -- <args>` (from the package folder: `blood run -- <args>`) |
-| Build web Wasm | `blood build apps/web.surface --cdylib --target wasm32-unknown-unknown -o apps/web/dist/surface.wasm` |
+| Build web Wasm | `scripts/build-web.sh` → `apps/web/surface.wasm` (runs `blood pkg lock`; `blood build bloodloss.web --cdylib --target wasm32-unknown-unknown -o apps/web/surface.wasm`) |
+| Serve the web build | `scripts/serve-web.sh [port]` → `http://localhost:8080/` (python3 http.server over `apps/web`) |
 | Build a CLI binary | `blood build planner.cli.main -o bloodloss-cli` |
 | Signature / docs of a symbol | `blood show planner.core.Plan --docs` |
 | Package outline | `blood map packages/core --outline` |
@@ -134,28 +135,33 @@ More: `/tmp/bloodref/blood/skills/blood/SKILL.md` and `docs/guide/traps.md`.
 ### Native (desktop)
 
 ```sh
-blood build -o bloodloss          # uses the workspace's apps/native entry (ui.app.run)
-./bloodloss
+scripts/build-native.sh     # -> ./bloodloss-native (macOS arm64; Linux; Windows experimental)
+./bloodloss-native
 ```
 
-A Blood UI app is `draw: (S, mut ui.View<Msg>) -> ()` + `on: (mut S, move Msg, mut ui.Cmds<Msg>) -> ()`
-run by `ui.app.run(title, w, h, state, draw, on)` inside `provide { ui.WindowHost } { ... }`.
-UI packages declare the Blood `ui` dependency with `allow_ffi: true` and the callback
-(see `docs/guide/ui.md`); after changing deps run `blood pkg lock`.
-See `docs/user-guide.md` for what the screens do.
+The script runs `blood pkg lock` and `blood build -o "$root/bloodloss-native"` in `apps/native`
+(entry `bloodloss.app.main`). A Blood UI app is `draw: (S, mut ui.View<Msg>) -> ()` +
+`on: (mut S, move Msg, mut ui.Cmds<Msg>) -> ()` run by `ui.app.run(title, w, h, state, draw, on)`
+inside `provide { ui.WindowHost } { ... }`. `apps/native/main.blood` wraps `planner.ui.draw` /
+`planner.ui.on` and wires **Save**/**Load** to `~/bloodloss-plan.json` with `std.sys.Fs`. UI
+packages declare the Blood `ui` dependency with `allow_ffi: true` and the callback (see
+`docs/guide/ui.md`); `package.lock` is committed at the repo root — after changing deps run
+`blood pkg lock`. See `docs/user-guide.md` for what the screens do.
 
 ### Web (Wasm)
 
 ```sh
-scripts/build-web.sh     # builds apps/web/dist/surface.wasm + index.html assets (thing3)
-scripts/serve-web.sh     # serve apps/web/dist locally
+scripts/build-web.sh     # builds apps/web/surface.wasm
+scripts/serve-web.sh     # serves apps/web at http://localhost:8080/
 ```
 
 The underlying Blood command is
-`blood build <wasm-export-namespace> --cdylib --target wasm32-unknown-unknown -o apps/web/dist/surface.wasm`;
-the web package uses `ui.web` and the host JS calls the exported surface. The build output is
-git-ignored (`*.wasm`, `apps/web/dist/`). See `docs/guide/ui.md` (iOS/Web: `ui.App<Msg>` +
-`ui.web.Surface<Msg>`) and `pkg/ui/examples` for a working pattern.
+`blood build bloodloss.web --cdylib --target wasm32-unknown-unknown -o apps/web/surface.wasm`.
+`apps/web/` holds the committed page: `index.html`, `surface.blood` (15 exported ABI functions:
+`open_surface`, `step_surface`, `edit_surface`, `read_surface_*`), `js/` (host, renderer, ABI,
+editor, window, `ui.wgsl` shader). Only `surface.wasm` is built and it is git-ignored
+(`*.wasm`, `apps/web/dist/`). The browser build keeps the plan in memory only. See
+`docs/guide/ui.md` (iOS/Web: `ui.App<Msg>` + `ui.web.Surface<Msg>`) and `pkg/ui/examples`.
 
 ## 7. Documentation workflow
 

@@ -58,21 +58,24 @@ blood test           # run every test
 ### Build and run the native app (macOS / Windows)
 
 ```sh
-blood build -o bloodloss    # builds apps/native -> ./bloodloss
-./bloodloss
+scripts/build-native.sh     # builds ./bloodloss-native (apps/native, ui.app.run)
+./bloodloss-native
 ```
 
-*Status: `apps/native` does not exist yet — `blood build` fails until the UI owner lands it
-(see `docs/features-status.md`).*
+(or from `apps/native`: `blood pkg lock && blood build -o ../../bloodloss-native`).
+The demo plan loads on start; **Save** writes `~/bloodloss-plan.json`, **Load** reads it back.
+*Status: the app builds and the UI headless tests run (`blood test packages/ui`); Windows native
+is experimental in Blood. See [`docs/user-guide.md`](docs/user-guide.md).*
 
 ### Browser build (Wasm)
 
 ```sh
-scripts/build-web.sh        # builds apps/web/dist/surface.wasm + page assets
-scripts/serve-web.sh        # serves apps/web/dist on http://localhost:8080
+scripts/build-web.sh        # builds apps/web/surface.wasm (bloodloss.web -> wasm32)
+scripts/serve-web.sh        # serves apps/web at http://localhost:8080/ (port optional)
 ```
 
-*Status: planned (`apps/web`, `scripts/`); not in the repository yet.*
+Same screens and engine in the browser; the plan stays in memory (no save/load in the browser).
+*Status: `apps/web` (host JS, index.html, surface.blood) is on `main`.*
 
 ### Run the CLI
 
@@ -138,11 +141,12 @@ browser (Wasm); light/dark theme.
 | `packages/engine` | `planner.engine` | Projection engine: monthly loop, withdrawals, RMDs, settlement, fixed return provider, `analyze` metrics | **M0 works** (23 tests); Monte Carlo/historical planned |
 | `packages/us` | `planner.us` | US federal rules and versioned tables (`settle`, `rmd_start_age`, `rmd_divisor`, `contribution_limit`, `early_penalty_rate`) | **works** (30 tests) |
 | `packages/ca` | `planner.ca` | Canada federal/provincial rules, CPP/OAS | placeholder |
-| `packages/ui` | `planner.ui` | Shared screens (`draw(s, v)` / `on(s, msg, cmds)`) | in progress |
+| `packages/ui` | `planner.ui` | Shared screens (`draw(s, v)` / `on(s, msg, cmds)`), state, forms with validation, results cards/charts/table | **on main**; 19 headless tests (1 failing at `242d17b`) |
 | `packages/cli` | `planner.cli` | CLI: plan JSON in, projection/CSV out | **works** (`validate`, `run`, `example`, `export-csv`; `mc` exits 3) |
-| `apps/native` | `bloodloss.app` | Native desktop entry (`ui.app.run`) | planned |
-| `apps/web` | `bloodloss.web` | Wasm exports + `index.html` + host JS | planned |
-| `fixtures/`, `packages/qa` | `planner.qa` | Independent oracle fixtures (`fixtures/<name>/{plan,expected}.json`), invariants | 7 fixtures + invariant tests (3 fixture mismatches open at `e509bf7`) |
+| `apps/native` | `bloodloss.app` | Native desktop entry (`ui.app.run`), Save/Load to `~/bloodloss-plan.json` | **on main** |
+| `apps/web` | `bloodloss.web` | Wasm exports (`surface.blood`) + `index.html` + JS host (`js/`) + `ui.wgsl` | **on main** |
+| `scripts/` | — | `build-native.sh`, `build-web.sh`, `serve-web.sh` | **on main** |
+| `fixtures/`, `packages/qa` | `planner.qa` | Independent oracle fixtures (`fixtures/<name>/{plan,expected}.json`), invariants | 7 fixtures + invariant tests (3 fixture mismatches open at `242d17b`) |
 | `docs/` | — | Specifications, guides, methodology, status | see below |
 | `ARCHITECTURE.md`, `DECISIONS.md` | — | Design record (architect) | current draft |
 
@@ -172,10 +176,11 @@ browser (Wasm); light/dark theme.
 | US federal 2026 tax rules (brackets, standard deduction, LTCG stacking, NIIT, Social Security, capital losses, FICA, flat state placeholder, RMDs, contribution limits, early penalties) | **Works** — 30 tests in `packages/us` |
 | Projection engine M0 (fixed returns, monthly ledger, annual settlement, withdrawals, RMDs, metrics) | **Works** — 23 tests in `packages/engine`; physical assets, SWR-target trigger, withdrawal-start-age enforcement and multi-member not in M0 |
 | CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`) | **Works** — 27 tests in `packages/cli`; `mc` exits 3 |
-| UI (native + web) | **In progress** — not on `main` yet |
+| UI: screens, native app, browser build | **On `main`** — 19 headless UI tests (1 failing at `242d17b`); native build via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
+| QA fixtures + invariants | **On `main`** — 7 fixtures + SS tax cases; 3 fixture mismatches open at `242d17b` |
 | Monte Carlo / stochastic / historical providers | **Not started** |
 | Canadian rules | **Empty package** (`planner.ca`) |
-| QA fixtures, parity, invariants | **Not started** (unit tests only) |
+| `blood test` on `main` (`242d17b`) | 123 passed, 4 failed, 2 skipped (127 picked) |
 
 ## Known limitations
 

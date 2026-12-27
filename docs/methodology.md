@@ -11,9 +11,10 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[implemented]** = code exists and is covered by passing tests (the test file is named);
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
-> Last review: commit `8384d2e`. `blood test` → 87 passed (core 7, us 30, engine 23, cli 27).
-> Implemented: `planner.core`, `planner.us` (US federal 2026), `planner.engine` M0 (fixed-return
-> monthly projection, withdrawals, RMDs, tax settlement, `analyze`), `planner.cli`.
+> Last review: commit `242d17b`. `blood test` → 127 picked: 123 passed, 4 failed (3 QA fixtures +
+> 1 UI test), 2 skipped. Implemented: `planner.core`, `planner.us` (US federal 2026),
+> `planner.engine` M0 (fixed-return monthly projection, withdrawals, RMDs, tax settlement,
+> `analyze`), `planner.cli`, `planner.ui` + `apps/native` + `apps/web`.
 > Not implemented yet: stochastic/Monte Carlo/historical return providers, physical assets,
 > Canada (`planner.ca`), SWR-target retirement trigger, withdrawal-start-age eligibility,
 > multi-member households — see §2.6 and `docs/features-status.md`.
@@ -302,10 +303,9 @@ Paid only while not retired and monthly salary > 0, on a rule with `employer: So
 Employer money is added to the same account as the employee's (balance, `AccountYear.employer_cents`,
 `YearRow.contributions_cents`); it adds to the cost basis only for taxable accounts.
 
-> **Units:** `up_to_salary_percent` and `flat_salary_percent` are **percent numbers** — 6.0 means
-> "6% of salary" — because the engine divides them by 100. `planner.core.demo_us()` currently
-> stores `0.03`/`0.05` (which the engine reads as 0.03%/0.05%); the UI demo uses 6.0 correctly.
-> Reported to the lead; the core demo is to be fixed. `docs/agent-guide.md` §2.4 has been updated.
+> **Units:** `up_to_salary_percent` and `flat_salary_percent` are **percent points** — 6.0 means
+> "6% of salary" — because the engine divides them by 100. `planner.core.demo_us()` and the UI
+> demo use this convention (3.0/5.0 and 6.0).
 
 ### 5.4 Leftover rule
 
@@ -786,6 +786,7 @@ single-401k-contribution-growth, retirement-spend-down-order, rmd, capital-gains
 employer-match, shortfall-bankruptcy, plus ss-taxation cases) and row-level invariants in
 `packages/qa/` (`qa_tests.blood`: no negative balances, conservation, determinism, settlement
 passes; Monte Carlo repeatability skipped until the multi-run entry point exists). Unit suites:
-core 7, us 30, engine 23, cli 27. At commit `e509bf7` `blood test` reports 105 passed, 3 failed
-(QA fixtures retirement-spend-down-order, shortfall-bankruptcy, zero-return-savings-drawdown —
-open engine/QA discrepancy), 2 skipped. See `docs/features-status.md` for the FR-by-FR status.
+core 7, us 30, engine 23, cli 27, ui 19. At commit `242d17b` `blood test` reports 123 passed, 4
+failed (QA fixtures retirement-spend-down-order, shortfall-bankruptcy,
+zero-return-savings-drawdown; UI test "a plan with no rows shows the empty projection note"),
+2 skipped. See `docs/features-status.md` for the FR-by-FR status.
