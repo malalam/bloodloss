@@ -65,6 +65,23 @@ pub fn validate(plan: Plan) -> Vec<Issue> {
         if a.contribution_basis_cents is .Some(cb) && cb < 0 {
             issues.push(issue("account ${a.id}", "Contribution basis cannot be negative"))
         }
+        if a.contribution_end_age is .Some(ce) && (ce < 18 || ce > 110) {
+            issues.push(issue("account ${a.id}", "Contribution end age must be between 18 and 110"))
+        }
+    }
+    // withdrawal strategy (FR-073): a custom order must name existing account ids, no duplicates.
+    match plan.withdrawal_strategy {
+        .Custom { order } => {
+            let seen: Vec<str> = []
+            for id in order {
+                if seen.contains(id) { issues.push(issue("withdrawal_strategy", "Duplicate account id in custom order: ${id}")) }
+                seen.push(id.clone())
+                let found = false
+                for a in plan.accounts { if a.id == id { found = true } }
+                if !found { issues.push(issue("withdrawal_strategy", "Unknown account id in custom order: ${id}")) }
+            }
+        }
+        _ => { }
     }
     // incomes
     let income_ids: Vec<str> = []

@@ -90,6 +90,24 @@ pub enum SimulationMode {
     MonteCarloHistorical,
 }
 
+/// How the engine draws money from the portfolio to fund a need (FR-073). RMD / RRIF minimum
+/// withdrawals are always taken first, whatever the strategy.
+@derive(Show, std.Json)
+pub enum WithdrawalStrategy {
+    /// Country default tax-aware order (US FR-071, CA FR-072), bracket fill included.
+    Default,
+    /// Pre-tax / registered accounts first, then tax-free, then taxable, then cash, then HSA.
+    TaxDeferredFirst,
+    /// Cash first, then taxable (pro-rata gains), then tax-deferred, then tax-free, then HSA.
+    TaxableFirst,
+    /// Tax-free (Roth / TFSA) first, then tax-deferred, then taxable, then cash, then HSA.
+    RothFirst,
+    /// Every enabled account contributes its pro-rata share of the need by balance.
+    Proportional,
+    /// Draw these account ids in this order first, then anything left in account order.
+    Custom { order: Vec<str> },
+}
+
 /// How a contribution rule draws money for one account.
 @derive(Copy, Eq, Show, std.Json)
 pub enum ContributionAmount {
@@ -171,6 +189,14 @@ pub struct Account {
     pub withdrawal_start_age: Option<u8> = .None,
     /// Accumulation return override; when unset the account's allocation drives its return.
     pub expected_return: Option<f64> = .None,
+    /// Stop contributions to this account once the primary member's age (whole years, at the
+    /// contribution month) reaches this age (FR-013). None = contributions continue while
+    /// employed. Employee and employer contributions to the account stop together.
+    pub contribution_end_age: Option<u8> = .None,
+    /// Roth 401(k) / Roth 403(b) only (FR-026): false (default) = employer contributions go to
+    /// a generated pre-tax sub-account "<name> - employer (pre-tax)"; true = employer money is
+    /// Roth and stays in this account.
+    pub employer_contributions_roth: bool = false,
     pub owner: u8 = 0,
     pub disabled: bool = false,
 }
@@ -318,6 +344,9 @@ pub struct Plan {
     pub debts: Vec<Debt> = [],
     pub physical_assets: Vec<PhysicalAsset> = [],
     pub contribution_rules: Vec<ContributionRule> = [],
+    /// Drawdown order for discretionary needs (FR-073). Default = the country's tax-aware
+    /// order; see WithdrawalStrategy for the alternatives.
+    pub withdrawal_strategy: WithdrawalStrategy = .Default,
     pub leftover: LeftoverRule = .Save,
     pub spending: SpendingSettings = SpendingSettings {},
     pub market: MarketAssumptions = MarketAssumptions {},

@@ -75,7 +75,13 @@ fn build_ca_facts(st: Sim, plan: planner.core.Plan, year: i32) -> planner.ca.Tax
         capital_loss_carryover_in_cents: st.carry_loss,
         cpp_cents: st.ytd.cpp,
         oas_cents: st.ytd.oas,
-        prior_year_income_cents: st.prev_year_net_income,
+        // OAS recovery tax prior-year income: the previous settled year's net income, or the
+        // plan's initial prior-year income in the first simulated year (None -> planner.ca
+        // falls back to the current year's net income).
+        prior_year_income_cents: match st.prev_year_net_income {
+            .Some(v) => .Some(v),
+            .None => plan.tax.prior_year_income_cents,
+        },
         inflation_index: std.f64.pow(1.0 + plan.market.inflation, exp_years),
     }
 }

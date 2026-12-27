@@ -500,6 +500,93 @@ fn bracket_fill_room(st: Sim, plan: planner.core.Plan, year: i32, cap: i64) -> i
 }
 
 // ---------------------------------------------------------------------------------------------
+// Funding a need — drawdown strategies (FR-073)
+// ---------------------------------------------------------------------------------------------
+
+/// Non-default drawdown orders. RMD / RRIF minimum withdrawals were already taken at the
+/// start of the tax year; these orders replace the country default for everything else and do
+/// NOT bracket-fill (bracket fill is part of the Default tax-aware order).
+///  - TaxDeferredFirst: pre-tax/registered -> tax-free -> taxable -> cash -> HSA -> rest
+///  - TaxableFirst:     cash -> taxable -> pre-tax/registered -> tax-free -> HSA -> rest
+///  - RothFirst:        tax-free -> pre-tax/registered -> taxable -> cash -> HSA -> rest
+///  - Proportional:     every enabled account contributes its pro-rata share of the need
+///  - Custom { order }: the listed account ids in order, then anything left in account order
+fn fund_by_strategy(mut st: Sim, plan: planner.core.Plan, need: i64, age: u8) -> i64 {
+    let raised: i64 = 0
+    if plan.withdrawal_strategy is .TaxDeferredFirst {
+        raised += take_group(mut st, plan, planner.core.TaxTreatment.Pretax, need - raised, age)
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Roth, need - raised, age) }
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Taxable, need - raised, age) }
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Cash, need - raised, age) }
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Hsa, need - raised, age) }
+        if raised < need { raised += take_everything(mut st, plan, need - raised, age) }
+        return raised
+    }
+    if plan.withdrawal_strategy is .TaxableFirst {
+        raised += take_group(mut st, plan, planner.core.TaxTreatment.Cash, need - raised, age)
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Taxable, need - raised, age) }
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Pretax, need - raised, age) }
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Roth, need - raised, age) }
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Hsa, need - raised, age) }
+        if raised < need { raised += take_everything(mut st, plan, need - raised, age) }
+        return raised
+    }
+    if plan.withdrawal_strategy is .RothFirst {
+        raised += take_group(mut st, plan, planner.core.TaxTreatment.Roth, need - raised, age)
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Pretax, need - raised, age) }
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Taxable, need - raised, age) }
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Cash, need - raised, age) }
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Hsa, need - raised, age) }
+        if raised < need { raised += take_everything(mut st, plan, need - raised, age) }
+        return raised
+    }
+    if plan.withdrawal_strategy is .Proportional {
+        return take_proportional(mut st, plan, need, age)
+    }
+    if plan.withdrawal_strategy is .Custom { order } {
+        for k in 0..order.len() {
+            if raised >= need { break }
+            for i in 0..plan.accounts.len() {
+                if raised >= need { break }
+                if plan.accounts[i].disabled { continue }
+                if plan.accounts[i].id == order[k] {
+                    raised += take(mut st, plan, i, need - raised, age)
+                    break
+                }
+            }
+        }
+        if raised < need { raised += take_everything(mut st, plan, need - raised, age) }
+        return raised
+    }
+    raised
+}
+
+/// Proportional withdrawal: each enabled account contributes its share of the need by balance
+/// (snapshot at the start of the withdrawal): share_i = round(need x balance_i / total). Any
+/// rounding remainder is drawn in account order.
+fn take_proportional(mut st: Sim, plan: planner.core.Plan, need: i64, age: u8) -> i64 {
+    let total: i64 = 0
+    let snapshot: Vec<i64> = Vec.with_capacity(st.slots.len())
+    for i in 0..st.slots.len() {
+        let b = if slot_enabled(plan, i) { imax(st.slots[i].balance, 0) } else { 0 }
+        snapshot.push(b)
+        total += b
+    }
+    if total <= 0 { return 0 }
+    let raised: i64 = 0
+    for i in 0..st.slots.len() {
+        if raised >= need { break }
+        let b = snapshot[i]
+        if b <= 0 { continue }
+        let share = round_cents(need.to_f64() * (b.to_f64() / total.to_f64()))
+        if share <= 0 { continue }
+        raised += take(mut st, plan, i, imin(share, need - raised), age)
+    }
+    if raised < need { raised += take_everything(mut st, plan, need - raised, age) }
+    raised
+}
+
+// ---------------------------------------------------------------------------------------------
 // Funding a need
 // ---------------------------------------------------------------------------------------------
 
@@ -520,6 +607,9 @@ fn bracket_fill_room(st: Sim, plan: planner.core.Plan, year: i32, cap: i64) -> i
 fn fund_need(mut st: Sim, plan: planner.core.Plan, need: i64, age: u8, retired: bool, year: i32) -> i64 {
     if need <= 0 { return 0 }
     let raised: i64 = 0
+    if !(plan.withdrawal_strategy is .Default) {
+        return fund_by_strategy(mut st, plan, need, age)
+    }
     if plan.country == planner.core.Country.Ca {
         // Canada (FR-072): RRIF/LIF minimums were taken at the start of the tax year; then
         // fill the first federal bracket (14%) with registered withdrawals (never more than the
@@ -759,6 +849,9 @@ fn run_contributions(mut st: Sim, plan: planner.core.Plan, cash: i64, age: u8, y
         }
         if slot_i < 0 { continue }
         let s = slot_i.to_u64()
+        // FR-013: contributions to this account stop once the primary's age reaches the
+        // account's contribution end age (employee and employer together).
+        if plan.accounts[s].contribution_end_age is .Some(ce) { if age >= ce { continue } }
         let kind = plan.accounts[s].kind
         let tr = kind.tax_treatment()
 
@@ -846,11 +939,18 @@ fn run_contributions(mut st: Sim, plan: planner.core.Plan, cash: i64, age: u8, y
             if e > 0 {
                 if f.annual_cap_cents is .Some(cap) { e = imin(e, imax(0, cap - st.employer_ytd[ri])) }
             }
+            // FR-026: employer money on a Roth 401(k)/403(b) goes to the generated pre-tax
+            // sub-account ("<id>~employer") unless employer_contributions_roth is set.
+            let es: u64 = if (kind == planner.core.AccountKind.Roth401k || kind == planner.core.AccountKind.Roth403b) && !plan.accounts[s].employer_contributions_roth {
+                employer_slot(plan, s)
+            } else {
+                s
+            }
             if e > 0 {
-                st.slots[s].balance += e
-                st.slot_ytd[s].employer += e
+                st.slots[es].balance += e
+                st.slot_ytd[es].employer += e
                 st.employer_ytd[ri] += e
-                if tr == planner.core.TaxTreatment.Taxable { st.slots[s].basis += e }
+                if es < plan.accounts.len() && plan.accounts[es].kind.tax_treatment() == planner.core.TaxTreatment.Taxable { st.slots[es].basis += e }
             }
         }
     }
@@ -1282,14 +1382,70 @@ pub fn project_with_rates_detailed(plan: planner.core.Plan, rates: Vec<MonthRetu
     run_projection(plan, rates, tb)
 }
 
+/// Id of the generated pre-tax employer sub-account for a Roth 401(k)/403(b): "<id>~employer".
+pub fn sub_account_id(account_id: str) -> str {
+    let out = account_id.clone()
+    out.push("~employer")
+    out
+}
+
+/// Name of the generated pre-tax employer sub-account: "<name> - employer (pre-tax)".
+pub fn sub_account_name(account_name: str) -> str {
+    let out = account_name.clone()
+    out.push(" - employer (pre-tax)")
+    out
+}
+
+/// Index (in the expanded plan) of the pre-tax sub-account that receives employer money for
+/// the Roth 401(k)/403(b) at `slot`; falls back to `slot` when no sub-account exists.
+fn employer_slot(plan: planner.core.Plan, slot: u64) -> u64 {
+    if slot >= plan.accounts.len() { return slot }
+    let want = sub_account_id(plan.accounts[slot].id)
+    for a in 0..plan.accounts.len() {
+        if plan.accounts[a].id == want { return a }
+    }
+    slot
+}
+
+/// Expand a plan for the engine (FR-026): for every enabled Roth 401(k)/403(b) account that
+/// has an enabled contribution rule with an employer formula and
+/// `employer_contributions_roth == false`, a pre-tax sub-account "<name> - employer (pre-tax)"
+/// (id "<id>~employer", kind Traditional 401(k)/403(b), balance 0) is appended so employer
+/// money is taxed when withdrawn and is RMD-eligible. Plans without such accounts are returned
+/// unchanged. Projection rows use this expanded account list: the auto Extra savings bucket
+/// stays at index plan.accounts.len() and the generated sub-accounts follow it
+/// (plan.accounts.len() + 1 + k).
+pub fn preprocess_plan(plan: planner.core.Plan) -> planner.core.Plan {
+    let out = plan.clone()
+    for i in 0..plan.accounts.len() {
+        let a = plan.accounts[i]
+        if a.disabled { continue }
+        if a.kind != planner.core.AccountKind.Roth401k && a.kind != planner.core.AccountKind.Roth403b { continue }
+        if a.employer_contributions_roth { continue }
+        let needs = false
+        for r in 0..plan.contribution_rules.len() {
+            if plan.contribution_rules[r].disabled { continue }
+            if plan.contribution_rules[r].account_id != a.id { continue }
+            if plan.contribution_rules[r].employer is .Some(_) { needs = true }
+        }
+        if needs {
+            let k = if a.kind == planner.core.AccountKind.Roth401k { planner.core.AccountKind.Traditional401k } else { planner.core.AccountKind.Traditional403b }
+            out.accounts.push(planner.core.Account { id: sub_account_id(a.id), name: sub_account_name(a.name), kind: k, balance_cents: 0 })
+        }
+    }
+    out
+}
+
 /// The simulation loop itself. Assumes the plan country is supported and `rates.len() >= n_months`.
 pub fn run_projection(plan: planner.core.Plan, rates: Vec<MonthReturns>, tb: Timebase) -> DetailedProjection {
-    let st = sim_init(plan)
+    // FR-026: Roth 401(k)/403(b) employer money goes to a generated pre-tax sub-account.
+    let lp = preprocess_plan(plan)
+    let st = sim_init(lp)
     let n = tb.n_months
     if n > 0 {
         loop (t: u64 = 0) {
             if t >= n { break }
-            step_month(mut st, plan, rates, t)
+            step_month(mut st, lp, rates, t)
             continue(t + 1)
         }
     }

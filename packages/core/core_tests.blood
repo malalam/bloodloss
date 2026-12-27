@@ -100,3 +100,29 @@ test "validate canada benefit fields" {
     assert fields.contains("members[0].cpp_amount_at_65_cents")
     assert fields.contains("members[0].oas_amount_at_65_cents")
 }
+
+test "validate withdrawal strategy and contribution end age" {
+    let m = planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: 90 }
+    let acct = planner.core.Account { id: "a", name: "A", kind: .Savings, contribution_end_age: .Some(17) }
+    let plan = planner.core.Plan {
+        members: [m],
+        accounts: [acct],
+        withdrawal_strategy: .Custom { order: ["a", "a", "missing"] },
+    }
+    let issues = planner.core.validate(plan)
+    let fields = ""
+    for i in issues { fields.push("${i.field}:${i.message};") }
+    assert fields.contains("Contribution end age must be between 18 and 110")
+    assert fields.contains("Duplicate account id in custom order: a")
+    assert fields.contains("Unknown account id in custom order: missing")
+    // A valid custom order (existing ids, no duplicates) passes.
+    let ok = planner.core.Plan {
+        members: [planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: 90 }],
+        accounts: [
+            planner.core.Account { id: "a", name: "A", kind: .Savings, contribution_end_age: .Some(60) },
+            planner.core.Account { id: "b", name: "B", kind: .TaxableBrokerage },
+        ],
+        withdrawal_strategy: .Custom { order: ["b", "a"] },
+    }
+    assert planner.core.validate(ok).len() == 0
+}
