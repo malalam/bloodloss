@@ -247,6 +247,7 @@ field is omitted on decode; "—" means the field is required on decode.
 | `physical_assets` | `Vec<PhysicalAsset>` | `[]` | |
 | `contribution_rules` | `Vec<ContributionRule>` | `[]` | applied in ascending `rank` |
 | `leftover` | `LeftoverRule` | `Save` | `Save` \| `Spend` |
+| `withdrawal_strategy` | `WithdrawalStrategy` | `Default` | FR-073: `Default` (country order) \| `TaxDeferredFirst` \| `TaxableFirst` \| `RothFirst` \| `Proportional` \| `Custom { order: [account ids] }` (JSON: `"Proportional"` or `{"Custom":{"order":["a1","a2"]}}`); minimums always come first |
 | `spending` | `SpendingSettings` | see below | |
 | `market` | `MarketAssumptions` | see below | |
 | `tax` | `TaxSettings` | see below | |
@@ -283,6 +284,8 @@ field is omitted on decode; "—" means the field is required on decode.
 | `withdrawal_start_age` | `Option<u8>` | `null` | null = kind default (`AccountKind.default_withdrawal_age`: 60 for 401k/403b/IRA, 65 HSA, 71 RRSP/LIRA) |
 | `expected_return` | `Option<f64>` | `null` | accumulation return override; null = allocation + market assumptions |
 | `owner` | `u8` | `0` | index into `members` |
+| `contribution_end_age` | `Option<u8>` | `null` | FR-013: stop employee + employer contributions once the primary member's whole-year age at the contribution month reaches this (18..=110); `null` = continue while employed |
+| `employer_contributions_roth` | `bool` | `false` | Roth 401(k)/403(b) only (FR-026): false = employer money goes to a generated pre-tax sub-account (`<id>~employer`, named `<name> - employer (pre-tax)`); true = stays in this Roth account |
 | `disabled` | `bool` | `false` | |
 
 `AccountKind` → tax treatment (`AccountKind.tax_treatment()`):
@@ -411,6 +414,7 @@ of salary, 5.0 = 5%), `annual_cap_cents` (default `null`; dollar cap on the matc
 |---|---|---|---|
 | `tax.filing_status` | `FilingStatus` | `Single` | `Single` \| `MarriedFilingJointly` \| `HeadOfHousehold` |
 | `tax.state_tax_rate` | `f64` | `0.0` | flat placeholder state tax on ordinary income after the federal standard deduction |
+| `tax.prior_year_income_cents` | `Option<i64>` | `null` | Canada: prior-year net income for year 1's OAS recovery tax (later years use the previous settled year's net income; null → planner.ca falls back to the current year) |
 | `simulation.mode` | `SimulationMode` | `FixedReturns` | `FixedReturns` \| `StochasticReturns` \| `HistoricalReturns` \| `MonteCarloStochastic` \| `MonteCarloHistorical` |
 | `simulation.seed` | `u64` | `9521` | 1..99999 |
 | `simulation.sims` | `u32` | `500` | 1..10000 |
@@ -431,7 +435,8 @@ of salary, 5.0 = 5%), `annual_cap_cents` (default `null`; dollar cap on the matc
 | `members[0].salary_cents` | ≥ 0 |
 | `start_month` | 1..=12 |
 | `accounts` | id not empty; no duplicate account id |
-| `account <id>` | balance ≥ 0; `percent_bonds` 0..=100; kind matches country; cost basis 0..=balance; contribution basis 0..=balance |
+| `account <id>` | balance ≥ 0; `percent_bonds` 0..=100; kind matches country; cost basis 0..=balance; contribution basis 0..=balance; `contribution_end_age` 18..=110 when set |
+| `withdrawal_strategy` | `Custom { order }`: every id exists in `accounts`, no duplicates |
 | `incomes` | no duplicate income id |
 | `income <id>` | `amount_cents` > 0; withholding 0..=0.5 |
 | `expense <id>` | amount ≥ 0 |
@@ -590,7 +595,8 @@ with sources in `docs/methodology.md` §10:
 | `rules_id() -> str` | works | `"us-federal-2026.v1"` |
 | `settle(facts: TaxFacts) -> TaxResult` | works | one tax year: capital gain/loss netting, AGI, taxable Social Security, standard deduction, ordinary brackets, 0/15/20% LTCG stacking, NIIT 3.8%, flat state tax, FICA, early penalty, carryover out |
 | `marginal_bracket_rate(status, ordinary_taxable_cents, inflation_index) -> f64` | works | bracket of the last ordinary dollar (lower bracket at an exact boundary; 0.0 if none) |
-| `standard_deduction(status, inflation_index) -> i64` | works | 2026: $16,100 Single / $32,200 MFJ / $24,150 HOH, indexed to the nearest dollar |
+| `standard_deduction(status, inflation_index) -> i64` | works | basic 2026 amount: $16,100 Single / $32,200 MFJ / $24,150 HOH, indexed to the nearest dollar (no age add-on) |
+| `additional_standard_deduction(status, filer_65_plus, spouse_65_plus, inflation_index) -> i64` | works | age-65+ additional standard deduction (IRC 63(f), `8a0e2a2`): $1,650 per qualifying person for MFJ (spouse counts only for MFJ), $2,050 for Single/HOH when the filer is 65+; blindness not modelled. `TaxFacts.filer_65_plus` / `spouse_65_plus` default false; `TaxResult.standard_deduction_cents` = basic + additional, `additional_standard_deduction_cents` = the add-on. **Engine does not set the flags yet** |
 | `ss_thresholds(status) -> (i64, i64)` | works | $25k/$34k Single & HOH, $32k/$44k MFJ (not indexed) |
 | `taxable_social_security(status, other_agi_cents, social_security_cents) -> i64` | works | Pub 915 Worksheet 1 provisional-income formula |
 | `niit_threshold_cents(status)` / `additional_medicare_threshold_cents(status)` | works | $200k Single/HOH, $250k MFJ (not indexed) |
@@ -604,6 +610,14 @@ with sources in `docs/methodology.md` §10:
 | `hsa_limit(age, family_coverage, inflation_index) -> i64` | works | $4,400 self / $8,750 family (+$1,000 age 55+, not indexed) |
 | `section_415c_limit(inflation_index) -> i64` | works | $72,000 (IRC 415(c)) |
 | `early_penalty_rate(kind, age) -> f64` | works | 10% for 401(k)/403(b)/IRA (Traditional and Roth) at age < 60; HSA 20% at age < 65; else 0.0 |
+
+Age-65+ credits (Canada, `8a0e2a2`): `federal_age_amount_cents`, `federal_age_credit_cents`,
+`provincial_age_amount_cents`, `provincial_age_credit_cents`, `provincial_tax_with_age`
+(`provincial_tax` unchanged); `TaxFacts.filer_65_plus` / `spouse_65_plus` (default false),
+`TaxResult.federal_age_credit_cents` / `provincial_age_credit_cents`,
+`ProvincialTax.age_credit_cents`; federal $9,208 / threshold $46,432 / 15% reduction / 14% credit,
+provincial amounts per CRA 2026 TD1 forms (table in `docs/methodology.md` §11.1). **Engine does
+not set the flags yet** (rule-level only).
 
 `planner.ca` (`packages/ca/lib.blood`) — **Canada rules implemented AND wired into the engine**
 (`packages/engine/country.blood`, commit `a20c746`; 24 owner tests in `ca_tests.blood`, 8 QA
@@ -824,7 +838,7 @@ commit `325d810`) and `planner.core.minimal_plan()`; `planner.core.templates()` 
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace (229 picked, 228 passed, 1 failed at `44827be` — the one failure is a UI
+  the whole workspace (243 picked, 242 passed, 1 failed at `8a0e2a2` — the one failure is a UI
   headless test still using a Canada plan as its "rejected" example). Suites:
   `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
   `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests

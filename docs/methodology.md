@@ -11,19 +11,23 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[implemented]** = code exists and is covered by passing tests (the test file is named);
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
-> Last review: commit `1113fc8` (on engine `c1c9299`, US/CA accuracy fixes `81db749`, core
-> `325d810`; `us-federal-2026.v1`, `ca-2026.v1`). `blood check` ok; `blood test` → 221 picked:
-> 217 passed, 4 failed (tests still expecting Canada to be rejected — owners updating), 0
-> skipped.
-> Implemented: `planner.core` (`Province` + `Member.province`/`cpp_*`/`oas_*`, templates
-> `demo_us`/`demo_early_retirement`/`minimal_plan`, YearRow `savings_rate`/`withdrawal_rate`),
-> `planner.us`, `planner.ca` wired into the engine (`country.blood`), `planner.engine` M0 + M1
-> (FixedAge **and SwrTarget** sticky trigger, tax reserve, fixed/stochastic/Monte Carlo,
-> Philox4x32-10 RNG, settlement notes, `analyze`), `planner.cli`, `planner.ui` + `apps/native` +
-> `apps/web`, QA fixtures + oracles.
-> Not implemented yet: historical return provider (rejected), physical assets,
-> withdrawal-start-age eligibility, multi-member households, worker pool/progress, UI country
-> switch / SwrTarget UI field wiring to Canadian fields — see §2.6 and `docs/features-status.md`.
+> Last review: commit `8a0e2a2` (on engine `6f26f86`; `us-federal-2026.v1`, `ca-2026.v1`).
+> `blood check` ok; `blood test` → 243 picked: 242 passed, 1 failed (UI headless test "a rejected
+> plan shows the blocked message instead of a results table" still using a Canada plan as its
+> rejected example — thing3 updating), 0 skipped.
+> Implemented: `planner.core` (Province + Member Canada fields, `WithdrawalStrategy` +
+> `Plan.withdrawal_strategy`, `Account.contribution_end_age` / `employer_contributions_roth`,
+> `TaxSettings.prior_year_income_cents`, YearRow `savings_rate`/`withdrawal_rate`, templates),
+> `planner.us` (incl. age-65+ additional standard deduction, NIIT NII refinement), `planner.ca`
+> (incl. age amount credits federal + 13 jurisdictions), `planner.engine` (US + Canada,
+> FixedAge + sticky SwrTarget, withdrawal strategies, Roth employer sub-account, tax reserve,
+> fixed/stochastic/Monte Carlo, scenarios, settlement notes, `analyze`), `planner.cli`,
+> `planner.ui` + `apps/native` + `apps/web`, QA fixtures + oracles.
+> Engine wiring pending: `TaxFacts.filer_65_plus` / `spouse_65_plus` are not set by the engine
+> yet (age deductions/credits are rule-level only). Not implemented: historical provider
+> (rejected), physical assets, `withdrawal_start_age` enforcement, multi-member households,
+> worker pool/progress, UI controls for withdrawal strategy / contribution end age / scenarios /
+> country — see §2.6 and `docs/features-status.md`.
 
 ---
 
@@ -242,9 +246,11 @@ True as of commit `db99a8e` (documented in the code):
   (§9).
 - **Self-employment income** is ordinary income without self-employment tax; rental income is
   ordinary income (no depreciation).
-- **Roth 401(k) employer money** lands in the same account (no generated pre-tax sub-account).
+- **Roth 401(k)/403(b) employer money** goes to a generated pre-tax sub-account (FR-026,
+  `6f26f86`) unless `employer_contributions_roth = true`.
 - **`withdrawal_start_age` is not enforced** — all accounts are available to the withdrawal order
-  at any age (only tax character/penalties depend on age).
+  at any age (only tax character/penalties depend on age); note `contribution_end_age` (FR-013)
+  and `withdrawal_strategy` (FR-073) are implemented.
 - **`SwrTarget`** is implemented (sticky trigger, §2.2). **Multiple members** and `owner` are not
   simulated (US MFJ is handled by filing status; CA couple via `MarriedFilingJointly` even split).
 - **Yields**: the plan's `stock_yield` is taxed as qualified dividends on taxable accounts;
@@ -398,6 +404,11 @@ equals `account_id`. Disabled rules and rules whose account is missing are skipp
 Then capped: by the remaining cash, by `max_balance_cents` (`desired ≤ max(0, cap − balance)`),
 and by `income_id` when set — the rule's cumulative contributions this year may not exceed the
 cumulative amount received this year from that income stream (`incomes_ytd[income] − rules_ytd[rule]`).
+**Contribution end age (FR-013, `6f26f86`)**: `Account.contribution_end_age` — once the primary
+member's whole-year age at the contribution month reaches this age, employee and employer
+contributions to that account stop together (validated 18..=110; default null = continue while
+employed).
+
 The employee amount is added to the account balance, `contributions_cents`, and the rule's YTD
 total. For pre-tax and HSA accounts the contribution is also added to
 `TaxFacts.pre_tax_deferrals_cents` (reduces income tax, **not** FICA — §10.4). For Roth and
@@ -418,8 +429,14 @@ Paid only while not retired and monthly salary > 0, on a rule with `employer: So
 - **`annual_cap_cents`**: the match portion is limited to `cap − employer_ytd[rule]` per calendar
   year.
 
-Employer money is added to the same account as the employee's (balance, `AccountYear.employer_cents`,
-`YearRow.contributions_cents`); it adds to the cost basis only for taxable accounts.
+**Roth 401(k)/403(b) employer money (FR-026, `6f26f86`)**: unless
+`Account.employer_contributions_roth = true`, employer contributions to a Roth 401(k)/Roth 403(b)
+land in a **generated pre-tax sub-account** — id `<account id>~employer`, name `<name> - employer
+(pre-tax)` — appended after the plan's accounts in the expanded plan (after the auto Extra
+savings slot); with `employer_contributions_roth = true` the employer money stays in the Roth
+account. Otherwise employer money is added to the same account as the employee's (balance,
+`AccountYear.employer_cents`, `YearRow.contributions_cents`); it adds to the cost basis only for
+taxable accounts.
 
 > **Units:** `up_to_salary_percent` and `flat_salary_percent` are **percent points** — 6.0 means
 > "6% of salary" — because the engine divides them by 100. `planner.core.demo_us()` and the UI
@@ -534,8 +551,20 @@ marked bankrupt (`Phase.Bankrupt`, sticky); `bankruptcy_age` is the age of the f
 
 ### 8.1 Which order applies
 
-**Canada (`country = Ca`, FR-072, commit `a20c746`)** — one order for every deficit (no early
-penalties anywhere): RRIF/LIF minimums and RRSP minimums were taken at the start of the tax year
+**Configurable strategy (FR-073, commit `6f26f86`)**: `plan.withdrawal_strategy`
+(`WithdrawalStrategy`, default `Default` = the country order below). Mandatory minimums (RMDs /
+RRIF minimums) are always taken first whatever the strategy. The alternatives for discretionary
+needs:
+- `TaxDeferredFirst`: pre-tax/registered → tax-free → taxable → cash → HSA → rest;
+- `TaxableFirst`: cash → taxable (pro-rata gains) → pre-tax/registered → tax-free → HSA → rest;
+- `RothFirst`: tax-free (Roth/TFSA) → pre-tax/registered → taxable → cash → HSA → rest;
+- `Proportional`: every enabled account contributes its pro-rata share of the need by balance;
+- `Custom { order: Vec<str> }`: the listed account ids in order first, then anything left in
+  account order (validated: ids must exist, no duplicates).
+No UI selector yet.
+
+**Canada (`country = Ca`, FR-072, commit `a20c746`)** — `Default` order used for every deficit
+(no early penalties anywhere): RRIF/LIF minimums and RRSP minimums were taken at the start of the tax year
 (§8.3); then **fill the top of the first federal bracket (14%)** with registered withdrawals
 (bracket-fill bisection on `planner.ca.settle`'s federal bracket rate ≤ 14%, never more than the
 need) → **TFSA** → **non-registered and cash** → **remaining registered** → anything left.
@@ -735,8 +764,17 @@ Tables 1–3 (rates 10, 12, 22, 24, 32, 35, 37% over the seven slices):
 | Head of household | 17,700 · 67,450 · 105,700 · 201,750 · 256,200 · 640,600 · above |
 
 **Standard deduction 2026** (Rev. Proc. 2025-32 § 4.14): Single $16,100; MFJ $32,200;
-HOH $24,150. Age-65/blind additional amounts are **not modelled** (`TaxFacts` has no
-age/blind flags — later slice).
+HOH $24,150 — `standard_deduction(status, inflation_index)` = the basic amount.
+
+**Additional standard deduction for the aged** (IRC 63(f); Rev. Proc. 2025-32 § 4.14(3), 2026;
+commit `8a0e2a2`): `additional_standard_deduction(status, filer_65_plus, spouse_65_plus,
+inflation_index)` — **$1,650 per qualifying person for MFJ** (filer and/or spouse 65+, spouse
+counts only for MFJ) and **$2,050** for Single/HOH when the filer is 65+ (spouse flag ignored),
+indexed to the nearest dollar. Blindness is **not** modelled. `TaxFacts` carries the flags
+`filer_65_plus`, `spouse_65_plus` (default false); `TaxResult.standard_deduction_cents` = basic +
+additional and `TaxResult.additional_standard_deduction_cents` is the additional part. **Engine
+wiring pending**: the engine does not set the two flags yet (they stay false), so the age
+deduction is currently a rule-level capability only.
 
 **LTCG / qualified-dividend breakpoints 2026** (Rev. Proc. 2025-32 § 4.03) — maximum amount
 taxed at 0% / maximum taxed at 15%:
@@ -850,10 +888,11 @@ See §8.4. `early_penalty_rate(kind, age)` — 10% Traditional/Roth 401(k)/403(b
 
 ### 10.11 Not yet implemented (later slices)
 
-Itemized deductions (FR-092), credits/AMT/estate (FR-100), IRMAA/ACA (FR-104), age-65/blind
-standard-deduction add-ons, HSA family coverage through `TaxFacts`, SEPP/72(t) and Rule of 55
-(FR-078 P2), Social Security benefit calculation/claiming and WEP/GPO (FR-103), short-term
-gains, the 50-state modules (FR-099 P2 — flat placeholder only).
+Itemized deductions (FR-092), credits/AMT/estate (FR-100), IRMAA/ACA (FR-104), blindness
+add-ons (age-65+ additional standard deduction is implemented at rule level, engine flag wiring
+pending), HSA family coverage through `TaxFacts`, SEPP/72(t) and Rule of 55 (FR-078 P2), Social
+Security benefit calculation/claiming and WEP/GPO (FR-103), short-term gains, the 50-state
+modules (FR-099 P2 — flat placeholder only).
 
 ### 10.12 Annual settlement inside the engine **[implemented]**
 
@@ -986,6 +1025,22 @@ threshold scaled) are documented at each function; non-positive `inflation_index
 - **Contribution limits**: `contribution_limit(kind, age, year, inflation_index)` — RRSP dollar
   limit $33,810, TFSA $7,000, FHSA $8,000/year ($40,000 lifetime tracked by the engine);
   `early_penalty_rate` is always 0.0 (no early-withdrawal penalty in Canada).
+- **Age amount credits (65+) — 2026** (commit `8a0e2a2`; non-refundable, at the lowest rate;
+  combined with the BPA credit before Ontario surtax / BC reduction per CRA T4127 TCP = BPA + age
+  amount): **federal $9,208**, net-income threshold **$46,432**, reduced by 15% of net income
+  over the threshold (canada.ca "Indexation adjustment amounts" 2026; ITA s.118(2)), credit at
+  14%. **Provincial/territorial** 2026 age amounts / thresholds from the official CRA 2026 TD1
+  forms (line 2/3, all reduce at 15% of net income over the threshold): AB 6,345/47,234 · BC
+  5,927/44,119 · MB 3,728/27,749 · NB 6,158/45,844 · NL 7,142/39,138 · NS 5,826/30,828 · NT
+  8,902/46,432 · NU 12,550/46,432 · ON 6,342/47,210 · PE 6,510/36,600 · SK 5,901/43,927 · YT
+  9,208/46,432 · QC 3,986/42,955 (Revenu Québec "Principal Changes for 2026"; the 15% reduction
+  rate is flagged TODO to confirm against RQ Schedule B 2026). `TaxFacts.filer_65_plus` /
+  `spouse_65_plus`; `TaxResult.federal_age_credit_cents` / `provincial_age_credit_cents` /
+  `ProvincialTax.age_credit_cents`; functions `federal_age_amount_cents`,
+  `federal_age_credit_cents`, `provincial_age_amount_cents`, `provincial_age_credit_cents`,
+  `provincial_tax_with_age` (`provincial_tax` unchanged, no age). In couple split, each senior
+  half gets its own age credit (0/1/2 seniors). **Engine wiring pending**: the engine does not
+  set the flags yet. No spouse/common-law age-amount transfer is modelled.
 - **Couple / splitting**: "taxed as a couple" is the even-split approximation (FR-116): household
   income halved, each half taxed as a single filer, total = 2 × tax(half); the OAS means-test
   prior-year income is halved too; carryover is computed on the full household amounts.
@@ -999,9 +1054,10 @@ threshold scaled) are documented at each function; non-positive `inflation_index
   back into the same year's iterations (see §10.12).
 
 **Documented scope limits (v1, in `packages/ca/lib.blood`)**: only the basic personal credit
-(federal and provincial) is modelled — CPP/QPP base and EI premiums paid, the Canada employment
-amount, age amount, pension income credit, disability, medical expenses, dividend gross-up and
-dividend tax credits are **not** modelled (dividends are treated as ordinary income); eligible
+(federal and provincial) **and the age amount credit (65+)** are modelled — CPP/QPP base and EI
+premiums paid, the Canada employment amount, pension income credit, disability, medical
+expenses, dividend gross-up and dividend tax credits are **not** modelled (dividends are treated
+as ordinary income); age amounts are never transferred between spouses; eligible
 pension income splitting, Quebec's own tax reduction/abatement details beyond brackets + BPA and
 territorial cost-of-living items are not modelled. Ontario's health premium is included in
 provincial tax. Accuracy review `81db749`: federal BPAF verified via T4127; Manitoba brackets
@@ -1020,8 +1076,9 @@ provincial tax. Accuracy review `81db749`: federal BPAF verified via T4127; Mani
   as ordinary income in this model; no dividend tax credit, per `planner.ca`), realized capital
   gains (planner.ca includes 50%), capital-loss carryover from the previous year, CPP and OAS
   benefits (`cpp_cents`, `oas_cents`), **prior-year net income** for the OAS recovery tax (the
-  previous settled year's net income; `None` in the first simulated year → planner.ca falls back
-  to the current year's net income), `inflation_index = (1 + inflation)^(year − 2026)`.
+  previous settled year's net income; in the first simulated year `plan.tax.prior_year_income_cents`
+  when set — commit `6f26f86` — otherwise planner.ca falls back to the current year's net
+  income), `inflation_index = (1 + inflation)^(year − 2026)`.
 - **Settlement** (`settle_tax` → `planner.ca.settle`, normalised to `TaxOutcome`): gross →
   `gross_income_cents`; `agi_cents` = **net income** (T1 line 236); `federal_tax_cents` =
   federal tax after the BPA credit and the Quebec abatement; `state_tax_cents` =
