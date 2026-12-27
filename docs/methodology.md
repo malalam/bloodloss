@@ -11,13 +11,15 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[implemented]** = code exists and is covered by passing tests (the test file is named);
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
-> Last review: commit `9a42f58` (engine 0.2.0). `blood test` → 141 picked: 140 passed, 1 failed
-> (1 UI headless test), 2 skipped. Implemented: `planner.core`, `planner.us` (US federal 2026),
-> `planner.engine` M0 + M1 (fixed-return and stochastic monthly projections, Philox4x32-10 RNG,
-> `project_many` Monte Carlo summary, withdrawals, RMDs, tax settlement + diagnostics, `analyze`),
-> `planner.cli`, `planner.ui` + `apps/native` + `apps/web`, QA fixtures.
-> Not implemented yet: historical return provider (rejected), physical assets, Canada
-> (`planner.ca` — rejected), SWR-target retirement trigger, withdrawal-start-age eligibility,
+> Last review: commit `7f5d656` (engine 0.2.0, `planner.ca` ca-2026.v1). `blood test` → 175
+> picked: 170 passed, 4 failed, 2 skipped, 1 refused (see §13 for the list).
+> Implemented: `planner.core`, `planner.us` (US federal 2026), `planner.ca` (Canada 2026 rules,
+> 24 tests — **engine not wired yet**), `planner.engine` M0 + M1 (fixed-return and stochastic
+> monthly projections, Philox4x32-10 RNG, `project_many` Monte Carlo summary, withdrawals, RMDs,
+> tax settlement + diagnostics, `analyze`), `planner.cli` (metrics from `analyze`), `planner.ui`
+> + `apps/native` + `apps/web`, QA fixtures + invariants.
+> Not implemented yet: historical return provider (rejected), physical assets, engine wiring of
+> Canada (rejected), SWR-target retirement trigger, withdrawal-start-age eligibility,
 > multi-member households, CLI `mc` / UI Monte Carlo wiring — see §2.6 and
 > `docs/features-status.md`.
 
@@ -189,11 +191,10 @@ rejected plan the rejection tag: `"unsupported-country:ca"`, `"unsupported-simul
 | `total_shortfall_cents` | Σ `shortfall_cents` |
 | `retirement_spending_cents` | Σ `spending_target_cents` over `Retirement`-phase rows only (`Bankrupt` rows excluded) |
 
-> **Discrepancy to fix (reported):** `planner.cli.metrics_of` computes its own metrics with
-different definitions (`success` = no Bankrupt row and zero shortfall; portfolio at retirement =
-last `Accumulation` row's year-end balance even when retirement starts with the plan;
-`retirement_spending` = Σ `expenses_cents` over `Retirement` rows). The engine's `analyze` is
-the definition of record; the CLI should call it (FR-130).
+> **CLI metrics:** `planner.cli.metrics_of(plan, projection)` now delegates to
+> `planner.engine.analyze` (commit `66044eb`), so the CLI and the UI report the same metric
+> definitions. Two CLI tests were still red at `7f5d656` ("metrics_of agrees with the hand-worked
+> sample", "validate: broken JSON and broken fields give clear errors") — see §13.
 
 ### 2.6 Scope and known limitations
 
@@ -205,7 +206,8 @@ True as of commit `9a42f58` (documented in the code):
   `project_fixed`. `planner.cli mc` still exits 3 (not wired to `project_many`) and the UI
   always shows the fixed projection.
 - **Rejected plans**: `country = Ca` and historical modes return an empty projection with a
-  rejection `rules_id` (§2.1); Canada is an empty package.
+  rejection `rules_id` (§2.1). The Canada rules are implemented in `planner.ca` (§11) but the
+  engine's settlement loop is not wired to them yet (M4).
 - **Physical assets are not simulated** (purchases, sales, appreciation, loans on property, §121).
 - **Debts**: monthly interest is capitalised for both `Simple` and `Compound` interest types
   (§9).
@@ -488,7 +490,7 @@ and age only affects tax character/penalties.
 | Account treatment | What a withdrawal does |
 |---|---|
 | **Pre-tax** (Traditional 401(k)/403(b)/IRA, RRSP/LIRA/RRIF/LIF/FHSA — the Canadian kinds are never drawn differently in M0) | the full amount is added to `tax_deferred_withdrawals_cents`; if `planner.us.early_penalty_rate(kind, age) > 0`, a penalty of `round(amount × rate)` is added to `early_penalty` |
-| **Taxable** (Taxable brokerage, Non-registered) | **pro-rata cost basis**: basis share `bt = round(amount × basis / balance)`, clamped to `[0, min(basis, amount)]`; `gain = amount − bt` is realized long-term capital gain (`realized_ltcg` and `AccountYear.realized_gains_cents`); `basis −= bt` |
+| **Taxable** (Taxable brokerage, Non-registered) | **pro-rata cost basis**: basis share `bt = round(amount × basis / balance)` clamped to `[0, basis]`; `gain = amount − bt` is realized long-term capital gain (`realized_ltcg` and `AccountYear.realized_gains_cents`); `basis −= bt`. When the holding is **underwater** (`basis > balance`, e.g. after a market fall) the basis slice exceeds the amount and the difference is a realized capital **loss** (`realized_ltcg` becomes negative; `planner.us` applies the capital-loss rules and returns the carryover, §10.6) |
 | **Roth** (Roth 401(k)/403(b)/IRA, TFSA) | **contribution basis first** (`min(basis, amount)` is tax-free, basis reduced), then **earnings**: while age < 60 earnings are ordinary income (`other_ordinary`) plus the penalty rate; at age 60+ earnings are withdrawn tax-free (M0 simplification: qualified distributions assumed) |
 | **HSA** | age < 65: ordinary income + penalty rate; age ≥ 65: tax-free (qualified-medical assumption) |
 | **Cash** (`Savings`) | nothing — interest is taxed as it accrues (§3) |
@@ -773,26 +775,77 @@ At the last month of the tax year (`settle_and_capture` in `sim.blood`):
 
 ## 11. Taxes and benefits — Canada (`planner.ca`)
 
-**[planned]** — `packages/ca` is an empty namespace today (specification FR-110–FR-117):
+**[implemented in `planner.ca`; engine not wired yet]** — `packages/ca/lib.blood` (866 lines),
+24 tests in `packages/ca/ca_tests.blood`. `rules_id()` = `"ca-2026.v1"`, `RULES_YEAR` = 2026.
+**The engine still rejects `country = Ca` plans** (`unsupported-country:ca`, §2.1) — wiring
+`planner.ca` into the settlement loop and the Canadian withdrawal order is the remaining step
+(M4). Everything below is the implemented rule set in `planner.ca` (specification FR-110–FR-117),
+with sources as cited in the package header.
 
-- **Federal tax** (indexed brackets and basic personal amount as a non-refundable credit at the
-  lowest rate) and **provincial/territorial tax** for all 13 jurisdictions (brackets, BPAs,
-  Ontario surtax, Quebec federal abatement, per-province indexation rules), from the CRA and the
-  province's published tables, versioned.
-- **Capital gains inclusion** at 50%, stacked on ordinary income.
-- **CPP**: annual amount at 65, start age 60–70 (−0.6%/mo early, +0.7%/mo late), 100% taxable.
-- **OAS**: amount at 65, start 65–70 (+0.6%/mo deferral), +10% from 75, recovery tax (clawback)
-  15% of prior-year income over the indexed threshold capped at OAS, reported gross with the
-  clawback separately.
-- **Couple/splitting**: "taxed as a couple" = twice the tax on half the household income (an
-  explicit, disclosed simplification).
-- **Withdrawal order (Canada)**: RRIF/LIF minimums → fill the top of the first federal bracket →
-  TFSA → non-registered (50% inclusion) → more registered → early-access fallback; no
-  early-withdrawal penalties.
+### 11.0 Source of the table set (Canada, tax year 2026)
 
-Exact tables, years and sources will be recorded in `packages/ca/lib.blood` and reproduced here
-with citations when the owner lands them. Until then a `country = Ca` plan runs the US engine
-rules and reports `rules_id = ""`.
+| Item | Source (2026) |
+|---|---|
+| Federal brackets and BPA | CRA "Current year tax rates and income brackets (2026)"; CRA T4032 Section A (Jan 2026) Chart 1 (indexing 2.0%) |
+| Provincial / territorial brackets (13 jurisdictions) | CRA "Current year tax rates and income brackets (2026)" (mod 2026-06-25); Quebec: Revenu Québec "Income Tax Rates" |
+| Provincial BPAs / credits | CRA T4032 Section A, January 2026 editions (BC, NL and PE from the July 2026 editions: BC lowest rate 5.60% and tax reduction $690; NL BPA $13,094; PE 6th bracket $200,000 at 20%); Quebec BPA $18,952: Revenu Québec "Principal Changes for 2026" |
+| Ontario surtax, health premium, tax reduction | CRA T4032ON (Jan 2026) sections "Surtax", "Ontario health premium", "Tax reduction" |
+| British Columbia tax reduction | CRA T4032BC (July 2026 revision) |
+| Quebec federal abatement 16.5% | Income Tax Act s.120(2) |
+| Capital gains 50% inclusion; loss carryforward | ITA s.38(a), s.111(1)(b) |
+| OAS recovery tax (clawback) 15% over threshold, capped at OAS | ITA s.180.2; ESDC — threshold $93,454 for the 2026 tax year (based on 2025 income) |
+| CPP retirement pension | ESDC — maximum at 65 for January 2026 $1,507.65/month; −0.6%/month before 65 (earliest 60), +0.7%/month after 65 (latest 70) |
+| OAS pension | ESDC — Oct–Dec 2026 maximum $762.50/month (65–74), $838.75/month (75+, i.e. +10%); +0.6%/month deferral 65→70 |
+| RRIF/LIRA/LIF minimum factors | CRA "Chart — Prescribed factors" ("All other RRIFs": 71 5.28% … 94 18.79%, 95+ 20.00%); 1/(90 − age) for age ≤ 70 (Income Tax Regulations s.7308) |
+| Contribution limits | CRA "MP, DB, RRSP, DPSP, ALDA, TFSA limits, YMPE and YAMPE" — RRSP dollar limit $33,810, TFSA $7,000, FHSA $8,000/year and $40,000 lifetime (ITA s.146.6); RRSP deduction 18% of earned income up to the dollar limit |
+
+Indexing convention: indexed amounts = 2026 base × `inflation_index`, rounded to the nearest
+whole dollar (ties away from zero). Statutory fixed schedules (Ontario surtax thresholds scaled,
+Ontario health premium brackets, OAS recovery threshold scaled) are documented at each function;
+non-positive `inflation_index` falls back to 1.0.
+
+### 11.1 Rules implemented in `planner.ca`
+
+- **Federal tax**: brackets 14% to $58,523; 20.5% to $117,045; 26% to $181,440; 29% to $258,482;
+  33% above. Basic personal amount $16,452 max / $14,829 min as a 14% non-refundable credit
+  (phase-out at high income).
+- **Provincial / territorial tax** for all 13 jurisdictions (brackets, BPAs and credits; Ontario
+  surtax 20% over $5,818 +36% over $7,446, Ontario health premium schedule, Ontario tax reduction;
+  BC tax reduction; Quebec federal abatement 16.5% of federal tax payable) — `provincial_tax`,
+  `ontario_surtax_cents`, `ontario_health_premium_cents`, `provincial_brackets` helpers.
+- **Capital gains inclusion at 50%**, stacked on ordinary income; net capital losses carry
+  forward and offset only capital gains (ITA s.111(1)(b)).
+- **RRSP deduction** reduces taxable income (18% of earned income up to the dollar limit).
+- **CPP**: `cpp_max_at_65_cents(idx)`, `cpp_benefit_cents(amount_at_65, claim_age)` — −0.6%/month
+  before 65 (earliest 60), +0.7%/month after 65 (latest 70), 100% taxable.
+- **OAS**: `oas_max_at_65_cents(idx)`, `oas_benefit_cents(amount_at_65, claim_age, age)` — +0.6%/mo
+  deferral 65→70, +10% from 75; **OAS recovery tax** (`oas_recovery_tax_cents`) 15% of prior-year
+  income over the threshold, capped at the OAS pension, reported separately.
+- **Minimum withdrawals**: `rrif_minimum_factor(age)`, `rrif_minimum_cents(balance, age)`,
+  `rmd_divisor(age)` (reciprocal of the prescribed factor, 0 below 72), `rmd_start_age(birth_year)`
+  = 72; 1/(90 − age) for age ≤ 70; CRA table 71–94; 20% from 95.
+- **Contribution limits**: `contribution_limit(kind, age, year, inflation_index)` — RRSP dollar
+  limit $33,810, TFSA $7,000, FHSA $8,000/year ($40,000 lifetime tracked by the engine);
+  `early_penalty_rate` is always 0.0 (no early-withdrawal penalty in Canada).
+- **Couple / splitting**: "taxed as a couple" is the even-split approximation (FR-116): household
+  income halved, each half taxed as a single filer, total = 2 × tax(half).
+- **Convergence contract (engine)**: `settle()` is pure; every gross-up pass must pass the SAME
+  opening `capital_loss_carryover_in_cents` (one snapshot before iterating) and read
+  `capital_loss_carryover_out_cents` once from the converged result — never feed the carryover
+  back into the same year's iterations.
+
+**Documented scope limits (v1, in `packages/ca/lib.blood`)**: only the basic personal credit
+(federal and provincial) is modelled — CPP/QPP base and EI premiums paid, the Canada employment
+amount, age amount, pension income credit, dividend tax credit/gross-up, eligible pension
+splitting, medical expenses and other credits are **not** modelled (dividends are treated as
+ordinary income).
+
+### 11.2 Engine-side Canadian behaviour (not wired yet)
+
+The engine still rejects `country = Ca` (`unsupported-country:ca`); when it is wired (M4) it will
+use the Canadian withdrawal order (RRIF/LIF minimums → fill the top of the first federal bracket
+→ TFSA → non-registered (50% inclusion) → more registered → early-access fallback; no early
+penalties) and `planner.ca.settle` with the convergence contract above.
 
 ---
 
@@ -866,8 +919,8 @@ depends only on `(plan, sims, seed)` — never on scheduling order. A rejected p
 
 **Not yet in M1**: parallel worker pool / progress / cancellation (FR-125), per-run drill-down
 and representative paths (FR-134), volatility/correlation inputs (FR-126), and exposure of the
-summary in the CLI (`planner.cli mc` still exits 3) and the UI (which still shows only the fixed
-projection).
+summary in the CLI (`planner.cli mc` still exits 3) and the UI (which still offers only the
+fixed projection).
 
 ### 12.3 Historical backtest — [planned / rejected]
 
@@ -891,15 +944,21 @@ deterministic for the same path; fails with `EngineError` (`UnsupportedCountry`,
 | US federal | 2026, `us-federal-2026.v1` | IRS Rev. Proc. 2025-32 (brackets, standard deduction, LTCG thresholds); IRC 86 + Pub 915 (Social Security); IRC 1411 (NIIT); IRC 3101 + SSA wage base $184,500 (FICA); IRC 1211/1212 (capital losses); Pub 590-B Table III (RMDs); Notice 2025-67 + Rev. Proc. 2025-19 (limits); IRC 72(t)/223(f)(4)/408A(d)(2) (penalties). Exact citations in `packages/us/lib.blood` and §10.0 | **implemented** in `planner.us` (30 tests), called by the engine |
 | Engine M0 + M1 | 0.2.0 | `packages/engine/{lib,sim,returns,money,rng,mc}.blood`; `engine_tests.blood` (drawdown, contributions, waterfall, leftover, match, inflation, spending steps, streams, RMD, basis, withdrawal orders, shortfall/bankruptcy, withholding refund, debt, determinism, conservation, already-retired, shared limits, return override, disabled items, Canada rejection, short-rate error, settlement notes/residual) and `mc_tests.blood` (Philox vectors, stream layout, Box–Muller, distribution/correlation, lognormal, determinism, path shape, project_many) | **implemented** |
 | Monte Carlo RNG | `RNG_VERSION 1`, provider `stochastic-philox4x32-10/v1` | Philox4x32-10 (Salmon et al. SC'11); volatility/correlation constants in `rng.blood` (§12.1) | **implemented** |
-| Canada | — | CRA and provincial tables; `packages/ca/lib.blood` | **rejected** (`unsupported-country:ca`); planned (M4) |
+| Canada | 2026, `ca-2026.v1` | CRA / Revenu Québec / ESDC tables and ITA sections (see §11.0); `packages/ca/lib.blood` (24 tests in `ca_tests.blood`) | **implemented** in `planner.ca`; engine still rejects `country = Ca` (`unsupported-country:ca`) until wired (M4) |
 | Historical market data | — | To be selected; licensed, attributed, checksummed (D-007) | **rejected** (`unsupported-simulation-mode`); planned |
 
 Verification (FR-183, QA-owned): independent hand-checked fixtures in `fixtures/<name>/`
 (`plan.json` + `expected.json` with the hand arithmetic: zero-return-savings-drawdown,
-single-401k-contribution-growth, retirement-spend-down-order, rmd, capital-gains-basis,
-employer-match, shortfall-bankruptcy, plus ss-taxation cases) and row-level invariants in
+single-401k-contribution-growth, retirement-spend-down-order, rmd, rmd-with-returns,
+capital-gains-basis, employer-match, shortfall-bankruptcy, cash-vs-taxable-order,
+unpaid-tax-residual, plus ss-taxation cases) and row-level invariants in
 `packages/qa/qa_tests.blood` (no negative balances, conservation, determinism, seeded Monte
-Carlo repeatability, settlement convergence). Unit suites: core 7, us 30, engine + mc, cli 27,
-ui 19. At commit `9a42f58` `blood test` reports 141 picked: 140 passed, 1 failed (UI headless
-test "a plan with no rows shows the empty projection note"), 2 skipped. See
+Carlo repeatability, settlement convergence, dividend-character and short-return-path oracles).
+QA's own verification record is [`docs/qa/feature-status.md`](qa/feature-status.md) (owner:
+thing4) — it says whether a requirement was independently verified; this page says how the
+calculation works. Unit suites at `7f5d656`: core 7, us 30, ca 24, engine + mc, cli, ui 19.
+`blood test` at `7f5d656`: 175 picked → 170 passed, 4 failed (2 CLI tests: metrics_of sample,
+validate message; 2 QA fixtures cash-vs-taxable-order and shortfall-bankruptcy on
+`retirement_spending_cents`, which changed to Retirement-phase rows only), 2 skipped, 1 refused
+(QA test "short return path fails explicitly" — unhandled `EngineError` in the test). See
 `docs/features-status.md` for the FR-by-FR status.

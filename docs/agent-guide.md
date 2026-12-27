@@ -475,9 +475,8 @@ What a projection returns — the contract the CLI and UI read. All are `std.Jso
 
 Exact JSON field names equal the field names above. In `YearRow`, `year` and `age` are required on
 decode; every other field has a default. In `Projection`, `rows` and `context` default. `Metrics`
-is produced by `planner.engine.analyze(plan, projection)` (definitions in `docs/methodology.md` §2.5;
-`planner.cli.metrics_of` is a legacy separate implementation with three differing definitions —
-prefer `analyze`).
+is produced by `planner.engine.analyze(plan, projection)` (definitions in `docs/methodology.md`
+§2.5) — the UI and `planner.cli.metrics_of(plan, projection)` both delegate to it.
 
 ---
 
@@ -554,8 +553,23 @@ with sources in `docs/methodology.md` §10:
 | `section_415c_limit(inflation_index) -> i64` | works | $72,000 (IRC 415(c)) |
 | `early_penalty_rate(kind, age) -> f64` | works | 10% for 401(k)/403(b)/IRA (Traditional and Roth) at age < 60; HSA 20% at age < 65; else 0.0 |
 
-`planner.ca` is an empty `namespace planner.ca` (placeholder); a `country = Ca` plan is rejected
-by the engine with `rules_id = "unsupported-country:ca"` until M4.
+`planner.ca` (`packages/ca/lib.blood`) — **Canada rules implemented, 24 tests in
+`ca_tests.blood`; the engine is NOT wired to them yet** (a `country = Ca` plan is rejected with
+`rules_id = "unsupported-country:ca"` until M4). `rules_id()` = `"ca-2026.v1"`, `RULES_YEAR` = 2026.
+Functions: `settle(facts) -> TaxResult` (federal + provincial/territorial tax for 13
+jurisdictions, Ontario surtax/health premium/reduction, BC reduction, Quebec federal abatement,
+50% capital gains inclusion, RRSP deduction, OAS recovery tax, even-split couple
+approximation), `rmd_start_age(birth_year) -> u8` (72), `rmd_divisor(age) -> f64`,
+`rrif_minimum_factor(age)` / `rrif_minimum_cents(balance, age)` / `rmd_cents(balance, age)`,
+`contribution_limit(kind, age, year, inflation_index)` (RRSP $33,810, TFSA $7,000, FHSA
+$8,000/yr), `early_penalty_rate` (always 0.0), `cpp_max_at_65_cents(idx)`,
+`cpp_benefit_cents(amount_at_65, claim_age)`, `oas_max_at_65_cents(idx)`,
+`oas_benefit_cents(amount_at_65, claim_age, age)`, `oas_recovery_tax_cents(oas, income, idx)`,
+`federal_bpa_cents`, `provincial_tax`, `ontario_surtax_cents`,
+`ontario_health_premium_cents`, provincial bracket helpers. Sources and scope limits:
+`docs/methodology.md` §11. `TaxFacts`/`TaxResult` mirror `planner.us` (province/region field etc.
+— see `packages/ca/lib.blood`).
+
 Check with `blood show planner.engine` / `blood map packages/engine --sig` for the current list.
 
 ### Running from the shell without writing a package
@@ -574,7 +588,10 @@ tree cannot path-depend on a workspace member — Blood requires both in one wor
 `export-csv`, `version`, `help` work as documented below; `mc` exits 3 (the engine now has
 `planner.engine.project_many`, but the CLI command is not wired to it yet — owner: thing4).
 `run` prints the text report, JSON or CSV from `planner.engine.project_fixed` (now implemented:
-what `run` prints is real). `blood test packages/cli` runs 27 tests in `packages/cli/cli_tests.blood`.*
+what `run` prints is real) and its metrics come from `planner.engine.analyze` (commit `66044eb`).
+CSV field quoting uses Blood's `csv` package (`csv.write_field`); the package declares caps
+`[.Fs, .Stdio, .Env]` and `main.blood` is the only host boundary. `decode_plan` rejects documents
+over **1 MB** (FR-151). `blood test packages/cli` runs `packages/cli/cli_tests.blood`.*
 
 Build a standalone binary or run it in the workspace:
 
@@ -636,20 +653,18 @@ Table columns (whole dollars, nominal): year, age, phase (`Accumulation` | `Reti
 With an empty projection the report prints `(no rows: planner.engine returned an empty
 projection — the engine is still a stub)`.
 
-**Metric definitions** (as implemented in `planner.cli.metrics_of` — **legacy**: the engine's
-`planner.engine.analyze` is the definition of record and differs in `success`,
-`portfolio_at_retirement` and `retirement_spending`; the CLI is to be aligned — see
-`docs/methodology.md` §2.5): `success` = no `Bankrupt`
-row and total shortfall = 0; `retirement_age` = `context.retirement_age`;
-`years_to_retirement` = `max(0, retirement_age − start_age)`;
-`portfolio_at_retirement` = end-of-year total balance of the last `Accumulation` row (first row
-when there is none); `final_balance` = last row's total balance; `bankruptcy_age` = age of the
-first `Bankrupt` row (0 = none); `lifelong_taxes` = Σ `taxes.total_tax_cents`;
-`lifelong_penalties` = Σ `taxes.penalties_cents`; `lifetime_growth` = Σ
-`AccountYear.growth_cents`; `lifetime_contributions` = Σ `contributions_cents`;
-`lifetime_withdrawals` = Σ `withdrawals_cents`; `total_shortfall` = Σ `shortfall_cents`;
-`retirement_spending` = Σ `expenses_cents` over `Retirement`-phase rows. "In today's dollars"
-deflates the figure by that row's `inflation_index`.
+**Metric definitions**: `planner.cli.metrics_of(plan, projection)` delegates to
+`planner.engine.analyze` (commit `66044eb`) — the same definitions as the UI (see
+`docs/methodology.md` §2.5): `success` = retirement age reached and no shortfall in any year
+(portfolio down to exactly zero still succeeds); `retirement_age` = `context.retirement_age`;
+`years_to_retirement` = `max(0, retirement_age − start_age)`; `portfolio_at_retirement` = start of
+the calendar year retirement begins (end of the last accumulation year, or the opening portfolio
+when retired at the start); `final_balance` = last row's total balance; `bankruptcy_age` = age of
+the first `Bankrupt` row (0 = none); `lifelong_taxes` / `lifelong_penalties` = Σ tax / penalties;
+`lifetime_growth` = Σ `AccountYear.growth_cents`; `lifetime_contributions` /
+`lifetime_withdrawals` / `total_shortfall` = Σ the row fields; `retirement_spending` = Σ
+`spending_target_cents` over `Retirement`-phase rows only. "In today's dollars" deflates the
+figure by that row's `inflation_index`.
 
 ### CSV format (`--csv` / `export-csv`)
 
@@ -744,16 +759,19 @@ The trait/function names are the engine owner's decision; watch `planner.engine`
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
   the whole workspace. Current suites: `packages/core/core_tests.blood` (7), `packages/us/us_tests.blood`
-  (30), `packages/engine/engine_tests.blood` (23+), `packages/cli/cli_tests.blood` (27),
-  `packages/qa/qa_tests.blood` (fixture + invariant tests).
+  (30), `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` +
+  `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`, `packages/ui/ui_tests.blood`
+  (19), `packages/qa/qa_tests.blood` (fixture + invariant tests).
 - **Independent QA fixtures** live in `fixtures/<name>/` (QA-owned): `plan.json` (a `Plan`) and
   `expected.json` — a `planner.qa.Expected` shape with the hand arithmetic in `arithmetic`, a
   `tolerance_cents`, per-year expectations (`rows`, `years[]`) and metric expectations. Existing
-  fixtures: `zero-return-savings-drawdown`, `single-401k-contribution-growth`,
-  `retirement-spend-down-order`, `rmd`, `capital-gains-basis`, `employer-match`,
-  `shortfall-bankruptcy`, plus `ss-taxation/cases.json`. `planner.qa.fixture_names()` lists them.
-  Row-level invariants (no negative balances, conservation, determinism, settlement passes) live in
-  `packages/qa/lib.blood` / `qa_tests.blood`.
+  fixtures (`planner.qa.fixture_names()`): `zero-return-savings-drawdown`,
+  `single-401k-contribution-growth`, `retirement-spend-down-order`, `rmd`, `rmd-with-returns`,
+  `capital-gains-basis`, `employer-match`, `shortfall-bankruptcy`, `cash-vs-taxable-order`,
+  `unpaid-tax-residual`, plus `ss-taxation/cases.json`. Row-level invariants (no negative
+  balances, conservation, determinism, seeded Monte Carlo repeatability, settlement convergence)
+  live in `packages/qa/lib.blood` / `qa_tests.blood`. QA's verification record is
+  [`docs/qa/feature-status.md`](qa/feature-status.md).
 - To check a fixture by hand: feed `fixtures/<name>/plan.json` to
   `blood run planner.cli.main -- run fixtures/<name>/plan.json --json` and compare with
   `expected.json`.

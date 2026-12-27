@@ -13,10 +13,14 @@ Plan in, projection out; your data stays on your machine.
 
 ### Is it usable today?
 
-Not yet. Today `planner.core` (the plan model, JSON codec, validation, demo plans, formatting)
-works and is tested; the engine, the US/Canada tax rules, the UI and the CLI are stubs or under
-construction. [`features-status.md`](features-status.md) is the live, honest status of every
-requirement.
+It is early software but it runs: the plan model, JSON codec, validation, demo plans, formatting
+(`planner.core`), US federal 2026 rules (`planner.us`), the fixed-return and stochastic/Monte Carlo
+projection engine (`planner.engine`), the CLI (`planner.cli`), the desktop/browser UI
+(`planner.ui`, `apps/`) and QA fixtures all work and are tested; the Canada rules (`planner.ca`)
+are implemented but not yet wired into the engine. Historical backtests and physical assets are
+not there yet. [`features-status.md`](features-status.md) (implementation) and
+[`qa/feature-status.md`](qa/feature-status.md) (QA's independent verification) are the honest
+status of every requirement.
 
 ### Why write a retirement planner in Blood?
 
@@ -42,10 +46,12 @@ qualified professional before acting.
 
 ### Which countries and tax years are supported?
 
-US federal first (`rules_id` `us-federal-2026.v1`, tax year 2026, indexed forward by the plan's
-inflation assumption); Canada is the next slice (federal + provincial, CPP/OAS). State taxes are
-a flat placeholder rate. Every tax table is versioned and cited in code; every projection records
-the `rules_id` that produced it.
+US federal (`rules_id` `us-federal-2026.v1`, tax year 2026, indexed forward by the plan's
+inflation assumption) is what the engine projects. The Canada 2026 rules (`ca-2026.v1`: federal +
+provincial/territorial tax, CPP/OAS, RRIF minimums, limits) are implemented in `planner.ca` but
+the engine still rejects `country = Ca` plans until they are wired (M4). State taxes are a flat
+placeholder rate. Every tax table is versioned and cited in code; every projection records the
+`rules_id` that produced it.
 
 ### What is the tax year of the US tables?
 

@@ -16,8 +16,9 @@ machine; nothing is sent to a server and no account is needed.
 > (`planner.us`); the projection engine 0.2.0 — fixed-return and seeded stochastic/Monte Carlo
 > projections, RNG, settlement diagnostics (`planner.engine`); the CLI (`planner.cli`); the UI
 > screens, native app and browser build (`packages/ui`, `apps/native`, `apps/web`); QA fixtures
-> and invariants (`packages/qa`, `fixtures/`). Not yet: historical backtest (rejected — no
-> licensed dataset), Canada (rejected), physical assets. See [Status](#status) and
+> and invariants (`packages/qa`, `fixtures/`, QA record `docs/qa/feature-status.md`); Canada
+> 2026 rules in `planner.ca` (24 tests; not wired into the engine yet). Not yet: historical
+> backtest (rejected — no licensed dataset), physical assets. See [Status](#status) and
 > `docs/features-status.md` for exactly what works today.
 
 ---
@@ -143,13 +144,13 @@ browser (Wasm); light/dark theme.
 | `packages/core` | `planner.core` | Plan model (`model.blood`), JSON codec, validation (`validate.blood`), demo plans (`demo.blood`), formatting/parsing (`format.blood`), result shapes (`result.blood`) | **works** |
 | `packages/engine` | `planner.engine` | Engine 0.2.0: monthly loop, withdrawals, RMDs, settlement + notes, fixed + stochastic providers, Philox4x32-10 RNG, `project_many` Monte Carlo summary, `analyze` | **M0 + M1 works** (`engine_tests` + `mc_tests`); historical rejected; physical assets not simulated |
 | `packages/us` | `planner.us` | US federal rules and versioned tables (`settle`, `rmd_start_age`, `rmd_divisor`, `contribution_limit`, `early_penalty_rate`) | **works** (30 tests) |
-| `packages/ca` | `planner.ca` | Canada federal/provincial rules, CPP/OAS | placeholder |
+| `packages/ca` | `planner.ca` | Canada 2026 federal/provincial rules, CPP/OAS, RRIF minimums, limits (`ca-2026.v1`) | **works in `planner.ca`** (24 tests); engine still rejects `country = Ca` until wired |
 | `packages/ui` | `planner.ui` | Shared screens (`draw(s, v)` / `on(s, msg, cmds)`), state, forms with validation, results cards/charts/table | **on main**; 19 headless tests (1 failing at `9a42f58`) |
 | `packages/cli` | `planner.cli` | CLI: plan JSON in, projection/CSV out | **works** (`validate`, `run`, `example`, `export-csv`; `mc` exits 3) |
 | `apps/native` | `bloodloss.app` | Native desktop entry (`ui.app.run`), Save/Load to `~/bloodloss-plan.json` | **on main** |
 | `apps/web` | `bloodloss.web` | Wasm exports (`surface.blood`) + `index.html` + JS host (`js/`) + `ui.wgsl` | **on main** |
 | `scripts/` | — | `build-native.sh`, `build-web.sh`, `serve-web.sh` | **on main** |
-| `fixtures/`, `packages/qa` | `planner.qa` | Independent oracle fixtures (`fixtures/<name>/{plan,expected}.json`), invariants (incl. seeded MC repeatability, settlement convergence) | 7 fixtures + SS cases + invariants, all passing at `9a42f58` |
+| `fixtures/`, `packages/qa` | `planner.qa` | Independent oracle fixtures (`fixtures/<name>/{plan,expected}.json`), invariants (conservation, determinism, seeded MC repeatability, settlement convergence), oracles | 10 fixtures + SS cases + invariants (2 fixture mismatches open at `7f5d656`) |
 | `docs/` | — | Specifications, guides, methodology, status | see below |
 | `ARCHITECTURE.md`, `DECISIONS.md` | — | Design record (architect) | current draft |
 
@@ -163,6 +164,7 @@ browser (Wasm); light/dark theme.
 | [`docs/user-guide.md`](docs/user-guide.md) | Every screen and control of the app, flows, save/load, theme |
 | [`docs/methodology.md`](docs/methodology.md) | Exactly how every number is calculated: ledger, taxes, withdrawals, RMDs, metrics, with sources |
 | [`docs/features-status.md`](docs/features-status.md) | FR-001…FR-187 → where implemented → verified by → status |
+| [`docs/qa/feature-status.md`](docs/qa/feature-status.md) | QA's independent verification record (thing4): whether each requirement was verified, with evidence |
 | [`docs/development.md`](docs/development.md) | Building, testing, Blood pitfalls, web build, troubleshooting |
 | [`docs/faq.md`](docs/faq.md) | Short answers |
 | [`docs/features.md`](docs/features.md) | Master requirement list (FR-001…FR-187), conflicts, delivery slices |
@@ -180,10 +182,11 @@ browser (Wasm); light/dark theme.
 | Projection engine 0.2.0 — fixed returns, stochastic/Monte Carlo, RNG, settlement notes, metrics | **Works** — `engine_tests.blood` + `mc_tests.blood` (incl. Philox raw-word vectors); physical assets, SWR-target trigger, withdrawal-start-age enforcement and multi-member not implemented |
 | CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`) | **Works** — 27 tests in `packages/cli`; `mc` exits 3 (not wired to `project_many` yet) |
 | UI: screens, native app, browser build | **On `main`** — 19 headless UI tests (1 failing at `9a42f58`); native build via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
-| QA fixtures + invariants | **On `main`** — 7 fixtures + SS tax cases + invariants (conservation, determinism, MC repeatability, settlement convergence), all passing at `9a42f58` |
+| QA fixtures + invariants | **On `main`** — 10 fixtures + SS tax cases + invariants/oracles (`docs/qa/feature-status.md`); 2 fixture mismatches open at `7f5d656` (`retirement_spending_cents` definition change) |
 | Monte Carlo (engine `project_many`) | **Works in the engine** — 500 runs ≈ 1 s; not yet exposed in the CLI (`mc`) or the UI; sequential (no worker pool); fixed vol/correlation constants |
-| Historical backtest / Canadian rules | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` / `unsupported-country:ca` (no licensed dataset yet; Canada M4) |
-| `blood test` on `main` (`9a42f58`) | 141 picked: 140 passed, 1 failed (UI headless "no rows" note), 2 skipped |
+| Canadian rules (`planner.ca`, `ca-2026.v1`) | **Rules work in `planner.ca`** (24 tests); the engine still rejects `country = Ca` (`unsupported-country:ca`) until wired (M4) |
+| Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
+| `blood test` on `main` (`7f5d656`) | 175 picked: 170 passed, 4 failed, 2 skipped, 1 refused |
 
 ## Known limitations
 
