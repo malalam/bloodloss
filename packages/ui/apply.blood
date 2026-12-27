@@ -63,6 +63,10 @@ pub fn apply(mut s: State, move msg: Msg) {
             if s.trial_sort == key { s.trial_desc = !s.trial_desc } else { s.trial_sort = key; s.trial_desc = true }
         }
         .TrialDir => s.trial_desc = !s.trial_desc
+        .Scenario(ix) => {
+            s.scenario = if ix > 2u64 { 1u64 } else { ix }
+            recompute(mut s)
+        }
         .DrillTrial(trial) => drill_to(mut s, trial)
         .DrillPercentile(which) => match s.mc {
             .Some(mc) => {
@@ -239,7 +243,10 @@ fn toggle_field(mut s: State, key: str) {
     let ix: u64 = if parts.len() > 2u64 { (parse_uint(parts[1]) ?? std.u64.MAX) } else { 0u64 }
     match family {
         "account" => {
-            if ix < s.plan.accounts.len() { s.plan.accounts[ix].disabled = !s.plan.accounts[ix].disabled }
+            if ix < s.plan.accounts.len() {
+                if parts[2] == "employer_roth" { s.plan.accounts[ix].employer_contributions_roth = !s.plan.accounts[ix].employer_contributions_roth }
+                else { s.plan.accounts[ix].disabled = !s.plan.accounts[ix].disabled }
+            }
         }
         "income" => {
             if ix < s.plan.incomes.len() {
@@ -332,6 +339,29 @@ fn apply_spend(mut s: State, key: str, parts: Vec<str>, text: str) {
             .Some(c) => s.plan.spending.annual_cents = c
             .None => {}
         }
+        "withdrawal" => match enum_ix(mut s, key, text, 6u64) {
+            .Some(ix) => {
+                let order = match s.plan.withdrawal_strategy { .Custom { order } => order.clone(), _ => [] }
+                s.plan.withdrawal_strategy = match ix {
+                    0u64 => .Default
+                    1u64 => .TaxDeferredFirst
+                    2u64 => .TaxableFirst
+                    3u64 => .RothFirst
+                    4u64 => .Proportional
+                    _ => .Custom { order }
+                }
+            }
+            .None => {}
+        }
+        "custom_order" => {
+            let order: Vec<str> = []
+            for part in text.split(",") {
+                let t = part.trim()
+                if !t.is_empty() { order.push(t.clone()) }
+            }
+            s.plan.withdrawal_strategy = .Custom { order }
+            clear_error(mut s, key)
+        }
         _ => {}
     }
 }
@@ -375,6 +405,10 @@ fn apply_tax(mut s: State, key: str, parts: Vec<str>, text: str) {
         }
         "state_rate" => match rate_or_err(mut s, key, text, 0.0, 20.0) {
             .Some(r) => s.plan.tax.state_tax_rate = r
+            .None => {}
+        }
+        "prior_income" => match opt_money_or_err(mut s, key, text) {
+            .Some(v) => s.plan.tax.prior_year_income_cents = v
             .None => {}
         }
         _ => {}
@@ -501,6 +535,11 @@ fn apply_account(mut s: State, key: str, parts: Vec<str>, text: str) {
         }
         "owner" => match int_or_err(mut s, key, text, 0, 3) {
             .Some(v) => s.plan.accounts[ix].owner = v.to_u8()
+            .None => {}
+        }
+        "contrib_end_age" => match opt_int_or_err(mut s, key, text, 0, 120) {
+            .Some(.Some(a)) => s.plan.accounts[ix].contribution_end_age = .Some(a.to_u8())
+            .Some(.None) => s.plan.accounts[ix].contribution_end_age = .None
             .None => {}
         }
         _ => {}

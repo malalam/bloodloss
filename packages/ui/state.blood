@@ -46,6 +46,8 @@ pub struct State {
     pub pending_warnings: Vec<str> = []
     /// Transient status line (saved / loaded / errors).
     pub status: str = ""
+    /// FR-124 return scenario (view-only, never saved into the plan): 0 Conservative, 1 Expected, 2 Optimistic.
+    pub scenario: u64 = 1
     /// Safe-area insets for the top bar: the native macOS window reserves room for the traffic
     /// lights (top strip + left inset); the web build leaves both at zero.
     pub inset_top: f32 = 0.0
@@ -89,6 +91,8 @@ pub enum Msg {
     TrialSort(u64),
     /// Flip the sort direction of the "All simulations" table.
     TrialDir,
+    /// Pick the view-only return scenario: 0 Conservative, 1 Expected, 2 Optimistic.
+    Scenario(u64),
     /// Open one Monte Carlo trial's single path (`DrillTrial(trial index)`).
     DrillTrial(u32),
     /// Open the trial behind a final-balance percentile: 0 = P10, 1 = P50, 2 = P90.
@@ -104,6 +108,21 @@ pub fn initial_state() -> State {
     replace_plan(mut s, planner.core.minimal_plan())
     s.status = ""
     move s
+}
+
+/// The view-only return scenario chosen in the UI.
+pub fn scenario_of(ix: u64) -> planner.engine.ReturnScenario {
+    match ix { 0u64 => .Conservative, 2u64 => .Optimistic, _ => .Expected }
+}
+
+pub fn scenario_name(ix: u64) -> str {
+    planner.engine.scenario_label(scenario_of(ix))
+}
+
+/// The plan with the view-only return scenario applied (FR-124): a copy with market returns
+/// shifted; the stored plan is never modified.
+pub fn effective_plan(s: State) -> planner.core.Plan {
+    planner.engine.with_default_scenario(s.plan, scenario_of(s.scenario))
 }
 
 /// Recompute the projection, headline metrics and plan check after any plan change. The
@@ -130,26 +149,29 @@ pub fn recompute(mut s: State) {
             match s.plan.simulation.mode {
                 .FixedReturns => {
                     s.mc = .None
-                    let d = planner.engine.project_fixed_detailed(s.plan)
+                    let eff = effective_plan(s)
+                    let d = planner.engine.project_fixed_detailed(eff)
                     s.has_projection = d.projection.rows.len() > 0
                     s.projection = d.projection
                     s.settlements = d.settlements
-                    s.metrics = planner.engine.analyze(s.plan, s.projection)
+                    s.metrics = planner.engine.analyze(eff, s.projection)
                 }
                 .StochasticReturns => {
                     s.mc = .None
-                    let d = planner.engine.project_stochastic_detailed(s.plan, s.plan.simulation.seed, 0u32)
+                    let eff = effective_plan(s)
+                    let d = planner.engine.project_stochastic_detailed(eff, eff.simulation.seed, 0u32)
                     s.has_projection = d.projection.rows.len() > 0
                     s.projection = d.projection
                     s.settlements = d.settlements
-                    s.metrics = planner.engine.analyze(s.plan, s.projection)
+                    s.metrics = planner.engine.analyze(eff, s.projection)
                 }
                 .MonteCarloStochastic => {
                     s.projection = planner.core.Projection {}
                     s.metrics = planner.core.Metrics {}
-                    let sims = s.plan.simulation.sims
+                    let eff = effective_plan(s)
+                    let sims = eff.simulation.sims
                     let runs = if sims < 1u32 { 1u32 } else if sims > 2000u32 { 2000u32 } else { sims }
-                    let sum = planner.engine.project_many(s.plan, runs, s.plan.simulation.seed)
+                    let sum = planner.engine.project_many(eff, runs, eff.simulation.seed)
                     s.has_projection = sum.years.len() > 0
                     s.mc = .Some(sum)
                 }
@@ -173,10 +195,11 @@ pub fn drill_to(mut s: State, trial: u32) {
         .Some(mc) => if trial.to_u64() >= mc.trials.len() { return }
         .None => return
     }
-    let d = planner.engine.project_stochastic_detailed(s.plan, s.plan.simulation.seed, trial)
+    let eff = effective_plan(s)
+    let d = planner.engine.project_stochastic_detailed(eff, eff.simulation.seed, trial)
     s.projection = d.projection
     s.settlements = d.settlements
-    s.metrics = planner.engine.analyze(s.plan, s.projection)
+    s.metrics = planner.engine.analyze(eff, s.projection)
     s.has_projection = s.projection.rows.len() > 0
     s.drill = .Some(trial)
 }

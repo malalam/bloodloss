@@ -8,6 +8,7 @@ pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens
             draw_drill_view(s, trial, mut v, dark, tk, vp)
         } else if s.mc is .Some(mc) {
             draw_mode_note(s, mut v, dark)
+            if s.drill is .None { draw_scenario_tabs(s, mut v, dark, tk) }
             draw_prepare_checklist(s, mut v, dark)
             draw_mc_cards(s, mc, mut v, dark)
             draw_runout_warning(s, mut v, dark)
@@ -21,6 +22,7 @@ pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens
             draw_plan_issues(s, mut v, dark)
         } else {
             draw_mode_note(s, mut v, dark)
+            draw_scenario_tabs(s, mut v, dark, tk)
             draw_prepare_checklist(s, mut v, dark)
             draw_metric_cards(s, mut v, dark)
             draw_runout_warning(s, mut v, dark)
@@ -103,12 +105,20 @@ fn draw_drill_view(s: State, trial: u32, mut v: ui.View<Msg>, dark: bool, tk: ui
 
 /// Which simulation the numbers on screen came from.
 pub fn mode_label(s: State) -> str {
-    match s.plan.simulation.mode {
+    let base = match s.plan.simulation.mode {
         .FixedReturns => "Mode: fixed returns — one deterministic path from the market assumptions".clone()
         .StochasticReturns => "Mode: stochastic — seeded trial 0, seed ${s.plan.simulation.seed}".clone()
         .MonteCarloStochastic => "Mode: Monte Carlo — ${s.plan.simulation.sims} runs, seed ${s.plan.simulation.seed}".clone()
         .HistoricalReturns | .MonteCarloHistorical => "Mode: historical backtest — not available in this build".clone()
     }
+    "${base} · Return scenario: ${scenario_name(s.scenario)}"
+}
+
+const SCENARIO_LABELS: [str; 3] = ["Conservative", "Expected", "Optimistic"]
+
+/// FR-124 view-only return scenario switch (the plan file is never modified).
+fn draw_scenario_tabs(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+    choice_tabs(mut v, "scenario", "Return scenario (−2 pts / as entered / +2 pts)", SCENARIO_LABELS, s.scenario, dark, tk, |ix| Msg.Scenario(ix))
 }
 
 fn draw_mode_note(s: State, mut v: ui.View<Msg>, dark: bool) {
@@ -409,6 +419,8 @@ const COL_EXP: f32 = 96.0
 const COL_TAX: f32 = 92.0
 const COL_WD: f32 = 100.0
 const COL_SHORT: f32 = 88.0
+const COL_SAVE: f32 = 60.0
+const COL_DRAW: f32 = 58.0
 
 fn tcell(mut v: ui.View<Msg>, key: str, text: str, w: f32, st: ui.StyleId) {
     v.text_box(key, text, .Fixed { pt: w }, .Hug, st)
@@ -437,6 +449,8 @@ fn draw_year_table(s: State, mut v: ui.View<Msg>, dark: bool) {
             tcell(mut v, "tax", "Taxes", COL_TAX, hr)
             tcell(mut v, "wd", "Withdrawals", COL_WD, hr)
             tcell(mut v, "short", "Shortfall", COL_SHORT, hr)
+            tcell(mut v, "save", "Save %", COL_SAVE, hr)
+            tcell(mut v, "draw", "Draw %", COL_DRAW, hr)
         }
         v.scroll("rows", ui.Box { h: .Fixed { pt: 320.0 }, gap: 0.0 }) { mut v =>
             for i in 0..rows.len() {
@@ -455,6 +469,8 @@ fn draw_year_table(s: State, mut v: ui.View<Msg>, dark: bool) {
                     tcell(mut v, "wd", planner.core.format_compact(rows[i].withdrawals_cents, sym), COL_WD, num)
                     let short = if rows[i].shortfall_cents > 0 { planner.core.format_compact(rows[i].shortfall_cents, sym) } else { "-".clone() }
                     tcell(mut v, "short", short, COL_SHORT, if rows[i].shortfall_cents > 0 { num_danger } else { num })
+                    tcell(mut v, "save", pct_text(rows[i].savings_rate), COL_SAVE, num)
+                    tcell(mut v, "draw", pct_text(rows[i].withdrawal_rate), COL_DRAW, num)
                 }
             }
         }

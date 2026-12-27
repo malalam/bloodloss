@@ -191,6 +191,12 @@ fn account_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens
         v.row("r4", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
             field_box_hint(mut v, "withdraw_age", "Withdrawal age", "Blank = default", text_of(s, "account.${i}.withdraw_age", opt_int_text(match s.plan.accounts[i].withdrawal_start_age { .Some(a) => .Some(a.to_i64()), .None => .None })), error_of(s, "account.${i}.withdraw_age"), dark, |move t| Msg.Set("account.${i}.withdraw_age".clone(), move t))
             field_box_hint(mut v, "return", "Return override %", "Blank = blended", text_of(s, "account.${i}.return", opt_pct_text(s.plan.accounts[i].expected_return)), error_of(s, "account.${i}.return"), dark, |move t| Msg.Set("account.${i}.return".clone(), move t))
+            field_box_hint(mut v, "contrib_end_age", "Stop contributions at age", "Blank = never", text_of(s, "account.${i}.contrib_end_age", opt_int_text(match s.plan.accounts[i].contribution_end_age { .Some(a) => .Some(a.to_i64()), .None => .None })), error_of(s, "account.${i}.contrib_end_age"), dark, |move t| Msg.Set("account.${i}.contrib_end_age".clone(), move t))
+        }
+        if s.plan.accounts[i].kind is .Roth401k || s.plan.accounts[i].kind is .Roth403b {
+            v.row("r5", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
+                switch_box(mut v, "employer_roth", "Employer match goes into Roth (off: pre-tax employer sub-account)", s.plan.accounts[i].employer_contributions_roth, dark, tk, Msg.Toggle("account.${i}.employer_roth".clone()))
+            }
         }
     }
 }
@@ -251,6 +257,12 @@ fn expenses_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme)
             match s.plan.spending.mode {
                 .WithdrawalRate => field_box(mut v, "srate", "Withdrawal rate %", text_of(s, "spend.rate", pct_field_text(s.plan.spending.withdrawal_rate)), error_of(s, "spend.rate"), dark, |move t| Msg.Set("spend.rate".clone(), move t)),
                 .Amount => field_box(mut v, "sannual", "Annual spending $ (today's dollars)", text_of(s, "spend.annual", money_field_text(s.plan.spending.annual_cents)), error_of(s, "spend.annual"), dark, |move t| Msg.Set("spend.annual".clone(), move t)),
+            }
+        }
+        v.row("spend_order", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
+            choice_tabs(mut v, "withdrawal", "Withdrawal order in retirement", WITHDRAWAL_LABELS, withdrawal_index(s.plan.withdrawal_strategy), dark, tk, |ix| Msg.Set("spend.withdrawal".clone(), std.text.show(ix)))
+            if s.plan.withdrawal_strategy is .Custom { .. } {
+                field_box(mut v, "custom_order", "Custom order: account ids, comma-separated", text_of(s, "spend.custom_order", custom_order_text(s.plan.withdrawal_strategy)), error_of(s, "spend.custom_order"), dark, |move t| Msg.Set("spend.custom_order".clone(), move t))
             }
         }
         v.row("steps_head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
@@ -559,6 +571,11 @@ fn tax_sim_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) 
         v.row("r1", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
             choice_select(mut v, "filing", "Filing status", "Choose filing status", FILING_LABELS, .Some(filing_index(s.plan.tax.filing_status)), s.open_sel == fkey, Msg.SelectToggle(fkey.clone()), dark, tk, |ix| Msg.Set(fkey.clone(), std.text.show(ix)))
             field_box(mut v, "state_rate", "Flat state tax rate %", text_of(s, "tax.state_rate", pct_field_text(s.plan.tax.state_tax_rate)), error_of(s, "tax.state_rate"), dark, |move t| Msg.Set("tax.state_rate".clone(), move t))
+        }
+        if s.plan.country is .Ca {
+            v.row("r_ca", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+                field_box_hint(mut v, "prior_income", "Prior-year income $ (OAS clawback)", "Blank = none", text_of(s, "tax.prior_income", opt_money_text(s.plan.tax.prior_year_income_cents)), error_of(s, "tax.prior_income"), dark, |move t| Msg.Set("tax.prior_income".clone(), move t))
+            }
         }
         v.row("r2", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
             choice_tabs(mut v, "sim_mode", "Simulation mode", SIM_TAB_LABELS, sim_tab_index(s.plan.simulation.mode), dark, tk, |ix| Msg.Set("sim.mode".clone(), sim_tab_option(ix)))

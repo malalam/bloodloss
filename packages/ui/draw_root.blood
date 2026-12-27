@@ -99,7 +99,7 @@ fn draw_footer(s: State, mut v: ui.View<Msg>, dark: bool) {
         .MonteCarloStochastic => "Monte Carlo (${s.plan.simulation.sims} runs, seed ${s.plan.simulation.seed})".clone()
         .HistoricalReturns | .MonteCarloHistorical => "Historical backtest (unavailable)".clone()
     }
-    let line = "Planning estimates only — not tax, legal or investment advice.  Currency ${sym}  ·  ${country}  ·  Start ${s.plan.start_year}-${s.plan.start_month}  ·  ${mode}"
+    let line = "Planning estimates only — not tax, legal or investment advice.  Currency ${sym}  ·  ${country}  ·  Start ${s.plan.start_year}-${s.plan.start_month}  ·  ${mode}  ·  Scenario ${scenario_name(s.scenario)}"
     v.row("footer", ui.Box { h: .Hug, pad: ui.Insets { left: 16.0, right: 16.0, top: 4.0, bottom: 8.0 } }) { mut v =>
         v.label_styled(line, st_muted(mut v, dark))
     }
@@ -121,6 +121,7 @@ fn draw_plan_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme,
 }
 
 fn draw_summary_column(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
+    draw_scenario_tabs(s, mut v, dark, tk)
     if s.mc is .Some(mc) && s.drill is .None {
         draw_prepare_checklist(s, mut v, dark)
         draw_mc_cards(s, mc, mut v, dark)

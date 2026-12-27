@@ -97,6 +97,28 @@ pub fn province_index(p: planner.core.Province) -> u64 {
 }
 pub fn province_at(i: u64) -> Option<planner.core.Province> { if i < 13u64 { .Some(PROVINCES[i]) } else { .None } }
 
+pub const WITHDRAWAL_LABELS: [str; 6] = ["Default (tax-aware)", "Tax-deferred first", "Taxable first", "Roth / TFSA first", "Proportional", "Custom order"]
+pub fn withdrawal_index(w: planner.core.WithdrawalStrategy) -> u64 {
+    match w {
+        .Default => 0u64, .TaxDeferredFirst => 1u64, .TaxableFirst => 2u64, .RothFirst => 3u64,
+        .Proportional => 4u64, .Custom { .. } => 5u64,
+    }
+}
+/// "acct-401k, acct-roth" text for the Custom withdrawal order field.
+pub fn custom_order_text(w: planner.core.WithdrawalStrategy) -> str {
+    match w {
+        .Custom { order } => {
+            let out = ""
+            for i in 0..order.len() {
+                if i > 0u64 { out.push(", ") }
+                out.push(order[i])
+            }
+            out
+        }
+        _ => "".clone()
+    }
+}
+
 pub const EXPENSE_KINDS: [planner.core.ExpenseKind; 2] = [.Essential, .Discretionary]
 pub const EXPENSE_KIND_LABELS: [str; 2] = ["Essential", "Discretionary"]
 pub fn expense_kind_index(k: planner.core.ExpenseKind) -> u64 { match k { .Essential => 0, .Discretionary => 1 } }

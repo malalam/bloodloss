@@ -608,3 +608,90 @@ test "SWR-target retirement strategy projects through the engine" {
     apply(mut s, .Set("plan.strategy".clone(), "0".clone()))
     assert s.plan.strategy is .FixedAge { .. }
 }
+
+test "return scenario is view-only and shifts the projection (FR-124)" {
+    let s = demo_state()
+    assert s.scenario == 1u64
+    let expected_final = s.metrics.final_balance_cents
+    let rate_before = s.plan.market.stock_return
+    apply(mut s, .Scenario(0u64))
+    assert s.scenario == 0u64
+    assert scenario_name(s.scenario) == "Conservative"
+    assert s.metrics.final_balance_cents < expected_final
+    apply(mut s, .Scenario(2u64))
+    assert s.metrics.final_balance_cents > expected_final
+    // the stored plan is untouched; export/import never carries the scenario
+    assert s.plan.market.stock_return == rate_before
+    let text = encode_plan(s.plan)
+    let t = State {}
+    stage_import(mut t, text)
+    apply(mut t, .ConfirmImport)
+    assert t.scenario == 1u64
+    apply(mut s, .Scenario(9u64))
+    assert s.scenario == 1u64
+    // scenario tabs render on Plan summary and Results
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(tabs) = scene.rect_of(ui.key("root").child("main").child("body").child("split").child("summary").child("scenario")) else { assert false; return }
+    assert tabs.h > 10.0
+    s.tab = .Results
+    let scene2 = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene2.prefer(.Instant)
+    let _ = scene2.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(tabs2) = scene2.rect_of(ui.key("root").child("main").child("body").child("results").child("scenario")) else { assert false; return }
+    assert tabs2.h > 10.0
+}
+
+test "withdrawal order strategies and the custom order field (FR-073)" {
+    let s = demo_state()
+    assert s.plan.withdrawal_strategy is .Default
+    apply(mut s, .Set("spend.withdrawal".clone(), "2".clone()))
+    assert s.plan.withdrawal_strategy is .TaxableFirst
+    assert s.has_projection
+    apply(mut s, .Set("spend.withdrawal".clone(), "5".clone()))
+    assert s.plan.withdrawal_strategy is .Custom { .. }
+    apply(mut s, .Set("spend.custom_order".clone(), "acct-401k, acct-roth".clone()))
+    match s.plan.withdrawal_strategy {
+        .Custom { order } => {
+            assert order.len() == 2u64
+            assert order[0u64] == "acct-401k"
+            assert order[1u64] == "acct-roth"
+        }
+        _ => assert false
+    }
+    assert custom_order_text(s.plan.withdrawal_strategy) == "acct-401k, acct-roth"
+    // a custom order naming an unknown account is flagged by the plan check
+    apply(mut s, .Set("spend.custom_order".clone(), "no-such-account".clone()))
+    assert s.issues.len() > 0u64
+    apply(mut s, .Set("spend.withdrawal".clone(), "0".clone()))
+    assert s.plan.withdrawal_strategy is .Default
+}
+
+test "account contribution end age and Roth employer match toggle (FR-013, FR-026)" {
+    let s = demo_state()
+    assert s.plan.accounts[0u64].contribution_end_age is .None
+    apply(mut s, .Set("account.0.contrib_end_age".clone(), "60".clone()))
+    assert s.plan.accounts[0u64].contribution_end_age == .Some(60u8)
+    apply(mut s, .Set("account.0.contrib_end_age".clone(), "".clone()))
+    assert s.plan.accounts[0u64].contribution_end_age is .None
+    apply(mut s, .Set("account.0.contrib_end_age".clone(), "200".clone()))
+    assert error_of(s, "account.0.contrib_end_age") != ""
+    assert s.plan.accounts[0u64].contribution_end_age is .None
+    assert !s.plan.accounts[1u64].employer_contributions_roth
+    apply(mut s, .Toggle("account.1.employer_roth".clone()))
+    assert s.plan.accounts[1u64].employer_contributions_roth
+    assert s.has_projection
+}
+
+test "Canadian prior-year income feeds the OAS clawback field" {
+    let s = demo_state()
+    apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    assert s.plan.tax.prior_year_income_cents is .None
+    apply(mut s, .Set("tax.prior_income".clone(), "60k".clone()))
+    assert s.plan.tax.prior_year_income_cents == .Some(6_000_000)
+    apply(mut s, .Set("tax.prior_income".clone(), "".clone()))
+    assert s.plan.tax.prior_year_income_cents is .None
+    assert s.has_projection
+}
