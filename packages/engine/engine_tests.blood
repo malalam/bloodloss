@@ -1268,3 +1268,142 @@ test "canada contribution limits rrsp eighteen percent and tfsa" {
     assert r.withdrawals_cents == 0
     assert r.shortfall_cents == 0
 }
+
+// ---------------------------------------------------------------------------------------------
+// SwrTarget retirement strategy (FR-011): retire the first month portfolio x rate covers the
+// year's spending + debt payments; sticky once entered.
+// ---------------------------------------------------------------------------------------------
+
+// Never triggers: 50,000,000 portfolio x 4% = 2,000,000 < 4,000,000 spending, zero returns
+// and no income. All rows Accumulation; context.retirement_age = end_age + 1 = 68 so the run
+// is not a success.
+test "swr target never triggers" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1966, birth_month: 1, retirement_age: 65, life_expectancy: 68 }],
+        strategy: .SwrTarget { rate: 0.04 },
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 50_000_000 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 4_000_000 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 8
+    for i in 0..8u64 { assert proj.rows[i].phase == .Accumulation }
+    assert proj.context.retirement_age == 68
+    assert proj.context.end_age == 67
+    let m = planner.engine.analyze(plan, proj)
+    assert !m.success
+    assert m.retirement_spending_cents == 0
+    assert m.final_balance_cents == 50_000_000
+}
+
+// Triggers immediately: 100,000,000 x 4% = 4,000,000 = the annual spending target, so the
+// household retires in the first month (age 60). 8 years x 4,000,000 = 32,000,000 withdrawn;
+// final balance 68,000,000; retirement age 60, years to retirement 0.
+test "swr target triggers immediately" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1966, birth_month: 1, retirement_age: 65, life_expectancy: 68 }],
+        strategy: .SwrTarget { rate: 0.04 },
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 100_000_000 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 4_000_000 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.context.retirement_age == 60
+    assert proj.rows[0].phase == .Retirement
+    assert proj.rows[0].spending_target_cents == 4_000_000
+    assert proj.rows[0].withdrawals_cents == 4_000_000
+    assert proj.rows[7].total_balance_cents == 100_000_000 - 8 * 4_000_000
+    let m = planner.engine.analyze(plan, proj)
+    assert m.success && m.years_to_retirement == 0 && m.retirement_age == 60
+}
+
+// Triggers mid-plan: 90,000,000 savings + a tax-free 2,400,000/yr income saved each year
+// (the monthly surplus sits in the tax reserve and is saved at year end, so the portfolio is
+// 92.4M / 94.8M / 97.2M / 99.6M at the start of 2027..2030: 4% x 99.6M = 3.984M < 4M) and
+// 102,000,000 at the start of 2031 -> 4% covers 4,080,000 >= 4,000,000: retires January 2031
+// at age 65. 2031..2033 draw 4,000,000/yr while receiving 2,400,000/yr -> final 97,200,000.
+test "swr target triggers mid plan" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1966, birth_month: 1, retirement_age: 65, life_expectancy: 68 }],
+        strategy: .SwrTarget { rate: 0.04 },
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 90_000_000 }],
+        incomes: [planner.core.IncomeStream { id: "gift", name: "Gift", kind: .TaxFree, amount_cents: 2_400_000, frequency: .Yearly, start: .Start }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 4_000_000 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 8
+    assert proj.rows[4].year == 2030 && proj.rows[4].phase == .Accumulation
+    assert proj.rows[5].year == 2031 && proj.rows[5].phase == .Retirement
+    assert proj.context.retirement_age == 65
+    assert proj.rows[5].withdrawals_cents == 1_600_000
+    assert proj.rows[7].total_balance_cents == 97_200_000
+    let m = planner.engine.analyze(plan, proj)
+    assert m.success && m.retirement_age == 65
+}
+
+// Savings and withdrawal rates (FR-048). Accumulation year: salary 12,000,000, 401(k)
+// deferral 1,200,000, the rest of the surplus after tax saved at year end.
+//   savings_rate   = contributions_cents / income_cents (employee + saved leftover / salary)
+//   withdrawal_rate = withdrawals / opening portfolio = 0 (no withdrawals).
+test "savings rate and withdrawal rate in accumulation" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: 37, salary_cents: 12_000_000 }],
+        accounts: [
+            planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k },
+            planner.core.Account { id: "s", name: "Savings", kind: .Savings },
+        ],
+        contribution_rules: [planner.core.ContributionRule { id: "r", account_id: "k", rank: 1, amount: .DollarAmount { cents: 1_200_000 } }],
+        leftover: .Save,
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let r = proj.rows[0]
+    assert r.income_cents == 12_000_000
+    assert r.withdrawals_cents == 0
+    assert r.withdrawal_rate == 0.0
+    assert r.contributions_cents > 5_000_000
+    let expect_rate = r.contributions_cents.to_f64() / 12_000_000.0
+    assert std.f64.abs(r.savings_rate - expect_rate) <= 0.0000000001
+}
+
+// Zero-return savings drawdown: opening 10,000,000 then 8,000,000 -> withdrawal rates 0.20
+// and 0.25; no income -> savings rate 0.
+test "withdrawal rate and savings rate in drawdown" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(67)],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 2_000_000 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert std.f64.abs(proj.rows[0].withdrawal_rate - 0.20) <= 0.0000000001
+    assert std.f64.abs(proj.rows[1].withdrawal_rate - 0.25) <= 0.0000000001
+    assert proj.rows[0].savings_rate == 0.0
+}
+
+// One-time expense (FR-044): a single 1,000,000 payment in March 2027 is paid once, in that
+// month only: 2026 expenses 0; 2027 expenses and withdrawals 1,000,000; balance 4,000,000.
+test "one-time expense is paid once in its month" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(67)],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 5_000_000 }],
+        expenses: [planner.core.Expense { id: "roof", name: "Roof", amount_cents: 1_000_000, frequency: .OneTime, start: .Date { year: 2027, month: 3 } }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 2
+    assert proj.rows[0].expenses_cents == 0
+    assert proj.rows[0].withdrawals_cents == 0
+    assert proj.rows[1].expenses_cents == 1_000_000
+    assert proj.rows[1].withdrawals_cents == 1_000_000
+    assert proj.rows[1].total_balance_cents == 4_000_000
+    assert proj.rows[1].shortfall_cents == 0
+}

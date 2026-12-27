@@ -54,6 +54,9 @@ pub struct AccountYear {
 ///    during accumulation).
 ///  - `shortfall_cents`: spending (and unpaid tax beyond the $1 settlement tolerance) that no
 ///    income or portfolio could fund this year.
+///  - `savings_rate` = contributions_cents / income_cents (0 when income is 0);
+///    `withdrawal_rate` = withdrawals_cents / reconstructed opening portfolio
+///    (closing - contributions - growth + withdrawals), 0 when that opening is <= 0.
 ///  - `taxes`: the settled tax year (see TaxYear).
 ///  - `inflation_index`: cumulative CPI factor since the plan start (1.0 at the start year,
 ///    (1 + inflation)^years at each year end).
@@ -75,6 +78,13 @@ pub struct YearRow {
     pub taxes: TaxYear = TaxYear {},
     pub shortfall_cents: i64 = 0,
     pub spending_target_cents: i64 = 0,
+    /// Savings rate for the year (FR-048): contributions to accounts (employee + employer +
+    /// leftover saved) / income received (`income_cents`); 0 when income is 0.
+    pub savings_rate: f64 = 0.0,
+    /// Withdrawal rate for the year (FR-048): withdrawals / reconstructed beginning-of-year
+    /// portfolio (closing balance - contributions - growth + withdrawals); 0 when that
+    /// opening portfolio is not positive.
+    pub withdrawal_rate: f64 = 0.0,
     /// Cumulative CPI factor since the plan start (start = 1.0).
     pub inflation_index: f64 = 1.0,
     pub stock_return: f64 = 0.0,

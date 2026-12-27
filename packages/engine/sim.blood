@@ -88,6 +88,8 @@ struct Sim {
     year_start_cpi: f64,
     year_start_bal: i64,
     retired: bool,
+    /// Age (whole years) at which retirement began in this run (0 if never retired).
+    retired_age: u8,
     /// Portfolio at retirement: total balance at the start of the retirement year
     /// (end of the previous calendar year; the initial portfolio if already retired at start).
     port_ret: i64,
@@ -288,6 +290,7 @@ fn sim_init(plan: planner.core.Plan) -> Sim {
         year_start_cpi: 1.0,
         year_start_bal: 0,
         retired: false,
+        retired_age: 0,
         port_ret: 0,
         cpi_ret: 1.0,
         ytd: Ytd {},
@@ -672,6 +675,41 @@ fn step_amount(plan: planner.core.Plan, ret_age: u8, age: u8) -> i64 {
 // Contribution waterfall
 // ---------------------------------------------------------------------------------------------
 
+/// SwrTarget trigger (FR-011): true when the portfolio x withdrawal rate covers the year's
+/// annual spending + debt payments. Annual need = the SpendingSettings retirement target
+/// (Amount mode: the today's-dollar step amount for this age x the year CPI factor;
+/// WithdrawalRate mode: the rate x the current portfolio) + active expense entities
+/// (annualised: month slice x 12, or the single payment for a OneTime expense in its month)
+/// + 12 x monthly debt payments of active debts.
+fn swr_trigger(plan: planner.core.Plan, st: Sim, rate: f64, age: u8, year: i32, month: u8, abs: i64, age_year: u8) -> bool {
+    let _ = age_year
+    if rate <= 0.0 { return false }
+    let port = total_balance(st, plan)
+    let capacity = round_cents(port.to_f64() * rate)
+    let tb = st.tb
+    let total: i64 = 0
+    match plan.spending.mode {
+        .Amount => { total += round_cents(step_amount(plan, tb.ret_age, age).to_f64() * st.cpi) }
+        .WithdrawalRate => { total += round_cents(plan.spending.withdrawal_rate * port.to_f64()) }
+    }
+    for i in 0..plan.expenses.len() {
+        if plan.expenses[i].disabled { continue }
+        let s_abs = resolve_tp(tb, plan.expenses[i].start)
+        if abs < s_abs { continue }
+        let e_abs = tb.end_abs + 1
+        if plan.expenses[i].end is .Some(tp) { e_abs = resolve_tp(tb, tp) }
+        if abs >= e_abs { continue }
+        let m = stream_month_amount(plan.expenses[i].amount_cents, plan.expenses[i].frequency, plan.expenses[i].inflation_adjusted, plan.expenses[i].growth_rate, abs, s_abs, year, plan.start_year, st.cpi, month)
+        if plan.expenses[i].frequency == planner.core.Frequency.OneTime { total += m } else { total += m * 12 }
+    }
+    for i in 0..plan.debts.len() {
+        if plan.debts[i].disabled || st.debt_bal[i] <= 0 { continue }
+        if abs < resolve_tp(tb, plan.debts[i].start) { continue }
+        total += plan.debts[i].monthly_payment_cents * 12
+    }
+    capacity >= total
+}
+
 /// Statutory contribution-limit group for a kind (0 = no statutory limit):
 ///   US: 1 = 402(g) elective deferrals (401(k)/403(b) and their Roth variants share one limit),
 ///       2 = IRA (traditional + Roth share), 3 = HSA.
@@ -909,6 +947,7 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, 
 
     let acc_rows: Vec<planner.core.AccountYear> = Vec.with_capacity(st.slots.len())
     let tot_contrib: i64 = 0
+    let tot_growth: i64 = 0
     for i in 0..st.slots.len() {
         if i < plan.accounts.len() && plan.accounts[i].disabled { continue }
         if i == plan.accounts.len() && !st.extra_used { continue }
@@ -922,7 +961,13 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, 
             realized_gains_cents: st.slot_ytd[i].realized_gains,
         })
         tot_contrib += st.slot_ytd[i].contributions + st.slot_ytd[i].employer
+        tot_growth += st.slot_ytd[i].growth
     }
+    // FR-048 rates: savings rate = contributions / income; withdrawal rate = withdrawals /
+    // reconstructed opening portfolio (closing - contributions - growth + withdrawals).
+    let savings_rate = if st.ytd.income_total > 0 { tot_contrib.to_f64() / st.ytd.income_total.to_f64() } else { 0.0 }
+    let opening_bal = total_bal - tot_contrib - tot_growth + st.ytd.withdrawals_total
+    let withdrawal_rate = if opening_bal > 0 { st.ytd.withdrawals_total.to_f64() / opening_bal.to_f64() } else { 0.0 }
 
     let ty = planner.core.TaxYear {
         gross_income_cents: res.gross,
@@ -954,6 +999,8 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, 
         taxes: ty,
         shortfall_cents: st.ytd.shortfall,
         spending_target_cents: st.ytd.spending_target,
+        savings_rate: savings_rate,
+        withdrawal_rate: withdrawal_rate,
         inflation_index: st.cpi * (1.0 + rs.inflation),
         stock_return: st.yr_stock - 1.0,
         bond_return: st.yr_bond - 1.0,
@@ -996,11 +1043,22 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
         st.year_start_cpi = st.cpi
     }
 
-    // 2. Retirement transition: retirement begins the month the primary reaches the age.
-    if !st.retired && age >= tb.ret_age {
-        st.retired = true
-        st.port_ret = st.year_start_bal
-        st.cpi_ret = st.year_start_cpi
+    // 2. Retirement transition (sticky once entered):
+    //    FixedAge  — the month the primary reaches the retirement age;
+    //    SwrTarget — the first month the portfolio x rate covers the year's spending + debt
+    //                payments (SpendingSettings target in Amount mode, or the WithdrawalRate
+    //                target, plus the annualised expense entities and debt payments).
+    if !st.retired {
+        let go = match plan.strategy {
+            .FixedAge { age: ra } => age >= ra,
+            .SwrTarget { rate: swr } => swr_trigger(plan, st, swr, age, year, month, abs, age_year),
+        }
+        if go {
+            st.retired = true
+            st.retired_age = age
+            st.port_ret = st.year_start_bal
+            st.cpi_ret = st.year_start_cpi
+        }
     }
 
     // 3. Mandatory minimum withdrawals — first simulated month of the tax year: US RMDs from
@@ -1237,22 +1295,30 @@ pub fn run_projection(plan: planner.core.Plan, rates: Vec<MonthReturns>, tb: Tim
     }
     let last_year = if st.rows.len() > 0 { st.rows[st.rows.len() - 1].year } else { plan.start_year }
     DetailedProjection {
-        projection: planner.core.Projection { rows: st.rows, context: run_context(plan, tb, last_year) },
+        projection: planner.core.Projection { rows: st.rows, context: run_context(plan, tb, last_year, st.retired, st.retired_age) },
         settlements: st.notes,
     }
 }
 
-fn run_context(plan: planner.core.Plan, tb: Timebase, end_year: i32) -> planner.core.RunContext {
+fn run_context(plan: planner.core.Plan, tb: Timebase, end_year: i32, retired: bool, retired_age: u8) -> planner.core.RunContext {
     let rules_id = match plan.country {
         .Us => planner.us.rules_id(),
         .Ca => planner.ca.rules_id(),
+    }
+    let end_age = if tb.n_months > 0 { age_at_abs(tb, tb.end_abs - 1) } else { tb.start_age }
+    // Retirement age reported in the context: the age retirement actually began for SwrTarget
+    // (end_age + 1 when the trigger was never met, so the run does not count as "retired");
+    // for FixedAge the configured age (or the start age when already retired).
+    let reported_ret_age = match plan.strategy {
+        .FixedAge { .. } => tb.eff_ret_age,
+        .SwrTarget { .. } => if retired { retired_age } else { if end_age < 250 { end_age + 1 } else { end_age } },
     }
     planner.core.RunContext {
         start_year: plan.start_year,
         end_year: end_year,
         start_age: tb.start_age,
-        retirement_age: tb.eff_ret_age,
-        end_age: if tb.n_months > 0 { age_at_abs(tb, tb.end_abs - 1) } else { tb.start_age },
+        retirement_age: reported_ret_age,
+        end_age: end_age,
         rules_id: rules_id,
     }
 }
