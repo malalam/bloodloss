@@ -1,0 +1,61 @@
+{
+  "fixture": "ca-rrif-minimums",
+  "status": "pending-engine",
+  "tolerance_cents": 0,
+  "arithmetic": "Born 1954-01 -> age 72 in 2026, 73 in 2027, 74 in 2028 (life expectancy 75 -> rows 2026-2028). RRIF $100,000, LIRA $100,000, RRSP $50,000; zero returns/inflation; no spending. Minimums in January: RRIF/LIRA use rrif_minimum_factor at any age (72: 5.40%, 73: 5.53%, 74: 5.67%); RRSP owes a minimum from 72 (same factor). 2026: RRIF 100,000 x 5.40% = 5,400; LIRA 5,400; RRSP 50,000 x 5.40% = 2,700 -> 13,500 total. 2027: RRIF/LIRA (100,000-5,400)=94,600 x 5.53% = 5,231.38; RRSP 47,300 x 5.53% = 2,615.69 -> 13,078.45. 2028: RRIF/LIRA (94,600-5,231.38)=89,368.62 x 5.67% = 5,067.20; RRSP (47,300-2,615.69)=44,684.31 x 5.67% = 2,533.60 -> 12,668.00. The minimum cash is unspent -> leftover Save -> auto Extra savings bucket (account index 3) cumulative 13,500 / 26,578.45 / 39,246.45; total balance stays $250,000. Tax: income 13,500 < BPA credit -> federal 0; Ontario basic 681.75 < credit 655.94? 5.05% x 13,500 = 681.75 minus 655.94 = 25.81, health premium 0 (taxable <= 20,000), tax reduction wipes it (twice $300 = $600 > 25.81) -> 0. Same for 13,078.45 and 12,668.00 -> tax 0 every year.",
+  "expect": {
+    "rows": 3,
+    "success": true,
+    "retirement_age": 72,
+    "years_to_retirement": 0,
+    "bankruptcy_age": 0,
+    "final_balance_cents": 25000000,
+    "lifetime_taxes_cents": 0,
+    "lifetime_penalties_cents": 0,
+    "lifetime_growth_cents": 0,
+    "lifetime_contributions_cents": 3924645,
+    "lifetime_withdrawals_cents": 3924645,
+    "total_shortfall_cents": 0,
+    "retirement_spending_cents": 0,
+    "years": [
+      {
+        "year": 2026,
+        "age": 72,
+        "phase": "Retirement",
+        "total_balance_cents": 25000000,
+        "withdrawals_cents": 1350000,
+        "total_tax_cents": 0,
+        "account_balances_cents": [
+          9460000,
+          9460000,
+          4730000,
+          1350000
+        ]
+      },
+      {
+        "year": 2027,
+        "age": 73,
+        "total_balance_cents": 25000000,
+        "withdrawals_cents": 1307845,
+        "account_balances_cents": [
+          8936862,
+          8936862,
+          4468431,
+          2657845
+        ]
+      },
+      {
+        "year": 2028,
+        "age": 74,
+        "total_balance_cents": 25000000,
+        "withdrawals_cents": 1266800,
+        "account_balances_cents": [
+          8430142,
+          8430142,
+          4215071,
+          3924645
+        ]
+      }
+    ]
+  }
+}

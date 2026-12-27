@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "name": "Canada: CPP and OAS benefits",
+  "country": "Ca",
+  "start_year": 2026,
+  "start_month": 1,
+  "members": [
+    {
+      "name": "Primary",
+      "birth_year": 1954,
+      "birth_month": 1,
+      "retirement_age": 70,
+      "life_expectancy": 77,
+      "salary_cents": 0,
+      "salary_growth_rate": 0.0,
+      "province": "Ontario",
+      "cpp_amount_at_65_cents": 1000000,
+      "cpp_start_age": 65,
+      "oas_amount_at_65_cents": 915000,
+      "oas_start_age": 65
+    }
+  ],
+  "strategy": {
+    "FixedAge": {
+      "age": 70
+    }
+  },
+  "accounts": [],
+  "incomes": [],
+  "expenses": [],
+  "debts": [],
+  "physical_assets": [],
+  "contribution_rules": [],
+  "leftover": "Save",
+  "spending": {
+    "mode": "Amount",
+    "withdrawal_rate": 0.04,
+    "annual_cents": 0,
+    "steps": []
+  },
+  "market": {
+    "stock_return": 0.0,
+    "stock_yield": 0.0,
+    "bond_return": 0.0,
+    "bond_yield": 0.0,
+    "cash_return": 0.0,
+    "inflation": 0.0
+  },
+  "tax": {
+    "filing_status": "Single",
+    "state_tax_rate": 0.0
+  },
+  "simulation": {
+    "mode": "FixedReturns",
+    "seed": 9521,
+    "sims": 500,
+    "historical_start_year": null,
+    "historical_retirement_year": null
+  }
+}

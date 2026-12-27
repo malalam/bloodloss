@@ -1,0 +1,65 @@
+{
+  "fixture": "ca-cpp-oas",
+  "status": "pending-engine",
+  "tolerance_cents": 0,
+  "arithmetic": "Born 1954-01 -> age 72 in 2026, life expectancy 77 -> rows 2026-2030 (ages 72..76). No accounts. CPP $10,000/yr at 65 claimed at 65 -> 1,000,000c/yr. OAS max $9,150/yr at 65 claimed at 65 -> 915,000c/yr below 75, x1.10 = 1,006,500c from the year the member reaches 75 (2029 and 2030). Income = 1,915,000 (2026-2028) then 2,006,500 (2029-2030) = CPP + OAS, all taxable. 2026-2028 tax: federal 14% x 1,915,000 = 268,100 - BPA credit 230,328 = 37,772; Ontario basic 5.05% x 1,915,000 = 96,707.5 -> 96,708 - credit 65,594 = 31,114; health premium 0 (taxable <= 20,000); tax reduction = min(31,114, 60,000 - 31,114 = 28,886) = 28,886 -> provincial 2,228. Total 40,000. 2029-2030: federal 14% x 2,006,500 = 280,910 - 230,328 = 50,582; Ontario basic 5.05% x 2,006,500 = 101,328.25 -> 101,328 - 65,594 = 35,734; health premium 6% x (20,065 - 20,000 = 65) = 3.90 -> 390; reduction = min(35,734, 60,000 - 35,734 = 24,266) = 24,266 -> provincial = 35,734 - 24,266 + 390 = 11,858. Total 62,440. Surplus held in the tax reserve, tax paid from it, the rest saved via leftover Save into the auto savings bucket (the plan has no accounts -> index 0): 2026 +1,875,000; 2027 +1,875,000; 2028 +1,875,000; 2029 +1,944,060; 2030 +1,944,060 -> 1,875,000 / 3,750,000 / 5,625,000 / 7,569,060 / 9,513,120. No clawback (income below $93,454).",
+  "expect": {
+    "rows": 5,
+    "success": true,
+    "retirement_age": 72,
+    "years_to_retirement": 0,
+    "bankruptcy_age": 0,
+    "final_balance_cents": 9513120,
+    "lifetime_taxes_cents": 244880,
+    "lifetime_penalties_cents": 0,
+    "lifetime_growth_cents": 0,
+    "lifetime_contributions_cents": 9513120,
+    "lifetime_withdrawals_cents": 0,
+    "total_shortfall_cents": 0,
+    "retirement_spending_cents": 0,
+    "years": [
+      {
+        "year": 2026,
+        "age": 72,
+        "phase": "Retirement",
+        "income_cents": 1915000,
+        "total_tax_cents": 40000,
+        "total_balance_cents": 1875000,
+        "account_balances_cents": [
+          1875000
+        ]
+      },
+      {
+        "year": 2027,
+        "age": 73,
+        "income_cents": 1915000,
+        "total_tax_cents": 40000,
+        "total_balance_cents": 3750000
+      },
+      {
+        "year": 2028,
+        "age": 74,
+        "income_cents": 1915000,
+        "total_tax_cents": 40000,
+        "total_balance_cents": 5625000
+      },
+      {
+        "year": 2029,
+        "age": 75,
+        "income_cents": 2006500,
+        "total_tax_cents": 62440,
+        "total_balance_cents": 7569060,
+        "account_balances_cents": [
+          7569060
+        ]
+      },
+      {
+        "year": 2030,
+        "age": 76,
+        "income_cents": 2006500,
+        "total_tax_cents": 62440,
+        "total_balance_cents": 9513120
+      }
+    ]
+  }
+}

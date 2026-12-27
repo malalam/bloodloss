@@ -1,0 +1,61 @@
+{
+  "fixture": "ca-contribution-limits",
+  "status": "pending-engine",
+  "tolerance_cents": 12,
+  "arithmetic": "Born 1991-01 (age 35 in 2026), salary $40,000 flat, retirement at 65, life expectancy 66 -> 31 rows 2026-2056 (ages 35..65); zero returns/inflation. Rules: both Unlimited (contribute as much as the statutory limit allows). RRSP deduction room = min($33,810 dollar limit, 18% of earned income = $7,200) = 720,000c/yr (the 18% cap binds). TFSA fills its $7,000 dollar limit = 700,000c/yr. Tax 2026: net income 40,000 - 7,200 = 32,800 -> federal 14% x 32,800 = 4,592 - BPA credit 2,303.28 = 2,288.72 = 228,872c; Ontario basic 5.05% x 32,800 = 1,656.40 = 165,640c - credit 65,594 = 100,046; health premium min(300, 6% x (32,800-20,000) = 768) = 300 = 30,000c; tax reduction 0 (pre-reduction tax 100,046 > 60,000) -> provincial 130,046c; total 358,918c, paid from the tax reserve. Leftover to the auto savings bucket: 40,000 - 7,200 - 7,000 - 3,589.18 = 22,210.82 = 2,221,082c/yr. 2026 balances: RRSP 720,000; TFSA 700,000; bucket 2,221,082; total 3,641,082. Thirty accumulation years (2026-2055) then the 2056 row (age 65, Retirement, no salary): RRSP 21,600,000; TFSA 21,000,000; bucket 66,632,460; total 109,232,460. Lifetime contributions = 30 x 3,641,082 = 109,232,460. Tolerance 12c: monthly slices rounded to the cent.",
+  "expect": {
+    "rows": 31,
+    "success": true,
+    "retirement_age": 65,
+    "years_to_retirement": 30,
+    "bankruptcy_age": 0,
+    "final_balance_cents": 109232460,
+    "lifetime_taxes_cents": 10767540,
+    "lifetime_penalties_cents": 0,
+    "lifetime_growth_cents": 0,
+    "lifetime_contributions_cents": 109232460,
+    "lifetime_withdrawals_cents": 0,
+    "total_shortfall_cents": 0,
+    "retirement_spending_cents": 0,
+    "years": [
+      {
+        "year": 2026,
+        "age": 35,
+        "phase": "Accumulation",
+        "total_balance_cents": 3641082,
+        "income_cents": 4000000,
+        "total_tax_cents": 358918,
+        "contributions_cents": 3641082,
+        "account_balances_cents": [
+          720000,
+          700000,
+          2221082
+        ]
+      },
+      {
+        "year": 2055,
+        "age": 64,
+        "phase": "Accumulation",
+        "total_balance_cents": 109232460,
+        "account_balances_cents": [
+          21600000,
+          21000000,
+          66632460
+        ]
+      },
+      {
+        "year": 2056,
+        "age": 65,
+        "phase": "Retirement",
+        "total_balance_cents": 109232460,
+        "income_cents": 0,
+        "contributions_cents": 0,
+        "account_balances_cents": [
+          21600000,
+          21000000,
+          66632460
+        ]
+      }
+    ]
+  }
+}

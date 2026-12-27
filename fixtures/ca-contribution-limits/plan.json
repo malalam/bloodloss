@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "name": "Canada: RRSP 18% cap and TFSA limit",
+  "country": "Ca",
+  "start_year": 2026,
+  "start_month": 1,
+  "members": [
+    {
+      "name": "Primary",
+      "birth_year": 1991,
+      "birth_month": 1,
+      "retirement_age": 65,
+      "life_expectancy": 66,
+      "salary_cents": 4000000,
+      "salary_growth_rate": 0.0,
+      "province": "Ontario",
+      "cpp_amount_at_65_cents": 0,
+      "cpp_start_age": 65,
+      "oas_amount_at_65_cents": 0,
+      "oas_start_age": 65
+    }
+  ],
+  "strategy": {
+    "FixedAge": {
+      "age": 65
+    }
+  },
+  "accounts": [
+    {
+      "id": "rrsp",
+      "name": "RRSP",
+      "kind": "Rrsp",
+      "balance_cents": 0,
+      "percent_bonds": 0.0,
+      "cost_basis_cents": null,
+      "contribution_basis_cents": null,
+      "withdrawal_start_age": null,
+      "expected_return": null,
+      "owner": 0,
+      "disabled": false
+    },
+    {
+      "id": "tfsa",
+      "name": "TFSA",
+      "kind": "Tfsa",
+      "balance_cents": 0,
+      "percent_bonds": 0.0,
+      "cost_basis_cents": null,
+      "contribution_basis_cents": null,
+      "withdrawal_start_age": null,
+      "expected_return": null,
+      "owner": 0,
+      "disabled": false
+    }
+  ],
+  "incomes": [],
+  "expenses": [],
+  "debts": [],
+  "physical_assets": [],
+  "contribution_rules": [
+    {
+      "id": "r-rrsp",
+      "account_id": "rrsp",
+      "rank": 0,
+      "amount": "Unlimited",
+      "max_balance_cents": null,
+      "income_id": null,
+      "employer": null,
+      "disabled": false
+    },
+    {
+      "id": "r-tfsa",
+      "account_id": "tfsa",
+      "rank": 1,
+      "amount": "Unlimited",
+      "max_balance_cents": null,
+      "income_id": null,
+      "employer": null,
+      "disabled": false
+    }
+  ],
+  "leftover": "Save",
+  "spending": {
+    "mode": "Amount",
+    "withdrawal_rate": 0.04,
+    "annual_cents": 0,
+    "steps": []
+  },
+  "market": {
+    "stock_return": 0.0,
+    "stock_yield": 0.0,
+    "bond_return": 0.0,
+    "bond_yield": 0.0,
+    "cash_return": 0.0,
+    "inflation": 0.0
+  },
+  "tax": {
+    "filing_status": "Single",
+    "state_tax_rate": 0.0
+  },
+  "simulation": {
+    "mode": "FixedReturns",
+    "seed": 9521,
+    "sims": 500,
+    "historical_start_year": null,
+    "historical_retirement_year": null
+  }
+}

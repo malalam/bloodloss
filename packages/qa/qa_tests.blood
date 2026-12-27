@@ -356,6 +356,27 @@ test "fixture: unpaid-tax-residual" {
     provide { std.sys.Host } { assert_fixture("unpaid-tax-residual")? }
 }
 
+// Canada (M4): planner.ca rules through the engine loop (rules_id ca-2026.v1)
+test "fixture: ca-savings-drawdown" {
+    provide { std.sys.Host } { assert_fixture("ca-savings-drawdown")? }
+}
+
+test "fixture: ca-tfsa-order" {
+    provide { std.sys.Host } { assert_fixture("ca-tfsa-order")? }
+}
+
+test "fixture: ca-rrif-minimums" {
+    provide { std.sys.Host } { assert_fixture("ca-rrif-minimums")? }
+}
+
+test "fixture: ca-cpp-oas" {
+    provide { std.sys.Host } { assert_fixture("ca-cpp-oas")? }
+}
+
+test "fixture: ca-contribution-limits" {
+    provide { std.sys.Host } { assert_fixture("ca-contribution-limits")? }
+}
+
 // ───────────────────────────── invariants over every fixture ─────────────────────────────
 
 test "invariant: project_fixed is deterministic (same plan twice, identical JSON)" {
@@ -577,7 +598,7 @@ test "invariant: tax settlement converges within its documented pass limit; unpa
 ///   * a monthly rate path shorter than the plan's months -> EngineError.ShortRatePath{need, got}
 ///   * a simulation mode whose provider is not in this build (Monte Carlo / historical) ->
 ///     project_fixed returns no rows and context.rules_id == "unsupported-simulation-mode"
-///   * a country without rules (Canada) -> "unsupported-country:ca"
+///   * a plan the Monte Carlo runner cannot simulate -> runs 0, provider "rejected:..."
 test "explicit failures: short rate path, unsupported mode and country are rejected visibly" {
     let plan = planner.core.Plan {
         name: "Reject probe"
@@ -638,6 +659,12 @@ test "explicit failures: short rate path, unsupported mode and country are rejec
     assert mc_single.rows.len() == 0
     assert mc_single.context.rules_id == "mode-mismatch:use-project-many"
 
+    // Monte Carlo entry: a plan it cannot simulate answers runs = 0 with a rejected provider tag
+    let mc_bad = planner.engine.project_many(hist_plan_copy(), 4, 1)
+    assert mc_bad.runs == 0
+    assert mc_bad.provider.starts_with("rejected:")
+
+    // Canada is supported now: a CA plan projects with rules_id ca-2026.v1 (see the ca-* fixtures)
     let ca_plan = planner.core.Plan {
         name: "CA probe"
         country: .Ca
@@ -646,6 +673,15 @@ test "explicit failures: short rate path, unsupported mode and country are rejec
         accounts: [planner.core.Account { id: "s", name: "TFSA", kind: .Tfsa, balance_cents: 1_000_000 }]
     }
     let ca = planner.engine.project_fixed(ca_plan)
-    assert ca.rows.len() == 0
-    assert ca.context.rules_id == "unsupported-country:ca"
+    assert ca.rows.len() == 5
+    assert ca.context.rules_id == "ca-2026.v1"
+}
+
+priv fn hist_plan_copy() -> planner.core.Plan {
+    planner.core.Plan {
+        name: "Historical probe"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 70 }]
+        simulation: planner.core.SimulationSettings { mode: .HistoricalReturns }
+    }
 }

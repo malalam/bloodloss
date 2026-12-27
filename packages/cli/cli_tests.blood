@@ -370,13 +370,18 @@ test "run rejects an invalid plan without calling the engine" {
     assert out.stderr.contains("error: members: Add at least one member")
 }
 
-test "run reports rejected projections (Canada, Monte Carlo mode) instead of an empty table" {
-    let ca = "{\"name\":\"CA\",\"country\":\"Ca\",\"members\":[{\"name\":\"P\",\"birth_year\":1991,\"retirement_age\":65,\"life_expectancy\":90}],\"accounts\":[{\"id\":\"s\",\"name\":\"TFSA\",\"kind\":\"Tfsa\",\"balance_cents\":100000}]}"
-    let out = planner.cli.cmd_run_json(ca, .Text)
+test "run reports rejected projections (historical mode, Monte Carlo mode) instead of an empty table" {
+    let hist = "{\"name\":\"Hist\",\"members\":[{\"name\":\"P\",\"birth_year\":1991,\"retirement_age\":65,\"life_expectancy\":90}],\"accounts\":[{\"id\":\"s\",\"name\":\"Savings\",\"kind\":\"Savings\",\"balance_cents\":100000}],\"simulation\":{\"mode\":\"HistoricalReturns\"}}"
+    let out = planner.cli.cmd_run_json(hist, .Text)
     assert out.code == 1
-    assert out.stderr.contains("Canadian")
-    assert out.stderr.contains("unsupported-country:ca")
+    assert out.stderr.contains("historical")
+    assert out.stderr.contains("unsupported-simulation-mode:historical")
     assert out.stdout.is_empty()
+    // a Canadian plan now runs end to end
+    let ca = "{\"name\":\"CA\",\"country\":\"Ca\",\"members\":[{\"name\":\"P\",\"birth_year\":1961,\"retirement_age\":65,\"life_expectancy\":70}],\"accounts\":[{\"id\":\"s\",\"name\":\"TFSA\",\"kind\":\"Tfsa\",\"balance_cents\":1000000}]}"
+    let ca_out = planner.cli.cmd_run_json(ca, .Text)
+    assert ca_out.code == 0
+    assert ca_out.stdout.contains("Rules: ca-2026.v1")
     let mc = "{\"name\":\"MC\",\"members\":[{\"name\":\"P\",\"birth_year\":1991,\"retirement_age\":65,\"life_expectancy\":90}],\"accounts\":[{\"id\":\"s\",\"name\":\"Savings\",\"kind\":\"Savings\",\"balance_cents\":100000}],\"simulation\":{\"mode\":\"MonteCarloStochastic\"}}"
     let mc_out = planner.cli.cmd_run_json(mc, .Text)
     assert mc_out.code == 1
@@ -434,10 +439,15 @@ test "mc rejects an invalid plan and out-of-range settings" {
     let zero_seed = planner.cli.cmd_mc_json(planner.cli.cmd_example().stdout, .Some(5), .Some(0), false)
     assert zero_seed.code == 2
     // a plan that cannot be simulated is rejected, not reported as 0 runs
-    let ca = "{\"name\":\"CA\",\"country\":\"Ca\",\"members\":[{\"name\":\"P\",\"birth_year\":1991,\"retirement_age\":65,\"life_expectancy\":90}],\"accounts\":[{\"id\":\"s\",\"name\":\"TFSA\",\"kind\":\"Tfsa\",\"balance_cents\":100000}]}"
-    let rejected = planner.cli.cmd_mc_json(ca, .Some(4), .Some(1), false)
+    let hist = "{\"name\":\"Hist\",\"members\":[{\"name\":\"P\",\"birth_year\":1991,\"retirement_age\":65,\"life_expectancy\":90}],\"accounts\":[{\"id\":\"s\",\"name\":\"Savings\",\"kind\":\"Savings\",\"balance_cents\":100000}],\"simulation\":{\"mode\":\"HistoricalReturns\"}}"
+    let rejected = planner.cli.cmd_mc_json(hist, .Some(4), .Some(1), false)
     assert rejected.code == 1
     assert rejected.stderr.contains("cannot be simulated")
+    // a Canadian plan works through mc too
+    let ca_mc = "{\"name\":\"CA\",\"country\":\"Ca\",\"members\":[{\"name\":\"P\",\"birth_year\":1961,\"retirement_age\":65,\"life_expectancy\":70}],\"accounts\":[{\"id\":\"s\",\"name\":\"TFSA\",\"kind\":\"Tfsa\",\"balance_cents\":1000000}]}"
+    let ok = planner.cli.cmd_mc_json(ca_mc, .Some(4), .Some(1), false)
+    assert ok.code == 0
+    assert ok.stdout.contains("BloodLoss Monte Carlo")
 }
 
 test "help text lists every command" {

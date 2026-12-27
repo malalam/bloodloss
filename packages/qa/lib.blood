@@ -18,6 +18,11 @@ pub fn fixture_names() -> Vec<str> {
     v.push("rmd-with-returns".clone())
     v.push("cash-vs-taxable-order".clone())
     v.push("unpaid-tax-residual".clone())
+    v.push("ca-savings-drawdown".clone())
+    v.push("ca-tfsa-order".clone())
+    v.push("ca-rrif-minimums".clone())
+    v.push("ca-cpp-oas".clone())
+    v.push("ca-contribution-limits".clone())
     v
 }
 
