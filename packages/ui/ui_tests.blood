@@ -341,24 +341,40 @@ test "a plan with no rows shows the empty projection note on the results tab" {
     assert note.h > 20.0
 }
 
-test "a rejected plan shows the blocked message instead of a results table" {
+test "switching the country to Canada projects with Canadian rules and Canadian member fields" {
     let s = demo_state()
     assert s.blocked == "" && s.has_projection
     apply(mut s, .Set("plan.country".clone(), "1".clone()))
-    assert s.blocked != ""
-    assert !s.has_projection
-    assert s.projection.rows.len() == 0u64
-    assert s.metrics.final_balance_cents == 0
-    s.tab = .Results
+    assert s.blocked == ""
+    assert s.has_projection
+    assert s.projection.rows.len() > 0u64
+    assert s.projection.context.rules_id == "ca-2026.v1"
+    // the demo's US account kinds are flagged by the plan check in a Canadian plan
+    assert s.issues.len() > 0u64
+    apply(mut s, .Set("member.0.province".clone(), "1".clone()))
+    assert s.plan.members[0].province is .BritishColumbia
+    apply(mut s, .Set("member.0.cpp_amount".clone(), "12k".clone()))
+    assert s.plan.members[0].cpp_amount_at_65_cents == 1_200_000
+    apply(mut s, .Set("member.0.oas_amount".clone(), "8k".clone()))
+    assert s.plan.members[0].oas_amount_at_65_cents == 800_000
+    apply(mut s, .Set("member.0.cpp_start_age".clone(), "67".clone()))
+    assert s.plan.members[0].cpp_start_age == 67u8
+    apply(mut s, .Set("member.0.cpp_start_age".clone(), "40".clone()))
+    assert s.plan.members[0].cpp_start_age == 67u8
+    assert error_of(s, "member.0.cpp_start_age") != ""
     let shell = ui.Window.headless(.Dark)
     let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
     scene.prefer(.Instant)
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
-    let .Some(card) = scene.rect_of(ui.key("root").child("main").child("body").child("results").child("blocked")) else { assert false; return }
-    assert card.h > 20.0
+    let .Some(ca) = scene.rect_of(ui.key("root").child("main").child("body").child("split").child("inputs").index(0u64).child("profile").child("member").index(0u64).child("ca1")) else { assert false; return }
+    assert ca.h > 20.0
+    // back to the US and the Canadian rows disappear
     apply(mut s, .Set("plan.country".clone(), "0".clone()))
-    assert s.blocked == ""
-    assert s.has_projection
+    assert s.projection.context.rules_id == "us-federal-2026.v1"
+    let scene2 = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene2.prefer(.Instant)
+    let _ = scene2.step_with(s, mut shell, ui.OutlineText {}, draw)
+    assert scene2.rect_of(ui.key("root").child("main").child("body").child("split").child("inputs").index(0u64).child("profile").child("member").index(0u64).child("ca1")) is .None
 }
 
 test "a plan asking for historical returns is rejected visibly and recovers" {
@@ -533,4 +549,46 @@ test "native title-bar insets push the top bar content below the traffic lights"
     let _ = scene2.step_with(s2, mut shell, ui.OutlineText {}, draw)
     let .Some(bar2) = scene2.rect_of(ui.key("root").child("main").child("topbar")) else { assert false; return }
     assert bar2.h < 36.0 + 28.0
+}
+
+test "the preparation checklist reports missing inputs and hides once ready" {
+    let empty = State {}
+    empty.issues = planner.core.validate(empty.plan)
+    let items = prepare_checklist(empty)
+    assert items.len() == 5u64
+    assert checklist_done(empty) < 5u64
+    let s = demo_state()
+    assert checklist_done(s) == 5u64
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(empty, mut shell, ui.OutlineText {}, draw)
+    let .Some(card) = scene.rect_of(ui.key("root").child("main").child("body").child("split").child("summary").child("prepare")) else { assert false; return }
+    assert card.h > 20.0
+    let scene2 = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene2.prefer(.Instant)
+    let _ = scene2.step_with(s, mut shell, ui.OutlineText {}, draw)
+    assert scene2.rect_of(ui.key("root").child("main").child("body").child("split").child("summary").child("prepare")) is .None
+}
+
+test "a spending shortfall raises the run-out warning with suggestions" {
+    let s = demo_state()
+    assert !runout_warning(s).active
+    apply(mut s, .Set("expense.0.amount".clone(), "100m".clone()))
+    assert s.metrics.total_shortfall_cents > 0
+    let w = runout_warning(s)
+    assert w.active
+    assert !w.title.is_empty()
+    assert w.lines.len() >= 3u64
+    s.tab = .Results
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(card) = scene.rect_of(ui.key("root").child("main").child("body").child("results").child("runout")) else { assert false; return }
+    assert card.h > 30.0
+    // Monte Carlo mode warns from the summary's probability of success too
+    apply(mut s, .Set("sim.sims".clone(), "16".clone()))
+    apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    if s.mc is .Some(mc) { if mc.probability_of_success < 1.0 { assert runout_warning(s).active } }
 }

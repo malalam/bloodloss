@@ -94,13 +94,7 @@ fn profile_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) 
             field_box(mut v, "start_month", "Start month (1-12)", text_of(s, "plan.start_month", "${s.plan.start_month}"), error_of(s, "plan.start_month"), dark, |move t| Msg.Set("plan.start_month".clone(), move t))
         }
         v.row("r_choice", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
-            v.col("country", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
-                v.label_styled("Country", st_field_label(mut v, dark))
-                v.row("cv", ui.Box { h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                    v.label_styled(COUNTRY_LABELS[country_index(s.plan.country)], st_body(mut v, dark))
-                    ui_badge(mut v, "country_note", "US federal rules only in this build", .Neutral, dark)
-                }
-            }
+            choice_tabs(mut v, "country", "Country (tax rules)", COUNTRY_LABELS, country_index(s.plan.country), dark, tk, |ix| Msg.Set("plan.country".clone(), std.text.show(ix)))
             choice_tabs(mut v, "leftover", "Leftover", LEFTOVER_LABELS, leftover_index(s.plan.leftover), dark, tk, |ix| Msg.Set("plan.leftover".clone(), std.text.show(ix)))
         }
         v.row("r_strategy", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
@@ -138,6 +132,21 @@ fn member_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.
             field_box(mut v, "salary", "Salary $/yr", text_of(s, "member.${i}.salary", money_field_text(s.plan.members[i].salary_cents)), error_of(s, "member.${i}.salary"), dark, |move t| Msg.Set("member.${i}.salary".clone(), move t))
             field_box(mut v, "growth", "Real raise %/yr", text_of(s, "member.${i}.growth", pct_field_text(s.plan.members[i].salary_growth_rate)), error_of(s, "member.${i}.growth"), dark, |move t| Msg.Set("member.${i}.growth".clone(), move t))
         }
+        if s.plan.country is .Ca { member_canada_rows(s, mut v, i, dark, tk) }
+    }
+}
+
+/// Canadian member fields: province of residence, CPP and OAS amounts at 65 and claim ages.
+fn member_canada_rows(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
+    let pkey = "member.${i}.province"
+    v.row("ca1", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
+        choice_select(mut v, "province", "Province (Dec 31)", "Choose province", PROVINCE_LABELS, .Some(province_index(s.plan.members[i].province)), s.open_sel == pkey, Msg.SelectToggle(pkey.clone()), dark, tk, |ix| Msg.Set(pkey.clone(), std.text.show(ix)))
+        field_box(mut v, "cpp_amount", "CPP $/yr at 65 (0 = none)", text_of(s, "member.${i}.cpp_amount", money_field_text(s.plan.members[i].cpp_amount_at_65_cents)), error_of(s, "member.${i}.cpp_amount"), dark, |move t| Msg.Set("member.${i}.cpp_amount".clone(), move t))
+        field_box(mut v, "cpp_start_age", "CPP start age (60-70)", text_of(s, "member.${i}.cpp_start_age", "${s.plan.members[i].cpp_start_age}"), error_of(s, "member.${i}.cpp_start_age"), dark, |move t| Msg.Set("member.${i}.cpp_start_age".clone(), move t))
+    }
+    v.row("ca2", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+        field_box(mut v, "oas_amount", "OAS $/yr at 65 (0 = none)", text_of(s, "member.${i}.oas_amount", money_field_text(s.plan.members[i].oas_amount_at_65_cents)), error_of(s, "member.${i}.oas_amount"), dark, |move t| Msg.Set("member.${i}.oas_amount".clone(), move t))
+        field_box(mut v, "oas_start_age", "OAS start age (65-70)", text_of(s, "member.${i}.oas_start_age", "${s.plan.members[i].oas_start_age}"), error_of(s, "member.${i}.oas_start_age"), dark, |move t| Msg.Set("member.${i}.oas_start_age".clone(), move t))
     }
 }
 

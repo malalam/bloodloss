@@ -77,6 +77,26 @@ pub const COUNTRY_LABELS: [str; 2] = ["United States", "Canada"]
 pub fn country_index(c: planner.core.Country) -> u64 { match c { .Us => 0, .Ca => 1 } }
 pub fn country_at(i: u64) -> Option<planner.core.Country> { if i < 2u64 { .Some(COUNTRIES[i]) } else { .None } }
 
+pub const PROVINCES: [planner.core.Province; 13] = [
+    .Alberta, .BritishColumbia, .Manitoba, .NewBrunswick, .NewfoundlandAndLabrador,
+    .NorthwestTerritories, .NovaScotia, .Nunavut, .Ontario, .PrinceEdwardIsland, .Quebec,
+    .Saskatchewan, .Yukon,
+]
+pub const PROVINCE_LABELS: [str; 13] = [
+    "Alberta", "British Columbia", "Manitoba", "New Brunswick", "Newfoundland & Labrador",
+    "Northwest Territories", "Nova Scotia", "Nunavut", "Ontario", "Prince Edward Island",
+    "Quebec", "Saskatchewan", "Yukon",
+]
+pub fn province_index(p: planner.core.Province) -> u64 {
+    match p {
+        .Alberta => 0, .BritishColumbia => 1, .Manitoba => 2, .NewBrunswick => 3,
+        .NewfoundlandAndLabrador => 4, .NorthwestTerritories => 5, .NovaScotia => 6,
+        .Nunavut => 7, .Ontario => 8, .PrinceEdwardIsland => 9, .Quebec => 10,
+        .Saskatchewan => 11, .Yukon => 12,
+    }
+}
+pub fn province_at(i: u64) -> Option<planner.core.Province> { if i < 13u64 { .Some(PROVINCES[i]) } else { .None } }
+
 pub const EXPENSE_KINDS: [planner.core.ExpenseKind; 2] = [.Essential, .Discretionary]
 pub const EXPENSE_KIND_LABELS: [str; 2] = ["Essential", "Discretionary"]
 pub fn expense_kind_index(k: planner.core.ExpenseKind) -> u64 { match k { .Essential => 0, .Discretionary => 1 } }

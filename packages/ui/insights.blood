@@ -1,0 +1,143 @@
+/// FR-137 preparation checklist and warnings. These are presentation checks over the plan and
+/// the engine's own outputs (core.validate, engine.analyze, MultiSummary); they never
+/// re-simulate or compute financial figures.
+namespace planner.ui
+
+pub struct CheckItem { pub label: str, pub hint: str, pub done: bool }
+
+/// "Prepare your simulation": timeline, filing status, an account, income, expenses.
+pub fn prepare_checklist(s: State) -> Vec<CheckItem> {
+    let items: Vec<CheckItem> = []
+    let p = s.plan
+    let timeline_ok: bool = p.members.len() > 0u64
+    let timeline_ok = timeline_ok
+    if timeline_ok {
+        let m = p.members[0u64]
+        let age = planner.core.Member.age_at(m, p.start_year, p.start_month)
+        if m.life_expectancy <= age || m.retirement_age > m.life_expectancy || m.life_expectancy < 50u8 { timeline_ok = false }
+    }
+    items.push(CheckItem { label: "Timeline", hint: if timeline_ok { "".clone() } else { "Add a member: birth year, retirement age, life expectancy".clone() }, done: timeline_ok })
+
+    let filing = match p.tax.filing_status { .Single => "Single", .MarriedFilingJointly => "Married filing jointly", .HeadOfHousehold => "Head of household" }
+    items.push(CheckItem { label: "Filing status", hint: "Tax & simulation: ${filing}", done: true })
+
+    let accounts_ok: bool = false
+    for a in p.accounts { if !a.disabled { accounts_ok = true } }
+    items.push(CheckItem { label: "Account", hint: if accounts_ok { "".clone() } else { "Add at least one account in Accounts".clone() }, done: accounts_ok })
+
+    let income_ok: bool = false
+    for i in p.incomes { if !i.disabled && i.amount_cents > 0 { income_ok = true } }
+    if p.members.len() > 0u64 && p.members[0u64].salary_cents > 0 { income_ok = true }
+    items.push(CheckItem { label: "Income", hint: if income_ok { "".clone() } else { "Add a salary or an income stream (e.g. Social Security)".clone() }, done: income_ok })
+
+    let expense_ok: bool = false
+    for e in p.expenses { if !e.disabled && e.amount_cents > 0 { expense_ok = true } }
+    match p.spending.mode {
+        .WithdrawalRate => if p.spending.withdrawal_rate > 0.0 { expense_ok = true }
+        .Amount => if p.spending.annual_cents > 0 { expense_ok = true }
+    }
+    items.push(CheckItem { label: "Expenses", hint: if expense_ok { "".clone() } else { "Add an expense or set retirement spending".clone() }, done: expense_ok })
+    move items
+}
+
+pub fn checklist_done(s: State) -> u64 {
+    let n: u64 = 0
+    for it in prepare_checklist(s) { if it.done { n += 1u64 } }
+    n
+}
+
+/// A run-out / shortfall warning with plain-language fix suggestions.
+pub struct Runout {
+    pub active: bool = false
+    pub title: str = ""
+    pub lines: Vec<str> = []
+}
+
+pub fn runout_warning(s: State) -> Runout {
+    let w = Runout {}
+    if !s.blocked.is_empty() { return w }
+    if s.mc is .Some(mc) {
+        if mc.probability_of_success >= 1.0 { return w }
+        w.active = true
+        w.title = "${mc.runs - mc.successes} of ${mc.runs} runs fell short (${pct_text(mc.probability_of_success)} probability of success)"
+        w.lines = suggestions(s)
+        return w
+    }
+    if !s.has_projection { return w }
+    let m = s.metrics
+    if m.bankruptcy_age > 0u8 {
+        w.active = true
+        w.title = "Portfolio runs out at age ${m.bankruptcy_age} — total shortfall ${planner.core.format_compact(m.total_shortfall_cents, planner.core.currency_symbol(s.plan.country))}"
+        w.lines = suggestions(s)
+        return w
+    }
+    if m.total_shortfall_cents > 0 {
+        w.active = true
+        w.title = "Spending shortfall of ${planner.core.format_compact(m.total_shortfall_cents, planner.core.currency_symbol(s.plan.country))} — some years cannot be fully funded"
+        w.lines = suggestions(s)
+    }
+    w
+}
+
+/// Concrete things to try, read from the plan's own settings.
+fn suggestions(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    let p = s.plan
+    let sym = planner.core.currency_symbol(p.country)
+    match p.strategy {
+        .FixedAge { age } => {
+            let life = match p.members.get_cloned(0) { .Some(m) => m.life_expectancy, .None => 90u8 }
+            if age + 2u8 <= life { out.push("Retire two or more years later than age ${age}") }
+        }
+        .SwrTarget { rate } => out.push("Lower the target withdrawal rate below ${planner.core.format_rate(rate, 1)}%"),
+    }
+    match p.spending.mode {
+        .WithdrawalRate => out.push("Spend less in retirement: lower the withdrawal rate below ${planner.core.format_rate(p.spending.withdrawal_rate, 1)}%"),
+        .Amount => out.push("Spend less in retirement: lower the annual amount (currently ${planner.core.format_compact(p.spending.annual_cents, sym)})"),
+    }
+    if p.contribution_rules.len() == 0u64 {
+        out.push("Add a contribution rule in Contribution rules")
+    } else {
+        out.push("Contribute more, or add a contribution rule with a higher amount or % of surplus")
+    }
+    if p.accounts.len() == 0u64 { out.push("Add at least one account") }
+    move out
+}
+
+/// "Prepare your simulation" card: one line per checklist item, with a hint for missing ones.
+/// Hidden once every item is ready.
+pub fn draw_prepare_checklist(s: State, mut v: ui.View<Msg>, dark: bool) {
+    let items = prepare_checklist(s)
+    let done = checklist_done(s)
+    if done >= items.len() { return }
+    let st = st_callout(mut v, dark, info_color(dark))
+    v.col("prepare", ui.Box { style: st, gap: 6.0 }) { mut v =>
+        v.label_styled("Prepare your simulation — ${done} of ${items.len()} ready", st_strong(mut v, dark))
+        for i in 0..items.len() {
+            v.row_ix(i, ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                let mark = if items[i].done { "✓" } else { "○" }
+                let mark_st = if items[i].done { st_ok(mut v, dark) } else { st_muted(mut v, dark) }
+                v.label_styled(mark, mark_st)
+                let label_st = if items[i].done { st_muted(mut v, dark) } else { st_strong(mut v, dark) }
+                v.label_styled(items[i].label, label_st)
+                if !items[i].done && !items[i].hint.is_empty() {
+                    v.label_styled("— ${items[i].hint}", st_muted(mut v, dark))
+                }
+            }
+        }
+    }
+}
+
+/// Run-out / shortfall callout with fix suggestions (FR-137).
+pub fn draw_runout_warning(s: State, mut v: ui.View<Msg>, dark: bool) {
+    let w = runout_warning(s)
+    if !w.active { return }
+    let st = st_callout_warn(mut v, dark)
+    v.col("runout", ui.Box { style: st, gap: 4.0 }) { mut v =>
+        v.label_styled("Runs short", st_h2(mut v, dark))
+        v.label_styled(w.title, st_warn(mut v, dark))
+        for i in 0..w.lines.len() {
+            v.label_styled("•  ${w.lines[i]}", st_body(mut v, dark))
+        }
+    }
+}

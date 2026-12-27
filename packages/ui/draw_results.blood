@@ -8,7 +8,9 @@ pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens
             draw_drill_view(s, trial, mut v, dark, tk, vp)
         } else if s.mc is .Some(mc) {
             draw_mode_note(s, mut v, dark)
+            draw_prepare_checklist(s, mut v, dark)
             draw_mc_cards(s, mc, mut v, dark)
+            draw_runout_warning(s, mut v, dark)
             draw_plan_issues(s, mut v, dark)
             draw_mc_residual_note(s, mc, mut v, dark)
             draw_mc_fan(s, mc, mut v, dark, full_chart_width(vp))
@@ -19,7 +21,9 @@ pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens
             draw_plan_issues(s, mut v, dark)
         } else {
             draw_mode_note(s, mut v, dark)
+            draw_prepare_checklist(s, mut v, dark)
             draw_metric_cards(s, mut v, dark)
+            draw_runout_warning(s, mut v, dark)
             draw_plan_issues(s, mut v, dark)
             draw_settlement_notes(s, mut v, dark)
             let w = full_chart_width(vp)
@@ -87,6 +91,7 @@ fn draw_drill_crumb(s: State, trial: u32, mut v: ui.View<Msg>, dark: bool, tk: u
 fn draw_drill_view(s: State, trial: u32, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
     draw_drill_crumb(s, trial, mut v, dark, tk)
     draw_metric_cards(s, mut v, dark)
+    draw_runout_warning(s, mut v, dark)
     draw_plan_issues(s, mut v, dark)
     draw_settlement_notes(s, mut v, dark)
     let w = full_chart_width(vp)
@@ -481,8 +486,8 @@ pub fn draw_methodology_tab(s: State, mut v: ui.View<Msg>, dark: bool) {
             bullet(mut v, "m2", "Contributions follow your rules in rank order. A fixed amount is contributed in monthly increments, a percent-of-surplus rule takes that share of what is left after earlier rules, and an employer formula adds its flat share plus its match tiers (capped when you set a cap).", dark)
             bullet(mut v, "m3", "In retirement, withdrawals follow the engine's withdrawal order; Social Security, pensions and other income streams pay from their start time points, growing or staying flat according to the inflation switch.", dark)
             bullet(mut v, "m4", "Spending is either a withdrawal rate applied to the portfolio at retirement, or an annual amount in today's dollars (with optional age-based steps) grossed up for tax.", dark)
-            bullet(mut v, "m4b", "Simulation mode (Tax & simulation) picks the engine entry point: Fixed returns runs one deterministic path; Stochastic runs seeded trial 0; Monte Carlo runs project_many over the plan's runs and seed and shows probability of success, P10–P90 balance bands and a yearly band table. Historical backtest modes and Canadian rules are rejected with a message instead of simulated.", dark)
-            bullet(mut v, "m5", "Early-withdrawal penalties, RMDs and contribution limits come from the year-versioned United States federal rule tables (planner.us); every tax year cites its source year. Canadian rules are not in this build.", dark)
+            bullet(mut v, "m4b", "Simulation mode (Tax & simulation) picks the engine entry point: Fixed returns runs one deterministic path; Stochastic runs seeded trial 0; Monte Carlo runs project_many over the plan's runs and seed and shows probability of success, P10–P90 balance bands and a yearly band table. Historical backtest modes are rejected with a message instead of simulated.", dark)
+            bullet(mut v, "m5", "Early-withdrawal penalties, RMDs and contribution limits come from the year-versioned rule tables of the plan's country: planner.us (United States federal) or planner.ca (Canadian federal + the member's province, RRSP/RRIF minimums, CPP/OAS); every tax year cites its source year.", dark)
             v.label_styled("Dollars and rates", st_h2(mut v, dark))
             bullet(mut v, "m6", "The ledger is nominal: figures include inflation. Headline cards show compact nominal values; the currency symbol is ${sym}.", dark)
             bullet(mut v, "m7", "Rates you type are percentages: 4.5 means 4.5%. Bond share is a percentage 0–100; the rest is stocks.", dark)
@@ -494,7 +499,7 @@ pub fn draw_methodology_tab(s: State, mut v: ui.View<Msg>, dark: bool) {
             }
             para(mut v, "m8", runline, dark)
             para(mut v, "m9", "Headline cards and totals come from planner.engine.analyze(plan, projection); the Plan check list comes from planner.core.validate(plan). The UI adds up no financial figures of its own.", dark)
-            para(mut v, "m10", "Not modelled in this build: Canadian rules (rejected with a message), historical return data, state-by-state tax detail beyond the flat state rate, estate and gift tax, and AMT.", dark)
+            para(mut v, "m10", "Not modelled in this build: historical return data, estate and gift tax, AMT, and state-by-state tax detail beyond the flat state rate (Canadian plans use the member's province).", dark)
         }
     }
 }
@@ -519,6 +524,7 @@ pub fn draw_help_tab(s: State, mut v: ui.View<Msg>, dark: bool) {
             v.label_styled("Notes", st_h2(mut v, dark))
             bullet(mut v, "h10", "Projects are for planning and education only — not tax, legal or investment advice.", dark)
             bullet(mut v, "h11", "The browser build has no file save/load and no local persistence; nothing leaves your machine either way.", dark)
+            bullet(mut v, "h12", "Country (Profile & timeline) switches tax rules: United States (planner.us) or Canada (planner.ca; set the member's province, CPP and OAS). Account types follow the country — Plan check flags mismatches.", dark)
         }
     }
 }

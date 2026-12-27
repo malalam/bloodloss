@@ -308,3 +308,8 @@ pub fn st_callout(mut v: ui.View<Msg>, dark: bool, tone: ui.Color) -> ui.StyleId
     let fill = ui.Color.over_srgb(t.surface, tone, if dark { 0.10 } else { 0.08 })
     v.style(ui.Style { bg: .Some(fill), radius: 10.0, pad: ui.Insets.xy(12.0, 8.0) })
 }
+
+/// A calm callout with a tinted fill (warn or danger).
+pub fn st_callout_warn(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    st_callout(mut v, dark, warn_color(dark))
+}

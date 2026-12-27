@@ -440,6 +440,26 @@ fn apply_member(mut s: State, key: str, parts: Vec<str>, text: str) {
             .Some(r) => s.plan.members[ix].salary_growth_rate = r
             .None => {}
         }
+        "province" => match enum_ix(mut s, key, text, 13u64) {
+            .Some(v) => match province_at(v) { .Some(p) => s.plan.members[ix].province = p, .None => {} }
+            .None => {}
+        }
+        "cpp_amount" => match money_or_err(mut s, key, text, 0) {
+            .Some(c) => s.plan.members[ix].cpp_amount_at_65_cents = c
+            .None => {}
+        }
+        "cpp_start_age" => match int_or_err(mut s, key, text, 60, 70) {
+            .Some(a) => s.plan.members[ix].cpp_start_age = a.to_u8()
+            .None => {}
+        }
+        "oas_amount" => match money_or_err(mut s, key, text, 0) {
+            .Some(c) => s.plan.members[ix].oas_amount_at_65_cents = c
+            .None => {}
+        }
+        "oas_start_age" => match int_or_err(mut s, key, text, 65, 70) {
+            .Some(a) => s.plan.members[ix].oas_start_age = a.to_u8()
+            .None => {}
+        }
         _ => {}
     }
 }
