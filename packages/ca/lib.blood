@@ -380,7 +380,7 @@ priv fn federal_rates() -> [f64; 8] {
 pub fn federal_bpa_cents(net_income_cents: i64, inflation_index: f64) -> i64 {
     let max_bpa = index_cents(1_645_200, inflation_index)
     let min_bpa = index_cents(1_482_900, inflation_index)
-    let t4 = index_cents(18_144_200, inflation_index)
+    let t4 = index_cents(18_144_000, inflation_index)
     let t5 = index_cents(25_848_200, inflation_index)
     if net_income_cents <= t4 { return max_bpa }
     if net_income_cents >= t5 { return min_bpa }
@@ -439,7 +439,7 @@ priv fn provincial_thresholds(province: Province, idx: f64) -> [i64; 8] {
         .Ontario => [5_389_100, 10_778_500, 15_000_000, 22_000_000, 0, 0, 0, 0],
         // Prince Edward Island: 9.5% to 33,928; 13.47% to 65,820; 16.6% to 106,890;
         // 17.62% to 142,520; 19% to 200,000; 20% (6th bracket added Apr 14 2026)
-        .PrinceEdwardIsland => [3_392_800, 6_582_000, 10_689_000, 14_252_000,20_000_000, 0, 0, 0],
+        .PrinceEdwardIsland => [3_392_800, 6_582_000, 10_689_000, 14_252_000, 20_000_000, 0, 0, 0],
         // Quebec: 14% to 54,345; 19% to 108,680; 24% to 132,245; 25.75% (Revenu Quebec 2026)
         .Quebec => [5_434_500, 10_868_000, 13_224_500, 0, 0, 0, 0, 0],
         // Saskatchewan: 10.5% to 54,532; 12.5% to 155,805; 14.5%

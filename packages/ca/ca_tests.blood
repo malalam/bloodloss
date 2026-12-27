@@ -41,8 +41,8 @@ test "federal basic personal amount phase-out" {
     assert planner.ca.federal_bpa_cents(18_144_000, 1.0) == 1_645_200   // at 4th threshold
     assert planner.ca.federal_bpa_cents(25_848_200, 1.0) == 1_482_900   // at 5th threshold: min $14,829
     assert planner.ca.federal_bpa_cents(30_000_000, 1.0) == 1_482_900
-    // 200,000: 16,452 - 1,623 x (200,000 - 181,440)/(258,482 - 181,440) = 16,061.04
-    assert planner.ca.federal_bpa_cents(20_000_000, 1.0) == 1_606_104
+    // 200,000: 16,452 - 1,623 x (200,000 - 181,440)/(258,482 - 181,440) = 16,061.01
+    assert planner.ca.federal_bpa_cents(20_000_000, 1.0) == 1_606_101
 }
 
 test "federal marginal brackets" {
