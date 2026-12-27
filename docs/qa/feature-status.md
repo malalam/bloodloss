@@ -32,14 +32,14 @@ blood run planner.cli.main -- example > /tmp/demo.json && blood run planner.cli.
 
 ## Verification snapshot
 
-Run at `5d9d5ac` (engine 16da60e tax reserve + MC types in planner.core, core `43f0ec6`, UI `5d9d5ac`), on Blood 0.0.25, 2026-12-27:
+Run at `358ebce` (engine 16da60e tax reserve + MC types in planner.core, core `43f0ec6`, `planner.ca` ca-2026.v1, UI `5d9d5ac`), on Blood 0.0.25, 2026-12-27:
 
 | Suite | Result |
 |---|---|
 | `blood check` (workspace) | ok |
-| `blood test` (whole workspace) | 193 picked · **193 passed · 0 failed · 0 skipped** |
+| `blood test` (whole workspace) | 201 picked · **201 passed · 0 failed · 0 skipped** |
 | `blood test packages/cli` | 33 passed, 0 failed |
-| `blood test packages/qa` | 25 passed, 0 failed, 0 skipped |
+| `blood test packages/qa` | 33 passed, 0 failed, 0 skipped |
 | `blood test packages/ui` (headless UI, thing3) | 28 passed |
 | `blood run planner.cli.main -- run fixtures/zero-return-savings-drawdown/plan.json` | exact: 5 rows, $20,000/yr, balances 80k/60k/40k/20k/0, success yes |
 | `blood run planner.cli.main -- example` / `validate` / `--json` / `--csv` / `export-csv` | works (manual) |
@@ -76,6 +76,19 @@ QA tests that pass today:
   chance of retiring 1.0; per-year P10 ≤ P25 ≤ P50 ≤ P75 ≤ P90; `project_stochastic` repeats per
   (seed, trial) and differs across trials; `project_single` on a StochasticReturns plan equals
   `project_stochastic(plan, seed, 0)`.
+- **Canada rule oracles — planner.ca ca-2026.v1 (pass, 8 tests; fixtures/ca-tax/cases.json):** 2026
+  federal bracket + BPA credit (net $100,000 Alberta: federal 1,439,273c; total 2,134,721c;
+  marginal 30.5%); Ontario surtax tier 1 + health premium (taxable $100,000: basic 694,047c,
+  surtax 9,331c, health premium 75,000c, provincial 712,784c, total 2,152,057c) and tier 2
+  ($150,000: surtax 271,235c, provincial 1,517,040c, total 4,162,565c, marginal 37.16%);
+  Quebec 16.5% federal abatement (237,480c; federal 1,201,793c; provincial 1,362,947c; total
+  2,564,740c); couple even-split = 2 x tax on half (200,000 Ontario -> 4,304,114c, FR-116);
+  CPP at 60/62/65/70 = 1,157,875 / 1,418,397 / 1,809,180 / 2,569,036c with clamping to 60/70;
+  OAS at 65/75, deferred to 70 (+36%), deferred + 75+ (1.36 x 1.10 = 1,368,840c), claim at 67;
+  OAS clawback 15% over $93,454 capped at OAS (0 / 0 / 150,000 / 915,000c) and the settle path
+  with OAS+CPP income and a 150,000c clawback (total 403,034c); RRIF minimums at 70/71/72/75/80/95
+  (5.00% / 5.28% / 5.40% / 5.82% / 6.82% / 20.00% of $100,000), start age 72, divisor 0 below 72;
+  2026 limits RRSP 33,810 / TFSA 7,000 / FHSA 8,000 and no early-withdrawal penalty.
 - **Dividend character oracle (pass):** $25,000 ordinary + $10,000 qualified dividends -> $890
   tax (qualified in the 0% band, ordinary 8,900 at 10%) vs the same as interest -> $2,020.
 - **Short return path (pass):** the same plan over two hand-made monthly paths — +10%/yr every
@@ -109,7 +122,7 @@ QA tests that pass today:
 | `scripts/build-web.sh` | ok — `apps/web/surface.wasm` 1,615,885 bytes compiled to wasm32-unknown-unknown |
 | `scripts/serve-web.sh` + HTTP fetch | index.html 200 (1,734 B), surface.wasm 200 (1,615,885 B), js/host.js 200, js/render.js 200, js/abi.js 200 |
 | headless Chrome load of `index.html` | no JS error (the `#error` box stays hidden), `start()` resolves |
-| headless screenshot | blank canvas: headless Chrome reports "GPU state invalid" and exposes no WebGPU adapter — **visual rendering must be checked in a real GPU browser window** (documented limitation of the smoke environment, not a verdict on the UI) |
+| real screenshot attempt | failed on this host: headless Chrome (shell and full Chromium `--headless=new`) logs "GPU state invalid" (no WebGPU adapter); launching Brave in a fresh profile and using `screencapture -x` fails ("could not create image from display" — no screen-recording access from this process). Rendering was verified by thing3 via `ui.Window(.Headless)` + `read_pixels`. **Visual rendering is NOT verified by QA.** |
 
 ## Defect register
 
@@ -227,10 +240,10 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-063 | P2 | Rental income modelling (with depreciation/passive rules simplified at first). | ⬜ not started | P2. |
 | FR-070 | P0 | Month-by-month simulation loop with an explicit, documented, tested order of operations: advance month → RMDs … | ✅ verified | monthly loop verified through fixture outcomes (balances, withdrawals, growth, taxes) and invariants over all 7 fixtures: consecutive years, totals = sum of accounts, per-account conservation within 1c, tax parts = total. |
 | FR-071 | P0 | Withdrawal ordering — US: RMDs → fill the low bracket (standard deduction + top of 12%) → Roth → taxable … | ◐ partial | retirement order verified by retirement-spend-down-order (bracket-fill pre-tax -> Roth -> taxable) and cash-vs-taxable-order (pre-tax/Roth absent -> Cash/Savings $10,000 then taxable $5,000 in 2026, taxable $15,000 in 2027, then shortfall); RMD-first in rmd / rmd-with-returns. Early-access (<60) branch has no QA fixture. |
-| FR-072 | P1 | Withdrawal ordering — Canada: RRIF/LIF minimums → fill top of first federal bracket (14%) → TFSA → … | ⬜ not started | Canada. |
+| FR-072 | P1 | Withdrawal ordering — Canada: RRIF/LIF minimums → fill top of first federal bracket (14%) → TFSA → … | ◐ partial | planner.ca ca-2026.v1 rules verified by QA oracles (federal/provincial tax, CPP, OAS, RRIF minimums, limits; fixtures/ca-tax); the engine does not yet run Canadian plans (project_fixed rejects them with rules_id "unsupported-country:ca", tested) — CA withdrawal order (RRIF/LIF minimums -> fill first federal bracket -> TFSA -> non-registered -> registered) has no QA verification yet. |
 | FR-073 | P1 (order) / P2 (guardrails) | Configurable drawdown order / strategy: user-defined account order, proportional withdrawals, … | ⬜ not started | fixed default order only; not configurable. |
 | FR-074 | P0 (US) | RMDs: SECURE 2.0 start age 73 (born <1960) / 75 (born ≥1960), IRS Uniform Lifetime Table (73→26.5 … 120→2.0), … | ✅ verified | rmd fixture: born 1951 -> RMD starts at 75 in this timeline, withdrawal_start_age=80 does not suppress it, amounts 813,008 / 809,578 / 802,507 / 798,859 / 795,073 and the IRA balance path exact; rmd-with-returns proves the January RMD uses the prior Dec-31 balance BEFORE that year's 10% return (813,008 not 886,178) and grows to 890,536 / 971,034; proceeds go to the auto savings bucket. |
-| FR-075 | P1 | Canadian minimum withdrawals: RRSP/LIRA convert at 71, first minimum at 72, existing RRIF/LIF every year; … | ⬜ not started | Canada. |
+| FR-075 | P1 | Canadian minimum withdrawals: RRSP/LIRA convert at 71, first minimum at 72, existing RRIF/LIF every year; … | ◐ partial | planner.ca oracles verify the RRIF prescribed minimums (1/(90-age) to 70; 5.28% at 71 ... 20.00% at 95+; first minimum at 72; rrif_minimum_cents(10,000,000, 72) = 540,000c) and rmd_start_age 72; engine integration of RRSP/RRIF conversion and minimums pending. |
 | FR-076 | P1 | Withdrawal start ages: per-account start age (default per type, stored only when non-default, validated); … | ◐ partial | defaults exist in `planner.core`; engine does not enforce `withdrawal_start_age` (rmd fixture deliberately sets 80). |
 | FR-077 | P0 | Cost basis & basis ordering: taxable withdrawals realise gains by pro-rata cost basis ratio; Roth withdrawals … | ✅ verified | capital-gains-basis fixture: pro-rata 0.60 basis -> 0.40 of each withdrawal is a realised gain (800,000c per $20,000, tolerance 12c for monthly rounding), basis path holds; retirement-spend-down-order exercises Roth contribution basis (no penalty, no tax) and pre-tax ordinary income. |
 | FR-078 | P0 (US 10%) / P2 (SEPP) | Penalties: 10% early-withdrawal penalty on US pre-tax withdrawals before 59½ (wherever in the order), 10% on … | ◐ partial | penalty rates verified by QA oracle (10% Traditional/Roth at <60, HSA 20% <65, 0% taxable/savings); no QA fixture has an early withdrawal inside a projection. |
@@ -253,14 +266,14 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-102 | P0 | Tax reporting aggregates: annual AGI, taxable income, ordinary income, capital gains, dividends, investment … | ◐ partial | TaxYear aggregates populated and asserted for total tax (fixtures); AGI/taxable/SS-taxable fields verified at planner.us level; per-type lifetime totals not displayed. |
 | FR-103 | P1 (stream) / P2 (claiming) | Social Security benefit modelling: benefit entered at claiming age or computed from earnings; early-claim … | ⬜ not started | no benefit estimation. |
 | FR-104 | P2 | IRMAA (2-year lookback MAGI surcharges, bracket/tier insight), ACA premium tax credits (MAGI vs FPL, cliff), … | ⬜ not started | P2. |
-| FR-110 | P1 | Federal tax: indexed brackets (14 / 20.5 / 26 / 29 / 33%) with the basic personal amount as a non-refundable … | ⬜ not started | Canada not started. |
-| FR-111 | P1 | Provincial/territorial tax for all 13 jurisdictions: brackets, BPAs, Ontario surtax (20%/36% tiers), Quebec … | ⬜ not started | Canada not started. |
-| FR-112 | P1 | Capital gains inclusion at 50%, stacked on ordinary income (no separate CG brackets). | ⬜ not started | Canada not started. |
-| FR-113 | P1 | RRIF/LIRA/LIF/FHSA minimum withdrawals (see FR‑075). | ⬜ not started | Canada not started. |
-| FR-114 | P1 | CPP: annual amount at 65, start age 60–70 (clamped), −0.6%/mo early, +0.7%/mo late, 100% taxable. | ⬜ not started | Canada not started. |
-| FR-115 | P1 | OAS: amount at 65, start 65–70 (+0.6%/mo deferral), +10% from 75, recovery tax (clawback) 15% of prior-year … | ⬜ not started | Canada not started. |
-| FR-116 | P1 | Couple/splitting: "taxed as a couple" = twice the tax on half the household income; double bracket-fill … | ⬜ not started | Canada not started. |
-| FR-117 | P1 | Tax-table indexation from the tables' own year; fixed (unindexed) thresholds exactly as law. | ⬜ not started | Canada not started. |
+| FR-110 | P1 | Federal tax: indexed brackets (14 / 20.5 / 26 / 29 / 33%) with the basic personal amount as a non-refundable … | ✅ verified | QA oracles: 2026 federal brackets 14/20.5/26/29/33% with the BPA credit at 14% (BPA $16,452, phased out $181,440-$258,482); $100,000 net -> federal 1,439,273c; $150,000 -> 2,645,525c; marginal rates 20.5% / 26%. CA engine integration pending; rules verified directly. |
+| FR-111 | P1 | Provincial/territorial tax for all 13 jurisdictions: brackets, BPAs, Ontario surtax (20%/36% tiers), Quebec … | ◐ partial | QA oracles cover Ontario (brackets, 20%/36% surtax tiers, health premium, tax reduction formula), Alberta and Quebec (4 brackets) — federal + one province each exact; the other 10 jurisdictions have no QA oracle yet (planner.ca has tables + owner tests). |
+| FR-112 | P1 | Capital gains inclusion at 50%, stacked on ordinary income (no separate CG brackets). | ◐ partial | planner.ca implements 50% capital-gains inclusion (ITA s.38(a)) and capital-loss offset against gains only; no QA oracle written for the inclusion arithmetic yet. |
+| FR-113 | P1 | RRIF/LIRA/LIF/FHSA minimum withdrawals (see FR‑075). | ✅ verified | verified by the RRIF minimum oracles (FR-075): prescribed factors from age 71/72, first minimum age 72, 20% from 95; rmd_divisor 0 below 72. |
+| FR-114 | P1 | CPP: annual amount at 65, start age 60–70 (clamped), −0.6%/mo early, +0.7%/mo late, 100% taxable. | ✅ verified | QA oracles: max at 65 $18,091.80; claim 60 -> 1,157,875c (-36%), 62 -> 1,418,397c (-21.6%), 65 -> 1,809,180c, 70 -> 2,569,036c (+42%), clamp below 60 / above 70; 100% taxable (CPP counted in income in the OAS settle case). |
+| FR-115 | P1 | OAS: amount at 65, start 65–70 (+0.6%/mo deferral), +10% from 75, recovery tax (clawback) 15% of prior-year … | ✅ verified | QA oracles: max at 65 $9,150; deferral +0.6%/mo to 70 (+36%), +10% from 75 (1.36 x 1.10 = 1,368,840c), claim at 67 -> 1,046,760c; recovery tax 15% of prior-year income over $93,454 capped at OAS (0 / 150,000 / 915,000c) reported separately and added to total tax (settle case total 403,034c). |
+| FR-116 | P1 | Couple/splitting: "taxed as a couple" = twice the tax on half the household income; double bracket-fill … | ◐ partial | QA oracle: couple_split doubles the tax on half the household income (Ontario $200,000 -> 4,304,114c = 2 x 2,152,057c); double bracket-fill target / UI hint not verified. |
+| FR-117 | P1 | Tax-table indexation from the tables' own year; fixed (unindexed) thresholds exactly as law. | ◐ partial | planner.ca tables carry 2026 bases and an inflation_index scaling convention (indexed amounts x idx, nearest dollar; statutory thresholds documented per function); no QA oracle at inflation_index != 1.0 yet. |
 | FR-120 | P0 | Market assumptions: nominal stock return & dividend yield, bond return & yield, cash return, inflation rate; … | ◐ partial | stock return 5% verified (single-401k-contribution-growth bounds), cash return 0 and zero inflation verified; yields/dividends and validation rules only partially exercise. |
 | FR-121 | P0 (fixed) / P1 (MC + historical) | Return providers (pluggable): (a) fixed/deterministic; (b) stochastic seeded — per-asset volatilities, … | ✅ verified | (a) fixed/deterministic verified by fixtures + determinism invariant; (b) seeded stochastic verified (project_stochastic repeats per seed/trial, differs across trials, Philox raw-word vectors in engine tests); (c) historical backtest rejected visibly (no licensed dataset in this build) — as scoped. |
 | FR-122 | P1 | Simulation modes: fixed returns · single stochastic · single historical · Monte Carlo stochastic · Monte … | ✅ verified | mode dispatch verified: FixedReturns -> project_fixed; StochasticReturns -> project_single / project_stochastic trial 0; MonteCarloStochastic -> project_many (25 QA/CLI checks); mismatched entry points rejected with tags; historical modes rejected (data pending). |
@@ -317,8 +330,15 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
     rendered canvas (WebGPU): builds + headless tests + headless page load are verified; visual
     rendering needs a real GPU browser.
 11. Performance (FR-184) and a behaviour-level parity report against the reference apps (FR-183).
-12. UI smoke (native/web build, headless UI tests): UI landed at `bbcc8ab` while this snapshot was
-    being written; one UI empty-projection test fails on `main` (owner: thing3) — to be verified here.
+13. Canada inside the engine (FR-072/075/110-117 end-to-end): planner.ca rules are verified by
+    QA oracles, but project_fixed still rejects Canadian plans until thing1 lands the integration;
+    no CA plan fixture yet. Also missing: QA oracles for the other 10 provinces/territories, CA
+    capital-gains inclusion arithmetic, and CA indexation at inflation_index != 1.0.
+12. UI smoke (native/web build, headless UI tests): UI at 5d9d5ac, 28 headless tests pass; a
+    real GPU screenshot is not possible from this environment (headless Chrome has no WebGPU
+    adapter; `screencapture` cannot read the display from this process) — thing3 verified
+    rendering via ui.Window(.Headless) + read_pixels. UI redesign (purple palette, macOS
+    title-bar inset) not yet on main when this snapshot was taken.
 
 ## Re-verification checklist (for QA as things land)
 
