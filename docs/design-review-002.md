@@ -1,79 +1,76 @@
 # Design review 002 — Canada integration, couple scope and UI chrome
 
 Date: 2026-12-27
-Reviewed code snapshot: 6f26f86 (Canada M4 engine integration; pre-follow-up QA fix)
+Reviewed code snapshot: 6f26f86 (Canada M4 engine integration; pre-follow-up QA correction)
 Scope: review requested by lead. Recommendations are design findings; implementation remains with the owning agents.
 
 ## Executive recommendation
 
-**Must-fix before calling the Canada M4 slice complete:** (1) make Canada income-splitting an explicit CA setting, not a reuse of US MarriedFilingJointly; (2) preserve provincial tax and OAS clawback as distinct result values; (3) add country/province to run provenance; (4) route every country-specific penalty/minimum/benefit through explicit dispatch; (5) add CA-specific fixtures and correct the stale UI test that still expects Canada to be blocked. Member-level CPP/OAS amount-at-65 and claim-age fields are the right model choice; do not add generic IncomeKind.CPP/OAS variants.
+**Must-fix before Canada M4 is called complete:** (1) use a dedicated Canada even-split setting, not US MarriedFilingJointly; (2) map Canadian provincial tax and OAS recovery into distinct result fields; (3) include country/province/rules provenance in single and multi-run outputs; (4) dispatch early-penalty policy through the country boundary; and (5) update the stale UI test that still expects Canada to be blocked. Member-level CPP/OAS amount-at-65 and claim-age fields are the right schema direction; do not add generic IncomeKind.CPP/OAS variants.
 
 **Defer:** full per-spouse retirement timelines/ownership/limits and survivor or spousal-benefit optimization to V2. Keep the M4 Canadian even-split feature as a clearly labeled approximation. Keep FR-029/034/043/045 in V2; retain FR-124 as P1/M1 unless product scope is deliberately changed.
 
 ## 1. Canada plan schema: CPP/OAS and province
 
-### CPP/OAS: Member-owned benefit settings are the right choice
+### CPP/OAS inputs
 
-The current Member fields (CPP amount at age 65 + start age; OAS amount at age 65 + start age) line up with planner.ca.cpp_benefit_cents and oas_benefit_cents: each entitlement and claim age belongs to the individual, and OAS can change again at age 75. Do not overload IncomeKind.SocialSecurity, and do not add generic CPP/OAS IncomeKind variants just to feed TaxFacts. A generated benefit is not a flat ordinary-income stream. If manual CPP/OAS overrides are needed, model that as an explicit override mode and preserve the CPP/OAS tax character.
+The implemented Member fields (CPP amount at age 65 + start/claim age; OAS amount at age 65 + start/claim age) are a better fit than new generic IncomeKind.CPP/OAS variants. CPP/OAS are jurisdiction-calculated benefits with claim-age adjustments and an OAS age-75 uplift, not ordinary flat income streams. Benefits are claimant-specific, so Member is the right owner. Keep US SocialSecurity distinct. If a user needs manual CPP/OAS overrides, add an explicit override mode rather than silently bypassing the benefit formulas.
 
-Must retain separate cash-flow/reporting identity for CPP vs OAS. TaxFacts has separate cpp_cents/oas_cents, but YearRow currently exposes only income_cents, and TaxYear does not expose the benefit amounts. Add country-aware income breakdowns (or explicit cpp_benefit_cents/oas_benefit_cents) so FR-102/FR-133 reports can explain the source.
+Engine currently generates CPP/OAS only for members[0]. That is acceptable only for the current single-primary-member integration; a two-member Canadian plan needs one benefit path per claimant. Keep that out of the M4 “even-split” approximation unless the UI/result contract and tests explicitly support it.
 
-The current engine calculates benefits from members[0]. This is acceptable only for the current single-primary-member CA workflow; add a second claimant only with per-member timeline/basis/benefit accounting. That is part of the D-003 couple boundary, not a hidden M4 feature.
+### Province / tax unit
 
-### Province/tax unit
+Core currently stores a Province enum on each Member and engine.country maps it to planner.ca.Province using members[0]. This is workable for single-member M4, but tax residence belongs to the tax unit; either move it to TaxSettings/Plan or enforce/document that the current Canada workflow has one primary tax residence. The duplicate core and CA Province enums need exhaustive mapping tests and should eventually be consolidated.
 
-Core now serializes a Province enum on Member, and engine.country maps it to planner.ca.Province using members[0]. That is workable for the single-member M4 workflow, but province is fundamentally tax-residence context. Before couple support, either move it to the tax unit/Plan or enforce/document that the even-split approximation uses one shared province. Avoid silently using member 0 if member provinces differ. The duplicate core and CA Province enums also need exhaustive mapping tests; longer term, one canonical wire enum avoids drift.
+planner.ca.TaxFacts has couple_split, but engine.country sets it from Plan.tax.filing_status == MarriedFilingJointly. This is a **must-fix** semantic leak: MFJ is a US filing-status label; FR-116's Canadian “taxed as a couple” is a best-case even-income-split approximation. Add a dedicated Canada income-splitting field (default false), validate/show it only for CA, and label the approximation. Never infer this from member count or reuse the US label.
 
-`planner.ca.TaxFacts.couple_split` is currently set from `Plan.tax.filing_status == MarriedFilingJointly`. This is a **must-fix** semantic leak: MFJ is a US filing-status label, while FR-116's Canadian “taxed as a couple” is a documented even-income-split best-case approximation. Add an explicit Canadian option (for example TaxSettings.canada_income_splitting: bool, default false), validate it only for CA, and label the approximation in the UI/methodology. Never infer it from members.len or the US MFJ enum.
+For OAS recovery, TaxSettings.prior_year_income_cents now supplies the initial prior-year amount, and later years use the prior settled CA net income. Keep the first-year fallback visible when this value is absent.
 
-OAS recovery requires prior-year net income. TaxSettings.prior_year_income_cents now supplies the first projected year's value; subsequent years should use the previous settled CA net-income result. Keep the first-year fallback explicit and in the result warnings/methodology when the user has not supplied history.
+## 2. Country dispatch, result contract and provenance
 
-## 2. Engine dispatch, tax result and provenance
+The country-aware engine module is the right architecture: direct exhaustive Country matching in the loop, pure country-specific facts/results, no tax service/layer object. It now dispatches tax settlement, bracket-fill thresholds, contributions, mandatory minima and CPP/OAS benefits. Remaining checks:
 
-The current planner.engine.country layer is the right architecture: direct exhaustive Country matching in the engine, pure country-specific facts/results, no tax service/layer object. It dispatches tax settlement, bracket-fill threshold, contributions, mandatory minima and CPP/OAS. Complete the dispatch audit:
+- sim.take still calls planner.us.early_penalty_rate for pre-tax/Roth/HSA. CA account kinds happen to produce zero by default, but this depends on an unrelated US function's default branch. Dispatch explicitly through a country helper (CA returns zero) and test no CA penalties.
+- Core TaxYear already has oas_clawback_cents, but engine.country.TaxOutcome does not carry/map planner.ca.TaxResult.oas_clawback_cents. OAS recovery is therefore lost from the annual output even though it may be included in total tax. Add the field to the normalized outcome and map it.
+- Canadian provincial tax currently maps through TaxOutcome.state to TaxYear.state_tax_cents. The core comment calls this “sub-national,” but the field, CLI and likely some UI labels say state. Add a distinct provincial_tax_cents or a tagged jurisdiction breakdown; do not report an Ontario tax as a US state tax.
+- TaxYear.agi_cents is filled with Canadian net income (T1 line 236); label it as “Net income” for Canada or give the country-specific tax details a typed union. CPP/OAS benefit amounts should be separately reportable for FR-102/FR-115, not just buried in income_cents.
+- RunContext/MultiSummary need country and region/province alongside rules_id/tax year. `ca-2026.v1` identifies the module/year but not the selected province. MultiSummary in planner.core is the right value-only JSON contract; keep engine types out of it while carrying enough provenance to label/export a Canadian fan/chart.
+- `planner.ca` rules are based on 2026 published tables and have province fixtures; check any per-province assumptions/citations before generalizing “all provinces supported.”
 
-- sim.take still calls planner.us.early_penalty_rate directly. Canadian account kinds currently fall through to zero, but this is accidental reliance on the US default; route early penalty through an explicit country helper (CA returns zero) and test no CA penalties.
-- Keep US RMD/age 73/75 and CA RRSP/RRIF/LIRA/LIF minimum rules isolated. Test conversion/minimum boundary ages and that each CA account type is treated correctly.
-- TaxOutcome maps planner.ca.provincial_tax_cents to its generic state field; the common TaxYear emits state_tax_cents. The current comment says “sub-national,” but the field/CLI/UI label remains US-state-shaped. Add a dedicated provincial_tax_cents or a tagged jurisdiction breakdown. Do not make a Canadian province appear as a US state.
-- TaxYear has an oas_clawback_cents field, but country mapping does not populate it from planner.ca.TaxResult.oas_clawback_cents. This is a release blocker for FR-115: preserve OAS recovery separately from federal/provincial tax and total tax. Preserve CPP/OAS benefit amounts as well.
-- In Canada, country.country TaxOutcome.agi is populated with CA net income (T1 line 236); user-facing tables should label this “Net income,” not “AGI.” If a common field remains, provide a country-specific display label/detail type.
-- RunContext/MultiSummary should carry country, region/province and tax-table year/rules ID. MultiSummary is correctly located in planner.core as a value-only wire DTO; it should not depend on engine types, but it must preserve the jurisdiction context used to produce its paths.
+## 3. Couple scope (D-003 recommendation)
 
-The current Canadian settlement/withdrawal order and tax tables are a strong base. Do not claim M4 complete until the result mapping, explicit income-split setting, and dispatch audit above are covered by independent CRA-source fixtures.
+DECISIONS.md records the proposed resolution:
 
-## 3. D-003 couple scope recommendation
+- Schema has a household/member collection from day one; M0 UI/projection remains one US member.
+- If M1 keeps the “single/joint” promise, support only a documented household-aggregate MFJ tax unit over combined income streams on one primary timeline. That is not a full couple projection.
+- Full two-member timelines, spouse-owned salary/contributions, per-person shared limits, different retirements, spousal/survivor benefits and claiming optimization remain V2.
+- The Canadian even-split tax mode is a separate explicit M4 approximation and is not true joint filing.
 
-Record the following boundary:
+The current engine primarily simulates members[0] and owner indexes are not interpreted consistently. Do not market the `members` vector or MFJ enum as full couple support. The M1 aggregate-MFJ recommendation needs Moalam's confirmation because the existing M1 narrative says “single/joint”; update FR-004/M1/UC-10 to match.
 
-- **Schema:** household/member collection and ownership fields exist from day one.
-- **M0 UI/projection:** single-member US only.
-- **M1:** if the product keeps the “single/joint” promise, support at most a documented household-aggregate MFJ tax unit over combined income streams on the primary timeline. This is not a full couple projection; spouse-specific retirement dates, account ownership/contribution limits, separate benefit claims, and survivors are not supported.
-- **V2:** full two-member lifecycle/ownership/limits, Social Security spousal/survivor planning, and couple optimization.
-- **M4 Canada:** even-split couple tax is a separate explicit approximation; it does not imply full Canadian couple or survivor support.
+## 4. P1-to-V2 triage (D-010)
 
-The current engine and schema have member owner indexes but primarily simulate members[0]. Do not label the product “couple planner” until the documented M1 aggregate behavior exists and has tests. Update FR-004/M1/UC-10 to match whichever scope Moalam confirms.
-
-## 4. P1 triage: do not silently demote FR-124
-
-The existing priorities and delivery slices support this split:
-
-| Requirement | Priority in docs/features.md | Recommendation |
+| Requirement | Existing priority | Recommendation |
 |---|---:|---|
-| FR-029 glide path | P2 | Defer to V2; do not add to M1. |
-| FR-034 advanced pensions/annuities (survivor fractions, exclusion ratios, Simplified Method) | P2 | Defer to V2. Plain pension stream tax treatment is separate FR-031 scope. |
+| FR-029 glide path | P2 | Defer to V2. |
+| FR-034 advanced pension/annuity tax treatments (survivor fractions, annuity exclusion ratio, Simplified Method) | P2 | Defer to V2. A plain pension stream, if in scope, is FR-031—not the advanced FR-034 planner. |
 | FR-043 detailed budgeting/categories | P2 | Defer to V2. |
-| FR-045 healthcare/Medicare/IRMAA/ACA/LTC | P2 | Defer to V2; avoid claiming these costs are modeled in the MVP. |
-| FR-124 Conservative/Expected/Optimistic return shifts | P1 | Keep in M1: it is a deterministic view-only spread adjustment with a -99% floor and is already listed in M1 §4. If capacity forces deferral, reclassify FR-124 to P2 and update use cases/milestones explicitly. |
+| FR-045 Medicare/IRMAA/ACA/LTC healthcare costs | P2 | Defer to V2; do not imply those costs are modeled in the MVP. |
+| FR-124 Conservative/Expected/Optimistic return shifts | P1 | Keep in M1: it is a deterministic view-only spread adjustment with a -99% floor and is listed in M1 §4. If capacity forces it to V2, reclassify FR-124 and update use cases/milestones explicitly. |
 
 ## 5. Top-bar inset and palette-token review
 
-The shared planner.ui architecture is the right choice: one draw/update path is reused by apps/native and apps/web. The current redesign uses a centralized Pal in planner.ui.look, a purple accent and semantic status/chart colors, plus inset_top/inset_left in State. Native sets 36pt/78pt on macOS; web leaves them at zero.
+The latest UI implementation keeps a shared planner.ui draw/update path and has a centralized violet Pal in planner.ui.look. It is directionally sound. The native host sets inset_top=36pt and inset_left=78pt on macOS; web sets zero; the shared top bar applies the values.
 
-- Keep native traffic lights in the OS title bar; do not draw fake traffic-light controls in shared planner.ui. ui.app.run already owns window chrome. Verify whether the standard client area begins below the titlebar; if so, a 36pt top inset could double-reserve space. A host-provided inset is appropriate only if content actually extends under titlebar chrome.
-- Treat inset values as logical UI points and group top/leading/bottom/trailing into a typed ChromeInsets value before the design expands. The shared draw consumes the inset; platform wrappers supply it. Do not fork native and web screen trees.
-- Keep all roles semantic and centralized (background/surface/text/muted/accent/focus/success/warn/danger/series). Check components that still take ui.tokens.Theme (tabs/buttons) so they do not fall back to a different accent than Pal. Purple is not a status color.
-- Must verify contrast/focus/readability in dark and light, chart-series distinction, responsive widths and reduced motion. Headless geometry tests validate layout math; native titlebar placement needs a real macOS screenshot, and web rendering needs a real-GPU browser screenshot (headless Chrome has no WebGPU adapter).
+- Keep OS traffic lights in native chrome; do not draw fake traffic-light controls in shared planner.ui. ui.app.run owns the standard title bar. Verify whether the client content already starts below it: if so, a further 36pt top pad double-reserves space; if content is under the titlebar, reserve the measured host inset.
+- Prefer a typed logical ChromeInsets value (points, top/leading/bottom/trailing) over separate State floats before adding other platforms/safe areas. The host supplies insets; shared draw consumes them once. For mobile web, pass CSS safe-area insets in the same logical units; desktop web can remain zero.
+- Keep semantic palette tokens centralized: background/surface/text/muted/purple accent/focus/status/chart series. Purple is not a success/warn/danger color. Verify ui.kit tabs/buttons use the same accent instead of default kit colors; check dark/light contrast, focus and chart distinction.
+- Headless rectangle tests validate inset math but not native titlebar placement. Verify a real macOS screenshot and real-GPU browser screenshot before freezing 36/78; retain the shared draw tree and headless tests.
 
-## Current verification and scope blockers
+## 6. Must-fix vs defer
 
-On the current 6f26f86 M4 integration snapshot, blood check passes; blood test is 236/237 because a planner.ui test still asserts that CA plans are blocked. That test must be updated for the new engine path and replaced with a supported-CA render/validation check before calling M4 green. Browser persistence is native-only in current M0; docs/features-status explicitly marks FR-150 partial. The remaining M4 blockers are the tax-result/couple-setting/early-penalty dispatch issues above, not the general package layout.
+**Must-fix before calling M4 complete:** separate CA income splitting from MFJ; populate OAS clawback and CPP/OAS result fields; provide a distinct provincial-tax breakdown and country/region provenance; explicitly dispatch penalty rules; run CA fixture/oracle tests across the claimed province/account/benefit scope; fix the stale UI test expecting CA to be blocked.
+
+**Defer to V2:** full multi-member couple projection, per-member retirement/limits/benefit ownership, survivor/spousal optimization, FR-029/034/043/045; adjustable covariance/volatility and worker progress/cancel. Keep FR-124 in M1/P1. Historical backtest is separately blocked on licensed monthly data (D-007).
+
+**Current test status at the reviewed M4 commit:** blood check passes; blood test has one stale UI failure (expects CA blocked) on the 6f26f86 snapshot. Re-run after the owner updates the UI test and Canada tax-result mapping.
