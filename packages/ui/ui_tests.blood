@@ -1027,3 +1027,70 @@ test "opening the explain dialog moves keyboard focus to its Close button (FR-16
     apply(mut p, .ExplainClose)
     assert p.explain is .None
 }
+
+test "printable HTML report is self-contained and uses the shared report text (FR-153)" {
+    let s = demo_state()
+    let html = report_html(s)
+    assert html.contains("<!doctype html>")
+    assert html.contains("BloodLoss — retirement plan report")
+    assert html.contains("Demo plan")
+    assert html.contains("<table")
+    assert html.contains("Year-by-year projection")
+    assert html.contains("Methodology")
+    assert !html.contains("<script")
+    assert html.contains("us-federal-2026.v1")
+    apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    let ca_html = report_html(s)
+    assert ca_html.contains("ca-2026.v1")
+    assert ca_html.contains("Canada")
+    apply(mut s, .Set("sim.sims".clone(), "8".clone()))
+    apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    let mc_html = report_html(s)
+    assert mc_html.contains("Monte Carlo summary")
+    assert mc_html.contains("yearly bands")
+    // Save report is wired to the native host; in shared code it only posts a status note.
+    let t = demo_state()
+    apply(mut t, .SaveReport)
+    assert t.status != ""
+}
+
+test "the Report tab lays out every year row with no inner scroll" {
+    let s = demo_state()
+    s.tab = .Report
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(32768, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(tbl) = scene.rect_of(ui.key("root").child("main").child("body").child("report").child("report_year_table")) else { assert false; return }
+    assert tbl.h > 200.0
+    let .Some(der) = scene.rect_of(ui.key("root").child("main").child("body").child("report").child("report_derivations")) else { assert false; return }
+    assert der.h > 60.0
+}
+
+test "Tab traverses focus and the explain dialog keeps focus inside (FR-164)" {
+    let p = demo_state()
+    let shell = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(p, mut shell, ui.OutlineText {}, draw)
+    scene.input_with(mut p, .Key { key: .Tab }, draw, web_on)
+    let f1 = scene.focused()
+    assert f1 != ui.Id.none()
+    scene.input_with(mut p, .Key { key: .Tab }, draw, web_on)
+    let f2 = scene.focused()
+    assert f2 != f1
+    // open the explain dialog by activating the first metric card
+    let card_id = ui.key("root").child("main").child("body").child("split").child("summary").child("cards").child("c_retire")
+    scene.input_with(mut p, .Activate { id: card_id }, draw, web_on)
+    assert p.explain == .Some(0u64)
+    let _ = scene.step_with(p, mut shell, ui.OutlineText {}, draw)
+    assert scene.focused() == explain_close_id()
+    // Tab cycles inside the dialog: never reaches the top-bar theme button behind it
+    let theme_id = ui.key("root").child("main").child("topbar").child("theme")
+    for _ in 0..4u64 {
+        scene.input_with(mut p, .Key { key: .Tab }, draw, web_on)
+        assert scene.focused() != theme_id
+    }
+    scene.input_with(mut p, .Key { key: .Escape }, draw, web_on)
+    assert p.explain is .None
+}

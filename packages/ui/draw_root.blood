@@ -88,6 +88,7 @@ fn draw_topbar(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
         ui_button(mut v, "theme", if dark { "Light" } else { "Dark" }, .Ghost, .Sm, dark, Msg.Theme)
         ui_button(mut v, "demo", "Load demo", .Ghost, .Sm, dark, Msg.LoadDemo)
         ui_button(mut v, "save", "Save", .Secondary, .Sm, dark, Msg.Save)
+        ui_button(mut v, "report", "Save report", .Ghost, .Sm, dark, Msg.SaveReport)
         ui_button(mut v, "load", "Load", .Secondary, .Sm, dark, Msg.Load)
         ui_button(mut v, "reset", "Reset", .Ghost, .Sm, dark, Msg.Reset)
     }

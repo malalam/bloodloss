@@ -13,6 +13,23 @@ fn save_plan(mut s: planner.ui.State) needs { std.sys.Fs, std.sys.Env } {
     }
 }
 
+/// FR-153: write the printable HTML report next to the plan file ($BLOODLOSS_REPORT overrides).
+fn save_report(mut s: planner.ui.State) needs { std.sys.Fs, std.sys.Env } {
+    let path = match std.sys.Env.var("BLOODLOSS_REPORT") {
+        .Some(p) => p
+        .None => {
+            let home = std.sys.Env.var("HOME") ?? "."
+            "${home}/bloodloss-report.html"
+        }
+    }
+    let html = planner.ui.report_html(s)
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(html)) catch { _ => {
+        planner.ui.set_status(mut s, "Could not write ${path}")
+        return
+    } }
+    planner.ui.set_status(mut s, "Saved report to ${path}")
+}
+
 fn load_plan(mut s: planner.ui.State) needs { std.sys.Fs, std.sys.Env } {
     let store = PlanStore.default_path()
     match store.read() {
@@ -28,6 +45,10 @@ fn on_native(mut s: planner.ui.State, move msg: planner.ui.Msg, mut cmds: ui.Cmd
     }
     if msg is .Load {
         load_plan(mut s)
+        return
+    }
+    if msg is .SaveReport {
+        save_report(mut s)
         return
     }
     planner.ui.on(mut s, move msg, mut cmds)

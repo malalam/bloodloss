@@ -83,6 +83,7 @@ pub fn apply(mut s: State, move msg: Msg) {
             }
         }
         .Save => s.status = "Saving is available in the desktop app"
+        .SaveReport => s.status = "Saving the report is available in the desktop app"
         .Load => s.status = "Loading is available in the desktop app"
         .ConfirmImport => {
             match std.mem.take(mut s.pending) {

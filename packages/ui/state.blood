@@ -91,6 +91,8 @@ pub enum Msg {
     Reset,
     Save,
     Load,
+    /// FR-153: write the printable HTML report (native writes the file; browser shows a note).
+    SaveReport,
     ConfirmImport,
     CancelImport,
     /// Sort the Monte Carlo "All simulations" table by column `TrialSort(key)` (same key flips order).

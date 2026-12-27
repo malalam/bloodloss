@@ -17,6 +17,12 @@
     background:transparent; border:0; padding:0 10px; font:13px system-ui; color:#efeff1; caret-color:#b9d5ff;
     border-radius:6px; min-width:0; box-sizing:border-box; outline:none }
   #error { position:fixed; left:16px; bottom:16px; right:16px; color:#ffb6b5; font:13px/1.4 system-ui; white-space:pre-wrap }
+  /* Printing: keep only the app surface (use the Report tab); drop page margins and the error box. */
+  @media print {
+    html, body { height: auto; overflow: visible; background: #fff }
+    #error { display: none !important }
+    #surface { position: static; width: 100%; height: auto; outline: none }
+  }
 </style>
 <div id="surface" data-height="auto" role="application" aria-label="BloodLoss retirement planner">
   <canvas id="back" aria-hidden="true"></canvas>

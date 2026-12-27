@@ -1,0 +1,116 @@
+/// FR-153 printable report as a self-contained HTML document (inline CSS, no scripts). The same
+/// report model as the Report tab (`report_input_lines`, `explain_metric`, engine rows), so the
+/// native "Save report" file and the in-app report never diverge. Pure string building.
+namespace planner.ui
+
+fn html_escape(text: str) -> str {
+    let s = text.replace("&", "&amp;")
+    s = s.replace("<", "&lt;")
+    s = s.replace(">", "&gt;")
+    s.replace("\"", "&quot;")
+}
+
+fn h_row(mut out: str, cells: Vec<str>, head: bool) {
+    out.push(if head { "<tr class=\"h\">" } else { "<tr>" })
+    for c in cells {
+        out.push(if head { "<th>" } else { "<td>" })
+        out.push(html_escape(c))
+        out.push(if head { "</th>" } else { "</td>" })
+    }
+    out.push("</tr>")
+}
+
+/// The whole report as one HTML document (view it in a browser and print / save as PDF).
+pub fn report_html(s: State) -> str {
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let rules = if s.projection.context.rules_id.is_empty() { "-".clone() } else { s.projection.context.rules_id }
+    let out = ""
+    out.push("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n")
+    out.push("<title>BloodLoss report — ${html_escape(s.plan.name)}</title>\n<style>\n")
+    out.push("body{font:13px/1.5 -apple-system,system-ui,sans-serif;color:#1B1730;background:#fff;max-width:960px;margin:32px auto;padding:0 20px}\n")
+    out.push("h1{font-size:24px;margin:0 0 4px;color:#6D28D9}h2{font-size:16px;margin:26px 0 8px;border-bottom:1px solid #E6E1F5;padding-bottom:4px}h3{font-size:13px;margin:14px 0 2px}\n")
+    out.push("p{margin:4px 0}.muted{color:#5F5A7A}.big{font-size:22px;font-weight:700}\n")
+    out.push("table{border-collapse:collapse;width:100%;margin:6px 0 10px;font-size:12px}th,td{padding:3px 6px;text-align:left;border-bottom:1px solid #EFECF8}th{color:#5F5A7A;font-weight:600}tr:nth-child(even) td{background:#FAF9FF}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}\n")
+    out.push("ul{margin:4px 0 8px 18px;padding:0}li{margin:2px 0}.keep{page-break-inside:avoid}\n")
+    out.push("@media print{body{margin:0;max-width:none;padding:0 8mm}h2{page-break-after:avoid}tr{page-break-inside:avoid}}\n")
+    out.push("</style>\n</head>\n<body>\n")
+    out.push("<h1>BloodLoss — retirement plan report</h1>\n")
+    out.push("<p class=\"big\">${html_escape(s.plan.name)}</p>\n")
+    out.push("<p class=\"muted\">Mode ${html_escape(report_mode(s))} · Scenario ${html_escape(scenario_name(s.scenario))} · Rules ${html_escape(rules)} · ${html_escape(planner.core.Country.label(s.plan.country))} · currency ${html_escape(sym)} · engine ${html_escape(planner.engine.engine_version())}</p>\n")
+    out.push("<p class=\"muted\">Generated from the current scenario and the plan's market assumptions. Planning estimates only — not tax, legal or investment advice. Nominal dollars.</p>\n")
+
+    out.push("<div class=\"keep\"><h2>Plan inputs</h2><ul>\n")
+    let lines = report_input_lines(s)
+    for i in 0..lines.len() {
+        out.push("<li>${html_escape(lines[i])}</li>\n")
+    }
+    out.push("</ul></div>\n")
+
+    // Headline figures with derivations (FR-136 text, reused).
+    if s.mc is .Some(mc) {
+        out.push("<div class=\"keep\"><h2>Monte Carlo summary</h2>\n")
+        out.push("<table><tr><th>Figure</th><th>Value</th><th>Derivation</th></tr>\n")
+        for k in 4..8u64 {
+            let e = explain_metric(s, k)
+            out.push("<tr><td>${html_escape(e.title)}</td><td><b>${html_escape(e.value)}</b></td><td>${html_escape(e.formula)}</td></tr>\n")
+        }
+        out.push("</table>\n")
+        for k in 4..8u64 {
+            let e = explain_metric(s, k)
+            out.push("<h3>${html_escape(e.title)} — ${html_escape(e.value)}</h3><ul>\n")
+            for i in 0..e.steps.len() { out.push("<li>${html_escape(e.steps[i])}</li>\n") }
+            out.push("</ul>\n")
+        }
+        out.push("<p class=\"muted\">${html_escape(mc_region(mc))} · ${html_escape(mc.provider)} · runs ${mc.runs} · seed ${mc.seed}</p>\n")
+        out.push("<h2>Monte Carlo — yearly bands</h2>\n<table>\n")
+        h_row(mut out, ["Year".clone(), "Age".clone(), "Mean balance".clone(), "P10".clone(), "P50".clone(), "P90".clone(), "Mean taxes".clone(), "Retired".clone(), "Bankrupt".clone()], true)
+        for i in 0..mc.years.len() {
+            let y = mc.years[i]
+            h_row(mut out, ["${y.year}", "${y.age}", planner.core.format_compact(y.mean_balance_cents, sym), planner.core.format_compact(y.p10_balance_cents, sym), planner.core.format_compact(y.p50_balance_cents, sym), planner.core.format_compact(y.p90_balance_cents, sym), planner.core.format_compact(y.mean_taxes_cents, sym), pct_text(y.prob_retirement), pct_text(y.prob_bankrupt)], false)
+        }
+        out.push("</table></div>\n")
+    } else if s.has_projection {
+        out.push("<div class=\"keep\"><h2>Headline figures</h2>\n")
+        out.push("<table><tr><th>Figure</th><th>Value</th><th>Formula</th></tr>\n")
+        for k in 0..4u64 {
+            let e = explain_metric(s, k)
+            out.push("<tr><td>${html_escape(e.title)}</td><td><b>${html_escape(e.value)}</b></td><td>${html_escape(e.formula)}</td></tr>\n")
+        }
+        out.push("</table>\n")
+        for k in 0..4u64 {
+            let e = explain_metric(s, k)
+            out.push("<h3>${html_escape(e.title)} — ${html_escape(e.value)}</h3><ul>\n")
+            for i in 0..e.steps.len() { out.push("<li>${html_escape(e.steps[i])}</li>\n") }
+            out.push("</ul>\n")
+        }
+        out.push("</div>\n")
+        let rows = s.projection.rows
+        out.push("<h2>Year-by-year projection (${rows.len()} years)</h2>\n<table>\n")
+        h_row(mut out, ["Year".clone(), "Age".clone(), "Phase".clone(), "Balance".clone(), "Income".clone(), "Expenses".clone(), "Taxes".clone(), "Withdrawals".clone(), "Shortfall".clone(), "Roth conv".clone()], true)
+        for i in 0..rows.len() {
+            let r = rows[i]
+            let short = if r.shortfall_cents > 0 { planner.core.format_compact(r.shortfall_cents, sym) } else { "-".clone() }
+            let conv = if r.roth_conversion_cents > 0 { planner.core.format_compact(r.roth_conversion_cents, sym) } else { "-".clone() }
+            h_row(mut out, ["${r.year}", "${r.age}", phase_text(r.phase), planner.core.format_compact(r.total_balance_cents, sym), planner.core.format_compact(r.income_cents, sym), planner.core.format_compact(r.expenses_cents, sym), planner.core.format_compact(r.taxes.total_tax_cents, sym), planner.core.format_compact(r.withdrawals_cents, sym), short, conv], false)
+        }
+        out.push("</table>\n")
+        let totals = "Totals: contributions ${planner.core.format_compact(s.metrics.lifetime_contributions_cents, sym)} · withdrawals ${planner.core.format_compact(s.metrics.lifetime_withdrawals_cents, sym)} · growth ${planner.core.format_compact(s.metrics.lifetime_growth_cents, sym)} · taxes ${planner.core.format_compact(s.metrics.lifelong_taxes_cents, sym)}"
+        out.push("<p class=\"muted\">${html_escape(totals)}</p>\n")
+        let limits = limit_warnings(s)
+        if limits.len() > 0u64 {
+            out.push("<h2>Contribution limits exceeded</h2><ul>\n")
+            for i in 0..limits.len() { out.push("<li>${html_escape(limits[i])}</li>\n") }
+            out.push("</ul>\n")
+        }
+    } else {
+        out.push("<h2>No projection</h2><p>${html_escape(if s.blocked.is_empty() { "The engine returned no rows for this plan.".clone() } else { s.blocked.clone() })}</p>\n")
+    }
+
+    out.push("<div class=\"keep\"><h2>Methodology</h2>\n")
+    out.push("<p>Monthly ledger with annual tax settlement. Each account earns its allocation's blended return (bonds vs stocks; cash for savings). Contributions follow the rules in rank order; withdrawals follow the plan's withdrawal order; spending is the withdrawal-rate or amount target grossed up for tax.</p>\n")
+    out.push("<p>Headline figures come from planner.engine.analyze; the plan check comes from planner.core.validate. Portfolio at retirement = balances at the start of the calendar year retirement begins. Success = reaches the retirement age with no spending shortfall in any year.</p>\n")
+    out.push("<p>Taxes use the year-versioned rule tables: planner.us for United States federal rules, planner.ca for Canadian federal and provincial rules (RRSP/RRIF minimums, CPP/OAS). Monte Carlo figures are percentiles and probabilities over the seeded runs.</p>\n")
+    out.push("<p class=\"muted\">Engine ${html_escape(planner.engine.engine_version())} · US rules ${html_escape(planner.us.rules_id())} · CA rules ${html_escape(planner.ca.rules_id())} · default return scenario spread ±${planner.core.format_rate(planner.engine.DEFAULT_SCENARIO_SPREAD, 1)} pts</p>\n")
+    out.push("</div>\n</body>\n</html>\n")
+    out
+}
