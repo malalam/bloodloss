@@ -372,7 +372,14 @@ pub struct TaxSettings {
     pub state_tax_rate: f64 = 0.0,
     /// Canada: prior-year net income for the first simulated year's OAS recovery tax.
     /// `None` lets the engine fall back to the first year's own net income.
+    /// US: also the initial lookback income for the first two plan years of Medicare IRMAA
+    /// (see Plan.include_medicare).
     pub prior_year_income_cents: Option<i64> = .None,
+    /// US ACA premium tax credit (FR-104, opt-in via Plan.include_aca_credit): annual benchmark
+    /// (second-lowest-cost silver) premium for the household in today's dollars; 0 = no credit.
+    pub aca_benchmark_premium_cents: i64 = 0,
+    /// US ACA tax family size (taxpayer + spouse if filing jointly + dependents); 1 = single.
+    pub aca_family_size: u8 = 1,
     /// Canada only: "taxed as a couple" even income split (twice the tax on half the household
     /// income). Ignored for the US. Default false = single.
     pub income_splitting: bool = false,
@@ -411,6 +418,19 @@ pub struct Plan {
     pub withdrawal_strategy: WithdrawalStrategy = .Default,
     /// Roth conversion rules (FR-079; US only — ignored for Canadian plans).
     pub roth_conversions: Vec<RothConversion> = [],
+    /// Medicare / IRMAA modelling (FR-104): opt-in. When true, US plans charge the primary
+    /// member's monthly Medicare Part B + Part D premiums (standard + IRMAA surcharge) from
+    /// the calendar year in which the member attains 65, as an expense (see
+    /// YearRow.medicare_premium_cents). IRMAA lookback MAGI for a tax year = the AGI of the
+    /// tax year two years earlier; in the first two plan years it is
+    /// TaxSettings.prior_year_income_cents when set, otherwise 0 (standard premiums only).
+    pub include_medicare: bool = false,
+    /// ACA premium tax credit modelling (FR-104): opt-in. When true, US plans whose primary
+    /// member is under 65 in the tax year apply the refundable premium tax credit computed by
+    /// planner.us from the ACA household income (AGI + non-taxable Social Security) and
+    /// TaxSettings.aca_benchmark_premium_cents against the year's net tax (excess is refunded
+    /// through the tax reserve / leftover rule). Recorded in TaxYear.aca_credit_cents.
+    pub include_aca_credit: bool = false,
     pub leftover: LeftoverRule = .Save,
     pub spending: SpendingSettings = SpendingSettings {},
     pub market: MarketAssumptions = MarketAssumptions {},

@@ -253,6 +253,8 @@ pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> planner.co
         p10_final_trial: trial_at_percentile(final_trials, 0.10),
         p50_final_trial: trial_at_percentile(final_trials, 0.50),
         p90_final_trial: trial_at_percentile(final_trials, 0.90),
+        country: plan.country,
+        province: ctx.province,
         start_year: ctx.start_year,
         start_age: ctx.start_age,
         retirement_age: ctx.retirement_age,

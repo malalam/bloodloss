@@ -32,6 +32,8 @@ struct TaxOutcome {
     net_income: i64 = 0,
     /// Canada: OAS recovery tax included in `total` (US: 0).
     oas_clawback: i64 = 0,
+    /// US: ACA premium tax credit applied against the year's tax (FR-104; 0 when not modelled).
+    aca_credit: i64 = 0,
 }
 
 /// Primary member's age attained in the tax year (year - birth year); 0 when there is no
@@ -88,11 +90,30 @@ fn build_ca_facts(st: Sim, plan: planner.core.Plan, year: i32) -> planner.ca.Tax
     }
 }
 
+/// US ACA premium tax credit for the year (FR-104, Plan.include_aca_credit): only while the
+/// primary is under 65 in the tax year and a benchmark premium is set. ACA household income =
+/// AGI + non-taxable Social Security (AGI + gross SS - taxable SS); benchmark premium is in
+/// today's dollars inflated by the year CPI factor; planner.us returns 0 below 100% FPL
+/// (Medicaid assumed) and above 400% FPL (2026 cliff).
+fn aca_credit_cents(st: Sim, plan: planner.core.Plan, year: i32, agi: i64, ss_taxable: i64) -> i64 {
+    if !plan.include_aca_credit || plan.country != planner.core.Country.Us { return 0 }
+    if primary_age_year(plan, year) >= 65 { return 0 }
+    let bench0 = plan.tax.aca_benchmark_premium_cents
+    if bench0 <= 0 { return 0 }
+    let bench = round_cents(bench0.to_f64() * st.cpi)
+    let magi = agi + imax(0, st.ytd.social_security - ss_taxable)
+    let idx = std.f64.pow(1.0 + plan.market.inflation, (year - planner.us.RULES_YEAR).to_f64())
+    planner.us.aca_premium_tax_credit_cents(magi, plan.tax.aca_family_size, bench, idx)
+}
+
 /// Settle the tax year in progress with the plan's country rules, normalised to TaxOutcome.
 fn settle_tax(st: Sim, plan: planner.core.Plan, year: i32) -> TaxOutcome {
     match plan.country {
         .Us => {
             let r = planner.us.settle(build_us_facts(st, plan, year))
+            // FR-104: the ACA premium tax credit is refundable and reduces the net tax due
+            // (an excess refunds through the tax reserve / leftover rule).
+            let credit = aca_credit_cents(st, plan, year, r.agi_cents, r.taxable_social_security_cents)
             TaxOutcome {
                 gross: r.gross_income_cents,
                 agi: r.agi_cents,
@@ -108,10 +129,11 @@ fn settle_tax(st: Sim, plan: planner.core.Plan, year: i32) -> TaxOutcome {
                 marg: r.marginal_rate,
                 ss_taxable: r.taxable_social_security_cents,
                 withholding: r.withholding_cents,
-                net_due: r.net_tax_due_cents,
+                net_due: r.net_tax_due_cents - credit,
                 carry_out: r.capital_loss_carryover_out_cents,
                 net_income: r.agi_cents,
                 oas_clawback: 0,
+                aca_credit: credit,
             }
         }
         .Ca => {
@@ -135,6 +157,7 @@ fn settle_tax(st: Sim, plan: planner.core.Plan, year: i32) -> TaxOutcome {
                 carry_out: r.capital_loss_carryover_out_cents,
                 net_income: r.net_income_cents,
                 oas_clawback: r.oas_clawback_cents,
+                aca_credit: 0,
             }
         }
     }

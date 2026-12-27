@@ -25,6 +25,10 @@ pub struct TaxYear {
     pub marginal_rate: f64 = 0.0,
     pub ss_taxable_cents: i64 = 0,
     pub withholding_cents: i64 = 0,
+    /// US ACA premium tax credit applied against this year's tax (FR-104; 0 when not modelled
+    /// or not eligible). Refundable: net tax due = total_tax_cents - withholding_cents -
+    /// aca_credit_cents (an excess is refunded through the tax reserve / leftover rule).
+    pub aca_credit_cents: i64 = 0,
 }
 
 /// One account's activity within a simulated year.
@@ -122,6 +126,10 @@ pub struct YearRow {
     /// Contribution-limit overages for the year (FR-027/137); empty when every statutory
     /// limit group is within its limit.
     pub limit_breaches: Vec<LimitBreach> = [],
+    /// US Medicare premiums charged this year when Plan.include_medicare is on (Part B + Part D,
+    /// standard + IRMAA surcharge, 12 x monthly); also included in `expenses_cents`. 0 when
+    /// not modelled.
+    pub medicare_premium_cents: i64 = 0,
     /// Roth conversions executed this year (FR-079, US): the amount moved pre-tax -> Roth.
     /// Also included in the source account's withdrawals and the destination account's
     /// contributions (so per-account conservation holds) and in `withdrawals_cents`.
@@ -274,6 +282,9 @@ pub struct MultiSummary {
     pub p90_final_trial: u32 = 0,
     /// Run context for labelling the fan chart / table without another call
     /// (same meaning as RunContext).
+    pub country: Country = .Us,
+    /// Canada: province of residence used for the projection (None for US plans).
+    pub province: Option<Province> = .None,
     pub start_year: i32 = 0,
     pub start_age: u8 = 0,
     pub retirement_age: u8 = 0,

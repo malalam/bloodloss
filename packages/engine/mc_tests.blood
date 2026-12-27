@@ -271,3 +271,19 @@ test "project_many trial identities and percentile paths" {
     let again = planner.engine.project_many(plan, 20, 9521)
     assert std.json.encode(s) == std.json.encode(again)
 }
+
+// MultiSummary carries the run context country + province (Some for Canada, None for US).
+test "multisummary country and province context" {
+    let us = planner.engine.project_many(base_plan(), 4, 7)
+    assert us.country == .Us && us.province == .None
+    let ca = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 68, province: .Alberta }],
+        accounts: [planner.core.Account { id: "t", name: "TFSA", kind: .Tfsa, balance_cents: 20_000_000 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 1_000_000 },
+    }
+    let s = planner.engine.project_many(ca, 4, 7)
+    assert s.runs == 4
+    assert s.country == .Ca && s.province == .Some(.Alberta)
+    assert s.rules_id == "ca-2026.v1"
+}

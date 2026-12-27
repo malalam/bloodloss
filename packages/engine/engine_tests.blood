@@ -2185,3 +2185,168 @@ test "early penalty is country dispatched" {
     assert pc.rows[0].taxes.total_tax_cents == 0   // 10,000 registered withdrawal < BPA -> no tax
     assert pc.rows[0].accounts[0].withdrawals_cents == 1_000_000
 }
+
+// =============================================================================================
+// FR-104 Medicare / IRMAA (opt-in via Plan.include_medicare)
+// =============================================================================================
+
+// Default off: no medicare_premium_cents on any ordinary plan (existing tests unchanged).
+// On: US primary attains 65 in 2026, no lookback income -> standard premiums:
+// 12 x (Part B 20,290 + Part D 3,899) = 12 x 24,189 = 290,268/yr, charged like an expense
+// (spending 0, no income -> withdrawn from Savings: 10,000,000 -> 9,709,732).
+test "medicare premiums opt-in standard" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 66 }],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        include_medicare: true,
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let r = proj.rows[0]
+    assert r.medicare_premium_cents == 290_268
+    assert r.expenses_cents == 290_268
+    assert r.withdrawals_cents == 290_268
+    assert r.total_balance_cents == 10_000_000 - 290_268
+    assert r.taxes.total_tax_cents == 0
+    // Off by default: same plan without include_medicare -> no premium.
+    let off = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 66 }],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let po = planner.engine.project_fixed(off)
+    assert po.rows[0].medicare_premium_cents == 0
+    assert po.rows[0].expenses_cents == 0
+    // Under 65 in the tax year: no premium.
+    let young = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1962, birth_month: 1, retirement_age: 65, life_expectancy: 65 }],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        include_medicare: true,
+        market: zero_market(),
+    }
+    let py = planner.engine.project_fixed(young)
+    assert py.rows[0].age == 64 && py.rows[0].medicare_premium_cents == 0
+}
+
+// IRMAA two-year lookback: age 67-69 (born 1959), pension 120,000/yr (AGS 12,000,000).
+//   With TaxSettings.prior_year_income_cents = 12,000,000: the lookback MAGI is 12,000,000 in
+//   all three years (2026/2027 fallback: prior-year income; 2028: 2026 AGI) -> the single
+//   first-tier surcharge applies every year:
+//     annual = 12 x (medicare_part_b_premium_cents(12,000,000, Single, 1.0)
+//                  + medicare_part_d_premium_cents(12,000,000, Single, 1.0)) > 290,268.
+//   Without prior-year income: 2026 and 2027 use MAGI 0 (standard 290,268); 2028 looks back at
+//   2026 AGI 12,000,000 -> surcharged.
+test "medicare irmaa two year lookback" {
+    let base = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1959, birth_month: 1, retirement_age: 65, life_expectancy: 70 }],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 50_000_000 }],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 12_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        include_medicare: true,
+        market: zero_market(),
+    }
+    let surcharge = 12 * (planner.us.medicare_part_b_premium_cents(12_000_000, .Single, 1.0) + planner.us.medicare_part_d_premium_cents(12_000_000, .Single, 1.0))
+    assert surcharge > 290_268
+    let with_prior = planner.engine.project_fixed(planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1959, birth_month: 1, retirement_age: 65, life_expectancy: 70 }],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 50_000_000 }],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 12_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        include_medicare: true,
+        tax: planner.core.TaxSettings { prior_year_income_cents: .Some(12_000_000) },
+        market: zero_market(),
+    })
+    assert with_prior.rows.len() == 3
+    for i in 0..3u64 { assert with_prior.rows[i].medicare_premium_cents == surcharge }
+    let no_prior = planner.engine.project_fixed(base)
+    assert no_prior.rows.len() == 3
+    assert no_prior.rows[0].medicare_premium_cents == 290_268
+    assert no_prior.rows[1].medicare_premium_cents == 290_268
+    assert no_prior.rows[2].medicare_premium_cents == surcharge
+    assert no_prior.rows[2].expenses_cents >= surcharge
+}
+
+// =============================================================================================
+// FR-104 ACA premium tax credit (opt-in via Plan.include_aca_credit)
+// =============================================================================================
+
+// Pre-65 (age 55, born 1971), pension 30,000 (AGI 3,000,000 = 191.7% of the 2026 single FPL
+// 15,650), benchmark premium 9,000/yr (900,000):
+//   tax before credit = 142,000 (taxable 1,390,000); ACA credit =
+//   planner.us.aca_premium_tax_credit_cents(3,000,000, 1, 900,000, 1.0) = benchmark - required
+//   contribution (~186,000) -> credit > tax, so the excess refunds through the reserve:
+//   balance = 10,000,000 + 3,000,000 + credit - 142,000, no withdrawals.
+test "aca premium tax credit opt in" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1971, birth_month: 1, retirement_age: 65, life_expectancy: 56 }],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 3_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        include_aca_credit: true,
+        tax: planner.core.TaxSettings { aca_benchmark_premium_cents: 900_000, aca_family_size: 1 },
+        market: zero_market(),
+    }
+    let credit = planner.us.aca_premium_tax_credit_cents(3_000_000, 1, 900_000, 1.0)
+    assert credit > 142_000
+    let proj = planner.engine.project_fixed(plan)
+    let r = proj.rows[0]
+    assert r.taxes.total_tax_cents == 142_000
+    assert r.taxes.aca_credit_cents == credit
+    assert r.withdrawals_cents == 0
+    assert r.shortfall_cents == 0
+    assert absdiff(r.total_balance_cents, 10_000_000 + 3_000_000 + credit - 142_000) <= 100
+
+    // 400% FPL cliff: AGI 7,000,000 > 4 x 1,565,000 -> no credit.
+    let high = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1971, birth_month: 1, retirement_age: 65, life_expectancy: 56 }],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 7_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        include_aca_credit: true,
+        tax: planner.core.TaxSettings { aca_benchmark_premium_cents: 900_000, aca_family_size: 1 },
+        market: zero_market(),
+    }
+    let ph = planner.engine.project_fixed(high)
+    assert ph.rows[0].taxes.aca_credit_cents == 0
+
+    // Age 65+: not eligible (Medicare age) -> credit 0.
+    let senior = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 66 }],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 3_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        include_aca_credit: true,
+        tax: planner.core.TaxSettings { aca_benchmark_premium_cents: 900_000, aca_family_size: 1 },
+        market: zero_market(),
+    }
+    let psen = planner.engine.project_fixed(senior)
+    assert psen.rows[0].age == 65 && psen.rows[0].taxes.aca_credit_cents == 0
+
+    // Default off: no credit even when the benchmark is set.
+    let off = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1971, birth_month: 1, retirement_age: 65, life_expectancy: 56 }],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 3_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        tax: planner.core.TaxSettings { aca_benchmark_premium_cents: 900_000, aca_family_size: 1 },
+        market: zero_market(),
+    }
+    let poff = planner.engine.project_fixed(off)
+    assert poff.rows[0].taxes.aca_credit_cents == 0
+    assert poff.rows[0].taxes.total_tax_cents == 142_000
+    // Tax paid from the reserve (income 3,000,000): no withdrawals, no credit refund.
+    assert poff.rows[0].withdrawals_cents == 0
+    assert poff.rows[0].total_balance_cents == 10_000_000 + 3_000_000 - 142_000
+}

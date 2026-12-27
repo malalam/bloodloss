@@ -57,6 +57,8 @@ struct Ytd {
     oas: i64 = 0,
     /// US: Roth conversions executed this year (FR-079) — ordinary income, no penalty.
     roth_conversion: i64 = 0,
+    /// US: Medicare premiums charged this year (FR-104, Plan.include_medicare).
+    medicare: i64 = 0,
 }
 
 /// Resolved timeline of the plan in absolute months (year * 12 + month - 1).
@@ -115,6 +117,12 @@ struct Sim {
     yr_bond: f64,
     yr_cash: f64,
     yr_infl: f64,
+    /// AGI (US) / net income (CA) of each settled tax year, in year order — the Medicare IRMAA
+    /// two-year lookback reads it.
+    agi_history: Vec<i64>,
+    /// Annual Medicare premium (12 x monthly Part B + Part D, incl. IRMAA) for the current
+    /// tax year, computed at the year start when Plan.include_medicare applies; else 0.
+    medicare_year_premium: i64,
     rows: Vec<planner.core.YearRow>,
     notes: Vec<SettlementNote>,
 }
@@ -308,6 +316,8 @@ fn sim_init(plan: planner.core.Plan) -> Sim {
         yr_bond: 1.0,
         yr_cash: 1.0,
         yr_infl: 1.0,
+        agi_history: Vec.with_capacity(tb.n_months / 12 + 2),
+        medicare_year_premium: 0,
         rows: Vec.with_capacity(tb.n_months / 12 + 2),
         notes: Vec.with_capacity(tb.n_months / 12 + 2),
     }
@@ -1192,6 +1202,7 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, 
     st.tax_reserve = 0
     st.carry_loss = res.carry_out
     st.prev_year_net_income = .Some(res.net_income)
+    st.agi_history.push(res.agi)
 
     // 2. Phase and account rows.
     let tb = st.tb
@@ -1245,6 +1256,7 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, 
         ss_taxable_cents: res.ss_taxable,
         withholding_cents: res.withholding,
         oas_clawback_cents: res.oas_clawback,
+        aca_credit_cents: res.aca_credit,
     }
 
     st.rows.push(planner.core.YearRow {
@@ -1262,6 +1274,7 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, 
         spending_target_cents: st.ytd.spending_target,
         savings_rate: savings_rate,
         limit_breaches: contribution_limit_breaches(st, plan, year),
+        medicare_premium_cents: st.ytd.medicare,
         roth_conversion_cents: st.ytd.roth_conversion,
         cpp_cents: st.ytd.cpp,
         oas_cents: st.ytd.oas,
@@ -1302,10 +1315,28 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
     let rs = rates[t]
     let cash: i64 = 0
 
-    // 1. Start of a calendar year: snapshot the opening portfolio and CPI.
+    // 1. Start of a calendar year: snapshot the opening portfolio and CPI; with
+    // Plan.include_medicare on (US, primary attains 65 this year) fix this year's annual
+    // Medicare premium from the IRMAA lookback MAGI (AGI two tax years earlier; first two
+    // plan years: TaxSettings.prior_year_income_cents, else 0 -> standard premiums).
     if first_of_year {
         st.year_start_bal = total_balance(st, plan)
         st.year_start_cpi = st.cpi
+        st.medicare_year_premium = 0
+        if plan.include_medicare && plan.country == planner.core.Country.Us && age_year >= 65 {
+            let lookback = (year - 2) - plan.start_year
+            let magi: i64 = if lookback >= 0 && lookback.to_u64() < st.agi_history.len() {
+                st.agi_history[lookback.to_u64()]
+            } else if plan.tax.prior_year_income_cents is .Some(v) {
+                v
+            } else {
+                0
+            }
+            let idx = std.f64.pow(1.0 + plan.market.inflation, (year - planner.us.RULES_YEAR).to_f64())
+            let part_b = planner.us.medicare_part_b_premium_cents(magi, plan.tax.filing_status, idx)
+            let part_d = planner.us.medicare_part_d_premium_cents(magi, plan.tax.filing_status, idx)
+            st.medicare_year_premium = (part_b + part_d) * 12
+        }
     }
 
     // 2. Retirement transition (sticky once entered):
@@ -1442,9 +1473,13 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
     }
     let starget: i64 = 0
     if st.retired { starget = spending_monthly(plan, st, age, month) }
-    cash -= out + starget
-    st.ytd.expenses += out + starget
+    // US Medicare premiums (FR-104, Plan.include_medicare): annual premium prorated monthly,
+    // charged like an expense (adds to expenses_cents and medicare_premium_cents).
+    let medicare_m: i64 = if st.medicare_year_premium > 0 { monthly_slice(st.medicare_year_premium, (month - 1).to_u64()) } else { 0 }
+    cash -= out + starget + medicare_m
+    st.ytd.expenses += out + starget + medicare_m
     st.ytd.spending_target += starget
+    st.ytd.medicare += medicare_m
 
     // 7. Debts: monthly accrual then payment (M0: interest capitalised for both interest types).
     for i in 0..plan.debts.len() {
