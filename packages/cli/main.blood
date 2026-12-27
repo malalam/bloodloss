@@ -41,8 +41,8 @@ priv fn run_invocation(inv: Invocation) -> Outcome needs { std.sys.Host } {
             }
             .Err(o) => o,
         },
-        .Mc { path, sims, seed } => match read_text_file(path) {
-            .Ok(text) => cmd_mc_json(text, sims, seed),
+        .Mc { path, sims, seed, json } => match read_text_file(path) {
+            .Ok(text) => cmd_mc_json(text, sims, seed, json),
             .Err(o) => o,
         },
     }

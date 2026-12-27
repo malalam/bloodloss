@@ -367,9 +367,53 @@ test "short return path fails explicitly; the same plan on a healthy path succee
     assert saw_bankrupt
 }
 
-@skip("engine has no multi-run entry point yet (owner: thing1)")
+/// FR-122/123/131: seeded Monte Carlo is repeatable for the same (plan, sims, seed); a different
+/// seed gives a different batch; single stochastic runs (project_stochastic) repeat for the same
+/// (seed, trial); the summary states its denominator and keeps its percentiles ordered.
 test "invariant: seeded Monte Carlo is repeatable for the same seed and differs across seeds" {
-    assert true
+    provide { std.sys.Host } {
+        let texts: Vec<str> = []
+        texts.push("fixtures/zero-return-savings-drawdown/plan.json".clone())
+        texts.push("fixtures/single-401k-contribution-growth/plan.json".clone())
+        texts.push("fixtures/employer-match/plan.json".clone())
+        // the zero-return drawdown plan still has market variance in the stochastic provider
+        // (built-in volatilities), so only the contract is pinned: denominator, probability
+        // arithmetic, chance of retiring, and repeatability for the same seed
+        let flat_text = std.sys.Fs.read_text(texts[0].clone())?
+        let flat_plan = std.json.decode<planner.core.Plan>(flat_text)?
+        let fs = planner.engine.project_many(flat_plan.clone(), 8, 9521)
+        let fs_again = planner.engine.project_many(flat_plan.clone(), 8, 9521)
+        assert fs.runs == 8
+        assert fs.successes <= fs.runs
+        assert fs.probability_of_success >= 0.0 && fs.probability_of_success <= 1.0
+        // probability_of_success = successes / runs (stated denominator)
+        let p_from_counts = fs.successes.to_f64() / fs.runs.to_f64()
+        assert fs.probability_of_success > p_from_counts - 0.000000001 && fs.probability_of_success < p_from_counts + 0.000000001
+        assert fs.chance_of_retiring == 1.0
+        assert fs.chance_of_bankruptcy >= 0.0 && fs.chance_of_bankruptcy <= 1.0
+        assert std.json.encode(fs.clone()) == std.json.encode(fs_again)
+
+        // a plan with market risk: same seed -> byte-identical summary, other seed -> different
+        let risky_text = std.sys.Fs.read_text("fixtures/single-401k-contribution-growth/plan.json")?
+        let risky = std.json.decode<planner.core.Plan>(risky_text)?
+        let a = planner.engine.project_many(risky.clone(), 24, 12345)
+        let b = planner.engine.project_many(risky.clone(), 24, 12345)
+        assert std.json.encode(a.clone()) == std.json.encode(b.clone())
+        assert a.runs == 24
+        assert a.successes <= a.runs
+        assert a.probability_of_success >= 0.0 && a.probability_of_success <= 1.0
+        assert a.chance_of_retiring == 1.0
+        assert a.years.len() == 15
+        for y in a.years { assert y.p10_balance_cents <= y.p25_balance_cents && y.p25_balance_cents <= y.p50_balance_cents && y.p50_balance_cents <= y.p75_balance_cents && y.p75_balance_cents <= y.p90_balance_cents }
+        let c = planner.engine.project_many(risky.clone(), 24, 54321)
+        assert std.json.encode(c.clone()) != std.json.encode(a.clone())
+        // single stochastic path: repeatable per (seed, trial)
+        let p1 = planner.engine.project_stochastic(risky.clone(), 12345, 0)
+        let p2 = planner.engine.project_stochastic(risky.clone(), 12345, 0)
+        assert std.json.encode(p1.clone()) == std.json.encode(p2.clone())
+        let p3 = planner.engine.project_stochastic(risky.clone(), 12345, 1)
+        assert std.json.encode(p3) != std.json.encode(p1)
+    }
 }
 
 /// FR-101: every tax year settles within the documented 10 passes, and reports the unpaid

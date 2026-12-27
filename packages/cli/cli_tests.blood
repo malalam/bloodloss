@@ -92,9 +92,11 @@ test "parse_args: export-csv and mc" {
     assert planner.cli.parse_args(["export-csv", "p.json"]) is .Usage { .. }
     assert planner.cli.parse_args(["export-csv", "p.json", "o.csv", "x"]) is .Usage { .. }
     let m = planner.cli.parse_args(["mc", "p.json", "--sims", "200", "--seed", "42"])
-    assert m is .Mc { path: "p.json", sims: .Some(200), seed: .Some(42) }
+    assert m is .Mc { path: "p.json", sims: .Some(200), seed: .Some(42), json: false }
     let d = planner.cli.parse_args(["mc", "p.json"])
-    assert d is .Mc { path: "p.json", sims: .None, seed: .None }
+    assert d is .Mc { path: "p.json", sims: .None, seed: .None, json: false }
+    let j = planner.cli.parse_args(["mc", "p.json", "--json"])
+    assert j is .Mc { path: "p.json", sims: .None, seed: .None, json: true }
     assert planner.cli.parse_args(["mc", "p.json", "--sims", "0"]) is .Usage { .. }
     assert planner.cli.parse_args(["mc", "p.json", "--sims", "10001"]) is .Usage { .. }
     assert planner.cli.parse_args(["mc", "p.json", "--sims", "abc"]) is .Usage { .. }
@@ -368,14 +370,54 @@ test "run rejects an invalid plan without calling the engine" {
     assert out.stderr.contains("error: members: Add at least one member")
 }
 
-test "mc exits 3 with a clear not-implemented message" {
-    let out = planner.cli.cmd_mc_json(planner.cli.cmd_example().stdout, .Some(50), .Some(7))
-    assert out.code == 3
-    assert out.stderr.contains("Monte Carlo is not available yet")
-    assert out.stderr.contains("50 simulations with seed 7")
-    // an invalid plan is still rejected as a plan error first
-    let bad = planner.cli.cmd_mc_json("{\"members\":[]}", .None, .None)
+test "mc runs a seeded Monte Carlo batch: summary text" {
+    let out = planner.cli.cmd_mc_json(planner.cli.cmd_example().stdout, .Some(20), .Some(7), false)
+    assert out.code == 0
+    assert out.stdout.starts_with("BloodLoss Monte Carlo — Demo plan\n")
+    assert out.stdout.contains("Runs 20 · seed 7 · rng ")
+    assert out.stdout.contains("Probability of success")
+    assert out.stdout.contains("/20 runs)")
+    assert out.stdout.contains("Chance of retiring")
+    assert out.stdout.contains("Chance of bankruptcy")
+    assert out.stdout.contains("Bankruptcy age")
+    assert out.stdout.contains("Runs with tax residual")
+    assert out.stdout.contains("Yearly percentiles (total balance, nominal)")
+}
+
+test "mc --json prints the MultiSummary document and is repeatable for the same seed" {
+    let json = planner.cli.cmd_example().stdout
+    let a = planner.cli.cmd_mc_json(json.clone(), .Some(16), .Some(42), true)
+    let b = planner.cli.cmd_mc_json(json.clone(), .Some(16), .Some(42), true)
+    assert a.code == 0 && b.code == 0
+    assert a.stdout == b.stdout
+    let sum = std.json.decode<planner.engine.MultiSummary>(a.stdout) catch { _ => { assert false; return } }
+    assert sum.runs == 16
+    assert sum.seed == 42
+    assert sum.successes <= sum.runs
+    assert sum.probability_of_success >= 0.0 && sum.probability_of_success <= 1.0
+    assert sum.chance_of_bankruptcy >= 0.0 && sum.chance_of_bankruptcy <= 1.0
+    assert sum.years.len() > 0
+    // percentiles are ordered
+    for y in sum.years { assert y.p10_balance_cents <= y.p50_balance_cents && y.p50_balance_cents <= y.p90_balance_cents }
+    // a different seed is a different path set
+    let c = planner.cli.cmd_mc_json(json.clone(), .Some(16), .Some(43), true)
+    assert c.code == 0
+    assert c.stdout != a.stdout
+}
+
+test "mc rejects an invalid plan and out-of-range settings" {
+    let bad = planner.cli.cmd_mc_json("{\"members\":[]}", .None, .None, false)
     assert bad.code == 1
+    assert bad.stderr.contains("error: members: Add at least one member")
+    let zero = planner.cli.cmd_mc_json(planner.cli.cmd_example().stdout, .Some(0), .Some(7), false)
+    assert zero.code == 2
+    let zero_seed = planner.cli.cmd_mc_json(planner.cli.cmd_example().stdout, .Some(5), .Some(0), false)
+    assert zero_seed.code == 2
+    // a plan that cannot be simulated is rejected, not reported as 0 runs
+    let ca = "{\"name\":\"CA\",\"country\":\"Ca\",\"members\":[{\"name\":\"P\",\"birth_year\":1991,\"retirement_age\":65,\"life_expectancy\":90}],\"accounts\":[{\"id\":\"s\",\"name\":\"TFSA\",\"kind\":\"Tfsa\",\"balance_cents\":100000}]}"
+    let rejected = planner.cli.cmd_mc_json(ca, .Some(4), .Some(1), false)
+    assert rejected.code == 1
+    assert rejected.stderr.contains("cannot be simulated")
 }
 
 test "help text lists every command" {

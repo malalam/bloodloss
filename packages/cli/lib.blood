@@ -22,7 +22,7 @@ pub enum Invocation {
     Validate { path: str },
     Run { path: str, format: Format },
     ExportCsv { path: str, out_path: str },
-    Mc { path: str, sims: Option<u32>, seed: Option<u64> },
+    Mc { path: str, sims: Option<u32>, seed: Option<u64>, json: bool },
     Usage { message: str },
 }
 
@@ -49,7 +49,9 @@ pub fn usage_text() -> str {
     s.push("                                          --json   print the Projection as JSON instead\n")
     s.push("                                          --csv    print the yearly rows as CSV instead\n")
     s.push("  export-csv <plan.json> <out.csv>      Write the yearly rows CSV to a file\n")
-    s.push("  mc <plan.json> [--sims N] [--seed S]  Monte Carlo (not implemented yet; exits 3)\n")
+    s.push("  mc <plan.json> [--sims N] [--seed S] [--json]\n")
+    s.push("                                        Seeded Monte Carlo: probability of success,\n")
+    s.push("                                        percentiles, bankruptcy and tax-residual stats\n")
     s.push("  version                               Print the CLI version\n")
     s.push("  help                                  Show this text\n")
     s.push("\n")
@@ -123,11 +125,12 @@ priv fn parse_export_args(rest: Vec<str>) -> Invocation {
 }
 
 priv fn parse_mc_args(rest: Vec<str>) -> Invocation {
-    if rest.len() == 0 { return .Usage { message: "mc needs a plan file: planner.cli mc <plan.json> [--sims N] [--seed S]" } }
+    if rest.len() == 0 { return .Usage { message: "mc needs a plan file: planner.cli mc <plan.json> [--sims N] [--seed S] [--json]" } }
     let path = ""
     let has_path = false
     let sims: Option<u32> = .None
     let seed: Option<u64> = .None
+    let json_out = false
     loop (i: u64 = 0) {
         if i >= rest.len() { break }
         let a = rest[i].clone()
@@ -153,14 +156,18 @@ priv fn parse_mc_args(rest: Vec<str>) -> Invocation {
             seed = .Some(n)
             continue(i + 2)
         }
+        if a == "--json" {
+            json_out = true
+            continue(i + 1)
+        }
         if a.starts_with("-") { return .Usage { message: "unknown option for mc: $a" } }
         if has_path { return .Usage { message: "mc takes one plan file" } }
         path = a.clone()
         has_path = true
         continue(i + 1)
     }
-    if !has_path { return .Usage { message: "mc needs a plan file: planner.cli mc <plan.json> [--sims N] [--seed S]" } }
-    .Mc { path, sims, seed }
+    if !has_path { return .Usage { message: "mc needs a plan file: planner.cli mc <plan.json> [--sims N] [--seed S] [--json]" } }
+    .Mc { path, sims, seed, json: json_out }
 }
 
 // ───────────────────────────── number formatting ─────────────────────────────
@@ -619,7 +626,60 @@ pub fn cmd_export_csv_json(plan_json: str) -> Outcome {
     cmd_run_json(plan_json, .Csv)
 }
 
-pub fn cmd_mc_json(plan_json: str, sims: Option<u32>, seed: Option<u64>) -> Outcome {
+/// Readable Monte Carlo summary (FR-131): probability of success with its denominator, chance
+/// of retiring / bankruptcy, final-balance percentiles and per-year P10/P50/P90 bands.
+pub fn render_mc_summary(plan: planner.core.Plan, m: planner.engine.MultiSummary) -> str {
+    let sym = planner.core.currency_symbol(plan.country)
+    let out = ""
+    out.push("BloodLoss Monte Carlo — ${plan.name}\n")
+    let pct_success = fixed_dec(m.probability_of_success * 100.0, 1)
+    let pct_retire = fixed_dec(m.chance_of_retiring * 100.0, 1)
+    let pct_bank = fixed_dec(m.chance_of_bankruptcy * 100.0, 1)
+    out.push("Runs ${m.runs} · seed ${m.seed} · rng ${m.provider} · rng version ${m.rng_version}\n")
+    out.push("\nMetrics\n")
+    out.push(metric_line("Probability of success", "${pct_success}% (${m.successes}/${m.runs} runs)"))
+    out.push(metric_line("Chance of retiring", "${pct_retire}%"))
+    out.push(metric_line("Chance of bankruptcy", "${pct_bank}%"))
+    out.push(metric_line("Final balance median", dollars_whole(m.median_final_balance_cents, sym)))
+    out.push(metric_line("Final balance mean", dollars_whole(m.mean_final_balance_cents, sym)))
+    out.push(metric_line("Final balance P10..P90", "${dollars_whole(m.p10_final_balance_cents, sym)} .. ${dollars_whole(m.p90_final_balance_cents, sym)}"))
+    out.push(metric_line("Portfolio at retirement mean", dollars_whole(m.mean_portfolio_at_retirement_cents, sym)))
+    out.push(metric_line("Lifetime taxes mean", "${dollars_whole(m.mean_lifetime_taxes_cents, sym)} (penalties ${dollars_whole(m.mean_lifetime_penalties_cents, sym)})"))
+    out.push(metric_line("Total shortfall mean", dollars_whole(m.mean_total_shortfall_cents, sym)))
+    let bank_text = if m.max_bankruptcy_age == 0 {
+        "—".clone()
+    } else {
+        let mean_age = fixed_dec(m.mean_bankruptcy_age, 1)
+        "min ${m.min_bankruptcy_age} · max ${m.max_bankruptcy_age} · mean ${mean_age}"
+    }
+    out.push(metric_line("Bankruptcy age", bank_text))
+    let resid_text = if m.runs_with_tax_residual == 0 {
+        "0 runs".clone()
+    } else {
+        "${m.runs_with_tax_residual} runs · max ${dollars_whole(m.max_tax_residual_cents, sym)}"
+    }
+    out.push(metric_line("Runs with tax residual", resid_text))
+    if m.years.len() > 0 {
+        out.push("\nYearly percentiles (total balance, nominal)\n")
+        let h1 = pad_left("Year", 6)
+        let h2 = pad_left("Age", 4)
+        let h3 = pad_left("P10", 12)
+        let h4 = pad_left("P50", 12)
+        let h5 = pad_left("P90", 12)
+        out.push("${h1}  ${h2}  ${h3}  ${h4}  ${h5}\n")
+        for y in m.years {
+            let c1 = pad_left(std.text.show(y.year), 6)
+            let c2 = pad_left(std.text.show(y.age), 4)
+            let c3 = pad_left(dollars_whole(y.p10_balance_cents, sym), 12)
+            let c4 = pad_left(dollars_whole(y.p50_balance_cents, sym), 12)
+            let c5 = pad_left(dollars_whole(y.p90_balance_cents, sym), 12)
+            out.push("${c1}  ${c2}  ${c3}  ${c4}  ${c5}\n")
+        }
+    }
+    out
+}
+
+pub fn cmd_mc_json(plan_json: str, sims: Option<u32>, seed: Option<u64>, json_out: bool) -> Outcome {
     let plan = match decode_plan(plan_json) {
         .Ok(p) => p,
         .Err(msg) => return Outcome { stderr: "error: ${msg}", code: 1 },
@@ -628,8 +688,16 @@ pub fn cmd_mc_json(plan_json: str, sims: Option<u32>, seed: Option<u64>) -> Outc
     if issues.len() > 0 { return issues_outcome(issues) }
     let n = sims ?? plan.simulation.sims
     let s = seed ?? plan.simulation.seed
-    Outcome {
-        stderr: "mc: Monte Carlo is not available yet — planner.engine has no multi-run entry point (owner: thing1). Requested ${n} simulations with seed ${s}. Use 'run <plan.json>' for the deterministic fixed-return projection.",
-        code: 3
+    if n < 1 || n > 10_000 { return Outcome { stderr: "error: simulation count must be between 1 and 10000, got ${n}", code: 2 } }
+    if s == 0 { return Outcome { stderr: "error: seed must be greater than zero", code: 2 } }
+    let summary = planner.engine.project_many(plan.clone(), n, s)
+    if summary.runs == 0 {
+        // project_many answers a rejected plan with runs = 0 and the reason in `provider`
+        return Outcome { stderr: "error: the plan cannot be simulated: ${summary.provider}", code: 1 }
     }
+    if json_out {
+        let text = std.json.encode_pretty(summary)
+        return Outcome { stdout: "${text}\n" }
+    }
+    Outcome { stdout: render_mc_summary(plan, summary) }
 }
