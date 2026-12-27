@@ -191,7 +191,10 @@ pub fn settle(facts: TaxFacts) -> TaxResult {
     let cg_tax = preferential_tax(ordinary_taxable, pref_taxable, status, idx)
 
     // --- Net Investment Income Tax (IRC 1411) ---------------------------------------------
-    let nii = pos(interest + qualified_div + st_net + lt_net)
+    // Net investment income = investment income plus the year's net capital gain/loss (after
+    // carryover and after the $3,000 capital-loss deduction — Form 8960 line 5a enters
+    // Form 1040 line 7), floored at zero.
+    let nii = pos(interest + qualified_div + st_net + lt_net - cap_loss_deduction)
     let niit_threshold = niit_threshold_cents(status)
     let magi_excess = pos(agi - niit_threshold)
     let niit_base = min_i64(nii, magi_excess)
