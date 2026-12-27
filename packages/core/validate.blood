@@ -25,7 +25,7 @@ pub fn validate(plan: Plan) -> Vec<Issue> {
     }
     // A retirement age at or below the current age means "already retired": allowed (FR-012).
     if primary.retirement_age > primary.life_expectancy {
-        issues.push(issue("members[0].retirement_age", "Retirement age must not be beyond life expectancy"))
+        issues.push(issue("members[0].retirement_age", "Retirement age must be below life expectancy"))
     }
     if primary.salary_cents < 0 {
         issues.push(issue("members[0].salary_cents", "Salary cannot be negative"))
