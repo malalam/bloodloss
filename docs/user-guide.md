@@ -24,8 +24,10 @@ scripts/build-native.sh        # builds ./bloodloss-native (macOS arm64; Windows
 ```
 
 (The script runs `blood pkg lock` and `blood build -o ../bloodloss-native` inside `apps/native`.)
-The window is titled **BloodLoss** (1200 × 800) and opens with the **built-in demo plan** already
-loaded and projected:
+The window is titled **BloodLoss** (1200 × 800) and opens with the **minimal plan** already
+projected and validated (UC-01 start-here checklist): one member (age 35 in 2026, retires at 65,
+life expectancy 90), one Savings account with $10,000, no income, no expenses, 4% withdrawal-rate
+spending. **Load demo** swaps in the richer built-in demo plan (`planner.core.demo_us()`):
 
 - one member (Alex, born June 1986, retires at 65, life expectancy 90, salary $95,000, 1% real
   raise);
@@ -53,20 +55,26 @@ memory for the session only** — there is no file save/load and no local persis
 
 | Area | What it does |
 |---|---|
-| **Top bar** | **BloodLoss** title · **Plan name** field (edits `plan.name` live) · the four tabs **Plan · Results · Methodology · Help** · the status line (last action's feedback) · a **"N to fix"** warning badge when there are validation errors · **Light/Dark** theme toggle (shows the theme it switches to) · **Load demo** · **Save** · **Load** · **Reset** |
-| **Body** | The active tab |
+| **Top bar** | **BloodLoss** title · **Plan name** field (edits `plan.name` live) · the four tabs **Plan · Results · Methodology · Help** · the status line (last action's feedback) · a **"N to fix"** warning badge when there are inline field errors · a **"N plan check"** badge when `planner.core.validate` reports plan issues · **Light/Dark** theme toggle (shows the theme it switches to) · **Load demo** · **Save** · **Load** · **Reset** |
+| **Body** | The active tab, or the **import preview dialog** ("Load this plan?" — shows what would load, with **Replace plan** / **Cancel**) while a loaded file waits for confirmation |
 | **Footer** | "Planning estimates only — not tax, legal or investment advice." plus the currency symbol, country, start year-month and "Fixed returns" |
 
 The dark theme is the default; **Light/Dark** switches the palette for the session.
 
-**Recompute.** Every valid edit recomputes the projection immediately (`planner.engine` →
-`planner.engine.analyze` for the headline metrics). An invalid edit shows a message under the
-field, leaves the stored value unchanged, and the badge counts it.
+**Recompute.** Every valid edit recomputes the projection immediately: the projection comes from
+`planner.engine.project_fixed`, the headline cards from `planner.engine.analyze` (the same numbers
+as the CLI), and the Plan check list from `planner.core.validate`. The UI never computes financial
+figures itself. An invalid edit shows a message under the field, leaves the stored value
+unchanged, and the "to fix" badge counts it.
 
 ## 3. The Plan tab
 
 Two panes on wide windows (≥ 900 pt): the **inputs** column on the left (scrollable, 500 pt) and
 the **summary** column on the right; on narrow windows they stack into one scroll.
+
+At the top of the Plan tab, a **Plan check** panel lists any `planner.core.validate` issues for
+the current plan ("Plan check — N issue(s) to review", one bullet per message); it is hidden when
+there are none.
 
 The summary column shows the four headline metric cards (§4.1), the **Portfolio balance over
 time** chart (stacked by account + Total), and the hint "Open the Results tab for income, tax and
@@ -78,10 +86,12 @@ rows have an **Add …** button and a **Remove** button.
 
 ### 3.1 Profile & timeline
 
-- **Country** (United States / Canada) — account kinds must match the country.
+- **Country** — shown as a read-only value with the badge "US federal rules only in this build"
+  (the engine rejects Canada plans until the Canada rules are wired; the UI offers only US).
 - **Start year** and **Start month (1-12)** — the first simulated month; the plan's "today".
-- **Filing status** (Single / Married filing jointly / Head of household) and **State tax rate %**
-  (flat placeholder state tax).
+- **Leftover** — what to do with unclaimed surplus (Save / Spend, §3.6).
+- **Filing status** (Single / Married filing jointly / Head of household) and **Flat state tax
+  rate %** (flat placeholder state tax).
 - **Member 1** (Add member / Remove): **Name**, **Birth month**, **Birth year**,
   **Retirement age**, **Life expectancy**, **Salary $/yr** (today's dollars), **Real raise %/yr**.
   The first member is the primary: ages, retirement and life-expectancy time points, and the
@@ -160,12 +170,12 @@ these nominal returns; the stochastic and historical modes use the simulation se
 
 ### 3.8 Tax & simulation
 
-**Simulation mode** (Fixed returns, Stochastic returns, Historical returns, Monte Carlo
-stochastic, Monte Carlo historical), **Random seed**, **Runs (Monte Carlo)**, **Historical start
-year**, **Historical retirement year**. *The Plan screen always projects fixed returns; the
-other modes are saved with the plan. The engine has seeded stochastic and Monte Carlo
-(`project_stochastic`, `project_many`) but the app does not show them yet, and historical
-modes are rejected (no licensed dataset).*
+**Filing status** (Single / Married filing jointly / Head of household), **Flat state tax rate %**,
+and a read-only **Simulation mode** note: "Fixed returns — this build runs only the deterministic
+fixed-return projection. Monte Carlo and historical backtest modes are not offered yet." (The plan
+model still has `simulation` fields; the engine has seeded stochastic and Monte Carlo entry points
+(`project_stochastic`, `project_many`), but the app does not offer them yet, and historical modes
+are rejected without a licensed dataset.)
 
 ## 4. The Results tab
 
@@ -217,11 +227,18 @@ summarises lifetime contributions, withdrawals, growth and taxes.
 
 ## 6. Saving, loading, resetting
 
-- **Desktop app**: **Save** writes the whole plan as JSON to `~/bloodloss-plan.json` and the
-  status line confirms ("Saved to …"); **Load** reads that file back (validating it; unknown
-  fields are ignored, missing defaults filled, a newer `schema_version` is refused with "That
-  plan was written by a newer version of BloodLoss") and shows "Loaded \"name\"" or "No saved plan
-  at …" / "Could not read that plan file". There is one save slot (no file picker).
+- **Desktop app**: **Save** writes the whole plan as pretty-printed JSON **atomically** to
+  `$BLOODLOSS_PLAN` if set, otherwise `~/bloodloss-plan.json`, and the status line confirms
+  ("Saved to …" / "Could not write …"). **Load** reads that file and opens the **import preview
+  dialog** ("Load this plan?"): a summary of what would load (name, country/currency, start
+  month, member/account/income/expense/debt/asset/rule counts, the primary member's age and
+  dates, issue count) plus any migration warnings; **Replace plan** confirms, **Cancel** leaves
+  the current plan untouched. The status line then shows "Loaded \"name\"" or the reason the
+  file was rejected. There is one save slot (no file picker).
+- **Import rules** (`planner.ui.decode_plan`): an empty file, a file larger than **1 MB**, JSON
+  that does not match the plan schema, or a newer `schema_version` are rejected with a readable
+  reason and the current plan is not replaced; older schema versions are migrated forward and
+  reported as warnings.
 - **Browser build**: Save/Load only show "Saving is available in the desktop app" / "Loading is
   available in the desktop app". The plan lives in memory for the session.
 - **Load demo** restores the built-in demo plan; **Reset** starts an empty single-member plan.
