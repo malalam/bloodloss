@@ -82,3 +82,21 @@ test "templates are valid" {
     let e = planner.core.demo_early_retirement()
     assert e.spending.mode == .Amount && e.spending.steps.len() == 1
 }
+
+test "validate canada benefit fields" {
+    let base = planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 90 }
+    let ok_plan = planner.core.Plan { country: .Ca, members: [base], accounts: [] }
+    assert planner.core.validate(ok_plan).len() == 0
+    let bad = planner.core.Member {
+        birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 90,
+        cpp_start_age: 59, oas_start_age: 71, cpp_amount_at_65_cents: -1, oas_amount_at_65_cents: -5,
+    }
+    let plan = planner.core.Plan { country: .Ca, members: [bad] }
+    let issues = planner.core.validate(plan)
+    let fields = ""
+    for i in issues { fields.push("${i.field};") }
+    assert fields.contains("members[0].cpp_start_age")
+    assert fields.contains("members[0].oas_start_age")
+    assert fields.contains("members[0].cpp_amount_at_65_cents")
+    assert fields.contains("members[0].oas_amount_at_65_cents")
+}

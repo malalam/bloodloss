@@ -119,6 +119,7 @@ pub struct EmployerFormula {
 }
 
 /// Canadian province or territory of residence (the engine maps it to planner.ca.Province).
+/// Only relevant when the plan's country is Canada; US plans ignore Member.province.
 @derive(Copy, Eq, Show, std.Json)
 pub enum Province {
     Alberta, BritishColumbia, Manitoba, NewBrunswick, NewfoundlandAndLabrador,
@@ -139,7 +140,8 @@ pub struct Member {
     pub salary_cents: i64 = 0,
     /// Real annual raise (on top of inflation).
     pub salary_growth_rate: f64 = 0.0,
-    /// Canada: province or territory of residence on December 31 (provincial tax). Ignored for US.
+    /// Canada: province or territory of residence on December 31 (provincial tax). Ignored for
+    /// US plans (only relevant when the plan's country is Canada).
     pub province: Province = .Ontario,
     /// Canada: annual CPP retirement pension at age 65 in today's dollars; 0 = none.
     /// The engine applies the claiming-age adjustment (60..=70: -0.6%/+0.7% per month).
@@ -278,6 +280,10 @@ pub struct MarketAssumptions {
 
 @derive(Copy, Eq, Show, std.Json)
 pub struct TaxSettings {
+    /// US: filing status of the federal return. Canada: `.Single` is one taxpayer and
+    /// `.MarriedFilingJointly` selects the "taxed as a couple" even-split approximation
+    /// (FR-116: household income halved, each half taxed as a single filer, total = 2 x tax;
+    /// OAS means-test income halved); HeadOfHousehold is treated as Single for Canada.
     pub filing_status: FilingStatus = .Single,
     /// Flat placeholder state rate on ordinary income; full state modules are a later slice.
     pub state_tax_rate: f64 = 0.0,
