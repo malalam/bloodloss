@@ -480,9 +480,8 @@ test "explicit failures: short rate path, unsupported mode and country are rejec
     }
     let rejected = planner.engine.project_fixed(hist_plan)
     assert rejected.rows.len() == 0
-    assert rejected.context.rules_id == "unsupported-simulation-mode"
-    // Monte Carlo modes still have a deterministic fixed-return projection (the MC provider is
-    // what is missing; planner.cli mc exits 3)
+    assert rejected.context.rules_id == "unsupported-simulation-mode:historical"
+    // the fixed entry point refuses stochastic modes instead of silently showing a fixed run
     let mc_plan = planner.core.Plan {
         name: "MC probe"
         start_year: 2026, start_month: 1
@@ -490,7 +489,25 @@ test "explicit failures: short rate path, unsupported mode and country are rejec
         accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 1_000_000 }]
         simulation: planner.core.SimulationSettings { mode: .MonteCarloStochastic }
     }
-    assert planner.engine.project_fixed(mc_plan).rows.len() == 5
+    let mismatch = planner.engine.project_fixed(mc_plan.clone())
+    assert mismatch.rows.len() == 0
+    assert mismatch.context.rules_id == "mode-mismatch:use-stochastic-entry"
+    // mode dispatch: project_single runs a single stochastic trial for StochasticReturns and
+    // points Monte Carlo plans at project_many
+    let single_plan = planner.core.Plan {
+        name: "Single stochastic probe"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 70 }]
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 1_000_000 }]
+        simulation: planner.core.SimulationSettings { mode: .StochasticReturns, seed: 77 }
+    }
+    let single = planner.engine.project_single(single_plan.clone())
+    assert single.rows.len() == 5
+    let same_trial = planner.engine.project_stochastic(single_plan, 77, 0)
+    assert std.json.encode(single) == std.json.encode(same_trial)
+    let mc_single = planner.engine.project_single(mc_plan)
+    assert mc_single.rows.len() == 0
+    assert mc_single.context.rules_id == "mode-mismatch:use-project-many"
 
     let ca_plan = planner.core.Plan {
         name: "CA probe"

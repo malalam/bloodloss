@@ -358,7 +358,7 @@ pub fn render_summary(plan: planner.core.Plan, proj: planner.core.Projection) ->
     out.push("Start ${start_year} (age ${start_age}) · retirement age ${ret_age} · plan end age ${end_age} · years ${start_year}–${end_year}\n")
     out.push("Rules: ${rules} · engine ${engine} · ${rows_n} year rows\n")
     if proj.rows.len() == 0 {
-        out.push("\n(no rows: planner.engine returned an empty projection — the engine is still a stub)\n")
+        out.push("\n(no rows: the projection is empty — the plan timeline has no simulated months)\n")
     } else {
         out.push("\nYear-by-year\n")
         out.push(render_table(proj, planner.core.currency_symbol(plan.country)))
@@ -611,7 +611,13 @@ pub fn cmd_run_json(plan_json: str, format: Format) -> Outcome {
     }
     let issues = collect_issues(plan.clone())
     if issues.len() > 0 { return issues_outcome(issues) }
-    let proj = planner.engine.project_fixed(plan.clone())
+    let proj = planner.engine.project_single(plan.clone())
+    // A rejected run comes back with no rows and a rejection tag in rules_id (never a silent
+    // empty projection): report it as an error with the reason.
+    let rid = proj.context.rules_id.clone()
+    if proj.rows.is_empty() && !rid.is_empty() && !rid.starts_with("us-") {
+        return Outcome { stderr: rejection_message(rid, plan.simulation.mode), code: 1 }
+    }
     match format {
         .Json => {
             let text = std.json.encode_pretty(proj)
@@ -620,6 +626,21 @@ pub fn cmd_run_json(plan_json: str, format: Format) -> Outcome {
         .Csv => Outcome { stdout: projection_csv(plan, proj) }
         .Text => Outcome { stdout: render_summary(plan, proj) }
     }
+}
+
+/// Human-readable reason for a rejected projection (the tag the engine put in `rules_id`).
+pub fn rejection_message(tag: str, mode: planner.core.SimulationMode) -> str {
+    if tag == "mode-mismatch:use-project-many" || tag == "mode-mismatch:use-stochastic-entry" {
+        let m = std.text.show(mode)
+        return "error: this plan's simulation mode ($m) needs the Monte Carlo runner: planner.cli mc <plan.json> (${tag})"
+    }
+    if tag == "unsupported-country:ca" {
+        return "error: this plan is Canadian, and Canada rules are not implemented in this build yet (${tag})"
+    }
+    if tag == "unsupported-simulation-mode:historical" || tag == "unsupported-simulation-mode" {
+        return "error: the historical backtest has no licensed return dataset in this build (${tag})"
+    }
+    "error: this plan cannot be projected: ${tag}"
 }
 
 pub fn cmd_export_csv_json(plan_json: str) -> Outcome {

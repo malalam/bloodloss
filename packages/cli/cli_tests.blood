@@ -161,9 +161,9 @@ test "metrics_of agrees with the hand-worked sample" {
     assert m.lifetime_contributions_cents == 10_000
     assert m.lifetime_withdrawals_cents == 60_000
     assert m.total_shortfall_cents == 60_000
-    // planner.engine.analyze: retirement spending counts funded Retirement rows only
-    // (Bankrupt rows excluded): 2028 target 60_000; 2029 is Bankrupt -> not counted
-    assert m.retirement_spending_cents == 60_000
+    // planner.engine.analyze: retirement spending = sum of spending_target_cents over every
+    // non-Accumulation row (2028 target 60_000 + 2029 Bankrupt-row target 60_000) = 120_000
+    assert m.retirement_spending_cents == 120_000
     assert !m.success
 }
 
@@ -220,7 +220,7 @@ test "render_summary contains the header, table and metrics lines" {
 test "render_summary on an empty projection says the engine is a stub" {
     let plan = planner.core.Plan { name: "Empty" }
     let text = planner.cli.render_summary(plan, planner.core.Projection {})
-    assert text.contains("(no rows: planner.engine returned an empty projection — the engine is still a stub)")
+    assert text.contains("(no rows: the projection is empty — the plan timeline has no simulated months)")
     assert text.contains("Success                    no")
 }
 
@@ -368,6 +368,23 @@ test "run rejects an invalid plan without calling the engine" {
     let out = planner.cli.cmd_run_json("{\"name\":\"Bad\",\"members\":[]}", .Text)
     assert out.code == 1
     assert out.stderr.contains("error: members: Add at least one member")
+}
+
+test "run reports rejected projections (Canada, Monte Carlo mode) instead of an empty table" {
+    let ca = "{\"name\":\"CA\",\"country\":\"Ca\",\"members\":[{\"name\":\"P\",\"birth_year\":1991,\"retirement_age\":65,\"life_expectancy\":90}],\"accounts\":[{\"id\":\"s\",\"name\":\"TFSA\",\"kind\":\"Tfsa\",\"balance_cents\":100000}]}"
+    let out = planner.cli.cmd_run_json(ca, .Text)
+    assert out.code == 1
+    assert out.stderr.contains("Canadian")
+    assert out.stderr.contains("unsupported-country:ca")
+    assert out.stdout.is_empty()
+    let mc = "{\"name\":\"MC\",\"members\":[{\"name\":\"P\",\"birth_year\":1991,\"retirement_age\":65,\"life_expectancy\":90}],\"accounts\":[{\"id\":\"s\",\"name\":\"Savings\",\"kind\":\"Savings\",\"balance_cents\":100000}],\"simulation\":{\"mode\":\"MonteCarloStochastic\"}}"
+    let mc_out = planner.cli.cmd_run_json(mc, .Text)
+    assert mc_out.code == 1
+    assert mc_out.stderr.contains("planner.cli mc")
+    // the same plan runs through mc
+    let mc_mc = planner.cli.cmd_mc_json(mc, .Some(4), .Some(1), false)
+    assert mc_mc.code == 0
+    assert mc_mc.stdout.contains("BloodLoss Monte Carlo")
 }
 
 test "mc runs a seeded Monte Carlo batch: summary text" {
