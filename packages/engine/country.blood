@@ -5,7 +5,7 @@
 namespace planner.engine
 
 /// Country-neutral view of one settled tax year, filled from planner.us or planner.ca.
-@derive(Copy, Show)
+@derive(Show)
 struct TaxOutcome {
     gross: i64 = 0,
     /// US: adjusted gross income; CA: net income (T1 line 236).
