@@ -1,0 +1,72 @@
+{
+  "fixture": "ca-retirement",
+  "status": "pending-engine",
+  "tolerance_cents": 0,
+  "arithmetic": "Born 1954-01 -> age 72 in 2026, life expectancy 76 -> rows 2026-2029 (ages 72..75). RRIF $100,000; CPP $10,000/yr from 65; OAS $9,150/yr from 65 (+10% from the year the member reaches 75 -> 1,006,500c in 2029); Ontario; no spending (Amount 0); zero returns/inflation. The RRIF minimum is withdrawn in January (income_cents = the CPP + OAS streams only; the minimum is a withdrawal, taxable as registered income); CPP + OAS + the minimum are taxable, the tax reserve pays the tax, the rest is saved in the auto bucket (index 1). 2026: min 100,000 x 5.40% = 5,400; income 1,915,000 (CPP+OAS), taxable 2,455,000: federal 14% x 2,455,000 = 343,700 - 230,328 = 113,372; Ontario basic 5.05% x 2,455,000 = 123,977.5 -> 123,978 - 65,594 = 58,384; health premium 6% x 455,000 = 27,300 (under the 30,000 cap); reduction min(58,384, 60,000 - 58,384 = 1,616) = 1,616 -> provincial 58,384 - 1,616 + 27,300 = 84,068; total 197,440; leftover 2,455,000 - 197,440 = 2,257,560 -> bucket. RRIF 9,460,000; total 11,717,560. 2027: min 94,600 x 5.53% = 523,138; taxable 2,438,138: federal 341,339 - 230,328 = 111,011; ON basic 123,126 - 65,594 = 57,532; hp 6% x 438,138 = 26,288; reduction 2,468 -> prov 81,352; total 192,363; leftover 2,245,775 -> bucket 4,503,335; RRIF 8,936,862; total 13,440,197. 2028: min 8,936,862 x 5.67% = 506,720; taxable 2,421,720: federal 339,041 - 230,328 = 108,713; ON basic 122,297 - 65,594 = 56,703; hp 25,303; reduction 3,297 -> prov 78,709; total 187,422; leftover 2,234,298 -> bucket 6,737,633; RRIF 8,430,142; total 15,167,775. 2029 (age 75 -> factor 5.82%): OAS 1,006,500; min 8,430,142 x 5.82% = 490,634; taxable 2,497,134: federal 14% x 2,497,134 = 349,599 - 230,328 = 119,271; ON basic 126,105 - 65,594 = 60,511; hp 6% x 497,134 = 29,828; reduction 0 (pre-reduction tax > 60,000) -> prov 90,339; total 209,610; leftover 2,287,524 -> bucket 9,025,157; RRIF 7,939,508; total 16,964,665. No OAS clawback (income far below $93,454). Lifetime taxes 786,835; withdrawals 2,060,492 (the four RRIF minimums); contributions 9,025,157 (leftover saved).",
+  "expect": {
+    "rows": 4,
+    "success": true,
+    "retirement_age": 72,
+    "years_to_retirement": 0,
+    "bankruptcy_age": 0,
+    "final_balance_cents": 16964665,
+    "lifetime_taxes_cents": 786835,
+    "lifetime_penalties_cents": 0,
+    "lifetime_growth_cents": 0,
+    "lifetime_contributions_cents": 9025157,
+    "lifetime_withdrawals_cents": 2060492,
+    "total_shortfall_cents": 0,
+    "retirement_spending_cents": 0,
+    "years": [
+      {
+        "year": 2026,
+        "age": 72,
+        "phase": "Retirement",
+        "income_cents": 1915000,
+        "withdrawals_cents": 540000,
+        "total_tax_cents": 197440,
+        "total_balance_cents": 11717560,
+        "account_balances_cents": [
+          9460000,
+          2257560
+        ]
+      },
+      {
+        "year": 2027,
+        "age": 73,
+        "income_cents": 1915000,
+        "withdrawals_cents": 523138,
+        "total_tax_cents": 192363,
+        "total_balance_cents": 13440197,
+        "account_balances_cents": [
+          8936862,
+          4503335
+        ]
+      },
+      {
+        "year": 2028,
+        "age": 74,
+        "income_cents": 1915000,
+        "withdrawals_cents": 506720,
+        "total_tax_cents": 187422,
+        "total_balance_cents": 15167775,
+        "account_balances_cents": [
+          8430142,
+          6737633
+        ]
+      },
+      {
+        "year": 2029,
+        "age": 75,
+        "income_cents": 2006500,
+        "withdrawals_cents": 490634,
+        "total_tax_cents": 209610,
+        "total_balance_cents": 16964665,
+        "account_balances_cents": [
+          7939508,
+          9025157
+        ]
+      }
+    ]
+  }
+}

@@ -296,6 +296,359 @@ test "fixture ca-tax: 2026 contribution limits and no early-withdrawal penalty" 
     assert planner.ca.early_penalty_rate(.Tfsa, 25) == 0.0
 }
 
+// ───────────────────────────── tax review oracles (thing2 accuracy review, 81db749) ─────────────────────────────
+// Independent checks of the US NIIT / capital-loss fixes and the CA Manitoba / BPAF / Ontario /
+// BC / clawback / provincial-table numbers. Sources: IRC 1411 + Form 8960 line 5a; IRC 1211/1212;
+// IRS Pub 915 (2026) Worksheet 1; CRA T4127 Jan 2026 (BPAF, BPAMB, Ontario, BC formulas);
+// CRA T4032MB Jan 2026 (Manitoba brackets 47,000 / 100,000 — not indexed); ITA s.180.2.
+
+test "US review: NIIT base is NII after the $3,000 capital-loss deduction (Form 8960 line 5a)" {
+    // other 300,000 + interest 50,000 + LTCG -10,000 -> deduct the $3,000 limit (300,000c),
+    // carry 700,000c, AGI 347,000; NII = 50,000 - 3,000 = 47,000; MAGI excess 147,000;
+    // NIIT = 3.8% x 47,000 = 1,786 -> 178,600c
+    let a = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 30_000_000, interest_and_nonqualified_dividends_cents: 5_000_000, realized_ltcg_cents: -1_000_000, inflation_index: 1.0 })
+    assert a.agi_cents == 34_700_000
+    assert a.capital_loss_carryover_out_cents == 700_000
+    assert a.niit_cents == 178_600
+    // same loss below the $200,000 threshold -> no NIIT (AGI 48,000)
+    let b = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 5_000_000, interest_and_nonqualified_dividends_cents: 100_000, realized_ltcg_cents: -1_000_000, inflation_index: 1.0 })
+    assert b.agi_cents == 4_800_000
+    assert b.niit_cents == 0
+    assert b.capital_loss_carryover_out_cents == 700_000
+}
+
+test "US review: capital-loss netting with carryover (IRC 1211/1212)" {
+    // LT 10,000 - carryover 3,000 = 7,000; ST -5,000 -> net LT gain 2,000 (preferential);
+    // AGI = 30,000 + 2,000 = 32,000; taxable 15,900 = ordinary 13,900 + pref 2,000;
+    // ordinary tax 10% x 12,400 = 1,240 + 12% x 1,500 = 180 -> 1,420; pref at 0% (13,900 < 49,450)
+    let r = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 3_000_000, realized_ltcg_cents: 1_000_000, realized_stcg_cents: -500_000, capital_loss_carryover_in_cents: 300_000, inflation_index: 1.0 })
+    assert r.agi_cents == 3_200_000
+    assert r.taxable_income_cents == 1_590_000
+    assert r.ordinary_taxable_income_cents == 1_390_000
+    assert r.preferential_taxable_income_cents == 200_000
+    assert r.capital_gains_tax_cents == 0
+    assert r.federal_income_tax_cents == 142_000
+    assert r.capital_loss_carryover_out_cents == 0
+}
+
+test "US review: Pub 915 (2026) Worksheet 1 filled example and Social Security edges" {
+    // other 28,990 + SS 5,980 -> PI 31,980 (between 25,000 and 34,000): 50% x (31,980-25,000) = 3,490 < 50% x 5,980 = 2,990 -> capped at 2,990 taxable SS
+    let p = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 2_899_000, social_security_cents: 598_000, inflation_index: 1.0 })
+    assert p.taxable_social_security_cents == 299_000
+    assert p.agi_cents == 3_198_000
+    assert p.taxable_income_cents == 1_588_000
+    assert p.federal_income_tax_cents == 165_760
+    // MFJ: other 24,001 + SS 40,000 -> PI 44,001 just over $44,000: 50% x 12,000 = 6,000 + 85% x 1 = 0.85 -> 6,000.85 -> 600,085c
+    let m = planner.us.taxable_social_security(.MarriedFilingJointly, 2_400_100, 4_000_000)
+    assert m == 600_085
+    // Single: other 100,000 + SS 2,000 -> 85% cap binds: 85% x 2,000 = 1,700 = 170,000c
+    let c = planner.us.taxable_social_security(.Single, 10_000_000, 200_000)
+    assert c == 170_000
+}
+
+test "US review: 2026 ordinary bracket boundaries (Single, MFJ, HOH) and payroll caps" {
+    // federal tax with other ordinary income = taxable + standard deduction (Single 16,100; MFJ 32,200; HOH 24,150)
+    let s1 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 2_850_000, inflation_index: 1.0 })
+    assert s1.federal_income_tax_cents == 124_000
+    let s2 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 6_650_000, inflation_index: 1.0 })
+    assert s2.federal_income_tax_cents == 580_000
+    let s3 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 12_180_000, inflation_index: 1.0 })
+    assert s3.federal_income_tax_cents == 1_796_600
+    let s4 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 21_787_500, inflation_index: 1.0 })
+    assert s4.federal_income_tax_cents == 4_102_400
+    let s5 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 27_232_500, inflation_index: 1.0 })
+    assert s5.federal_income_tax_cents == 5_844_800
+    let s6 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 65_670_000, inflation_index: 1.0 })
+    assert s6.federal_income_tax_cents == 19_297_925
+    let m1 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .MarriedFilingJointly, other_ordinary_income_cents: 13_300_000, inflation_index: 1.0 })
+    assert m1.federal_income_tax_cents == 1_160_000
+    let m2 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .MarriedFilingJointly, other_ordinary_income_cents: 80_090_000, inflation_index: 1.0 })
+    assert m2.federal_income_tax_cents == 20_658_350
+    let h1 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .HeadOfHousehold, other_ordinary_income_cents: 9_160_000, inflation_index: 1.0 })
+    assert h1.federal_income_tax_cents == 774_000
+    // HOH 4th threshold is 201,750 (not 201,775)
+    let h2 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .HeadOfHousehold, other_ordinary_income_cents: 22_590_000, inflation_index: 1.0 })
+    assert h2.federal_income_tax_cents == 3_920_700
+    let h3 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .HeadOfHousehold, other_ordinary_income_cents: 28_035_000, inflation_index: 1.0 })
+    assert h3.federal_income_tax_cents == 5_663_100
+    let h4 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .HeadOfHousehold, other_ordinary_income_cents: 66_475_000, inflation_index: 1.0 })
+    assert h4.federal_income_tax_cents == 19_117_100
+    // payroll: 6.2% x 184,500 wage base + 1.45% x wages + 0.9% over 200,000 (Single/HOH) or 250,000 (MFJ)
+    assert planner.us.payroll_tax_cents(20_000_000, .Single, 1.0) == 1_433_900
+    assert planner.us.payroll_tax_cents(30_000_000, .Single, 1.0) == 1_668_900
+    assert planner.us.payroll_tax_cents(30_000_000, .MarriedFilingJointly, 1.0) == 1_623_900
+}
+
+test "CA review: Manitoba 2026 brackets 47,000 / 100,000 and the BPAMB phase-out (T4127)" {
+    let mb = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Manitoba, other_ordinary_income_cents: 10_000_000, inflation_index: 1.0 })
+    assert mb.provincial_basic_tax_cents == 1_183_350    // 47,000 x 10.8% + 53,000 x 12.75%
+    assert mb.provincial_bpa_credit_cents == 170_424     // 10.8% x 15,780
+    assert mb.provincial_tax_cents == 1_012_926
+    assert mb.federal_tax_cents == 1_439_273
+    assert mb.total_tax_cents == 2_452_199
+    assert mb.marginal_rate > 0.33249 && mb.marginal_rate < 0.33251   // 20.5% + 12.75%
+    // BPAMB: 15,780 to 200,000; linearly to 0 at 400,000; 0 above
+    assert planner.ca.manitoba_bpa_cents(20_000_000, 1.0) == 1_578_000
+    assert planner.ca.manitoba_bpa_cents(30_000_000, 1.0) == 789_000
+    assert planner.ca.manitoba_bpa_cents(40_000_000, 1.0) == 0
+    let mb30 = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Manitoba, other_ordinary_income_cents: 30_000_000, inflation_index: 1.0 })
+    assert mb30.provincial_basic_tax_cents == 4_663_350
+    assert mb30.provincial_bpa_credit_cents == 85_212       // 10.8% x 7,890
+    assert mb30.provincial_tax_cents == 4_578_138
+}
+
+test "CA review: federal BPAF formula (T4127 Jan 2026) and the 13 provincial tables at $100,000" {
+    // BPAF = 16,452 - (NI - 181,440) x 1,623 / 77,042, clamped [14,829, 16,452]
+    assert planner.ca.federal_bpa_cents(20_000_000, 1.0) == 1_606_101
+    assert planner.ca.federal_bpa_cents(18_144_000, 1.0) == 1_645_200
+    assert planner.ca.federal_bpa_cents(25_848_200, 1.0) == 1_482_900
+    // provincial tax at other ordinary income 100,000 (2026), each hand-checked against the tables
+    assert planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Alberta, other_ordinary_income_cents: 10_000_000, inflation_index: 1.0 }).provincial_tax_cents == 695_448
+    assert planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .BritishColumbia, other_ordinary_income_cents: 10_000_000, inflation_index: 1.0 }).provincial_tax_cents == 590_228
+    assert planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Manitoba, other_ordinary_income_cents: 10_000_000, inflation_index: 1.0 }).provincial_tax_cents == 1_012_926
+    assert planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .NewBrunswick, other_ordinary_income_cents: 10_000_000, inflation_index: 1.0 }).provincial_tax_cents == 1_030_826
+    assert planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .NewfoundlandAndLabrador, other_ordinary_income_cents: 10_000_000, inflation_index: 1.0 }).provincial_tax_cents == 1_090_789
+    assert planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .NorthwestTerritories, other_ordinary_income_cents: 10_000_000, inflation_index: 1.0 }).provincial_tax_cents == 609_524
+    assert planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .NovaScotia, other_ordinary_income_cents: 10_000_000, inflation_index: 1.0 }).provincial_tax_cents == 1_266_708
+    assert planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Nunavut, other_ordinary_income_cents: 10_000_000, inflation_index: 1.0 }).provincial_tax_cents == 453_961
+    assert planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, other_ordinary_income_cents: 10_000_000, inflation_index: 1.0 }).provincial_tax_cents == 712_784
+    assert planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .PrinceEdwardIsland, other_ordinary_income_cents: 10_000_000, inflation_index: 1.0 }).provincial_tax_cents == 1_176_789
+    assert planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Saskatchewan, other_ordinary_income_cents: 10_000_000, inflation_index: 1.0 }).provincial_tax_cents == 926_935
+    assert planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Yukon, other_ordinary_income_cents: 10_000_000, inflation_index: 1.0 }).provincial_tax_cents == 642_547
+    assert planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Quebec, other_ordinary_income_cents: 10_000_000, inflation_index: 1.0 }).provincial_tax_cents == 1_362_947
+}
+
+test "CA review: Ontario partial tax reduction, surtax and health-premium tiers" {
+    // other 20,000: basic 1,010 - credit 655.94 = 354.06; reduction min(354.06, 600-354.06=245.94) = 245.94 -> 24,594c; tax 10,812c; federal 49,672c
+    let a = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, other_ordinary_income_cents: 2_000_000, inflation_index: 1.0 })
+    assert a.provincial_basic_tax_cents == 101_000
+    assert a.provincial_bpa_credit_cents == 65_594
+    assert a.provincial_health_premium_cents == 0
+    assert a.provincial_reduction_cents == 24_594
+    assert a.provincial_tax_cents == 10_812
+    assert a.federal_tax_cents == 49_672
+    assert a.total_tax_cents == 60_484
+    // other 15,000: the reduction wipes the whole provincial tax; federal 210,000 - 230,328 -> 0
+    let b = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, other_ordinary_income_cents: 1_500_000, inflation_index: 1.0 })
+    assert b.provincial_reduction_cents == 10_156
+    assert b.provincial_tax_cents == 0
+    assert b.federal_tax_cents == 0
+    assert b.total_tax_cents == 0
+    // other 120,000: surtax tier 2 (83,747), health premium capped 75,000, no reduction
+    let c = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, other_ordinary_income_cents: 12_000_000, inflation_index: 1.0 })
+    assert c.provincial_basic_tax_cents == 901_599
+    assert c.provincial_surtax_cents == 83_747
+    assert c.provincial_health_premium_cents == 75_000
+    assert c.provincial_reduction_cents == 0
+    assert c.provincial_tax_cents == 994_752
+    assert c.federal_tax_cents == 1_865_525
+    assert c.total_tax_cents == 2_860_277
+    // direct surtax and health-premium tier checks
+    assert planner.ca.ontario_surtax_cents(581_800, 1.0) == 0
+    assert planner.ca.ontario_surtax_cents(744_600, 1.0) == 32_560
+    assert planner.ca.ontario_surtax_cents(800_000, 1.0) == 63_584
+    assert planner.ca.ontario_health_premium_cents(2_000_000) == 0
+    assert planner.ca.ontario_health_premium_cents(3_000_000) == 30_000
+    assert planner.ca.ontario_health_premium_cents(4_000_000) == 45_000
+    assert planner.ca.ontario_health_premium_cents(6_000_000) == 60_000
+    assert planner.ca.ontario_health_premium_cents(10_000_000) == 75_000
+    assert planner.ca.ontario_health_premium_cents(20_060_000) == 90_000
+}
+
+test "CA review: British Columbia tax reduction, OAS clawback prior-year rule and RRIF factors" {
+    let bc = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .BritishColumbia, other_ordinary_income_cents: 3_000_000, inflation_index: 1.0 })
+    assert bc.provincial_basic_tax_cents == 168_000
+    assert bc.provincial_bpa_credit_cents == 74_010
+    assert bc.provincial_reduction_cents == 53_229
+    assert bc.provincial_tax_cents == 40_761
+    assert bc.federal_tax_cents == 189_672
+    assert bc.total_tax_cents == 230_433
+    // reduction is 0 at net income $44,952, $690 at or below $25,570, capped at the tax paid
+    assert planner.ca.bc_tax_reduction_cents(4_495_200, 100_000, 1.0) == 0
+    assert planner.ca.bc_tax_reduction_cents(2_557_000, 100_000, 1.0) == 69_000
+    assert planner.ca.bc_tax_reduction_cents(2_000_000, 10_000, 1.0) == 10_000
+    // OAS clawback: 15% of prior-year income over $93,454 capped at OAS
+    assert planner.ca.oas_recovery_tax_cents(915_000, 10_000_000, 1.0) == 98_190
+    assert planner.ca.oas_recovery_tax_cents(915_000, 9_345_400, 1.0) == 0
+    assert planner.ca.oas_recovery_tax_cents(915_000, 20_000_000, 1.0) == 915_000
+    // settle: prior-year income supplied -> 98,190; absent -> current-year net 99,150 -> 85,440
+    let p = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, oas_cents: 915_000, other_ordinary_income_cents: 9_000_000, prior_year_income_cents: .Some(10_000_000), inflation_index: 1.0 })
+    assert p.oas_clawback_cents == 98_190
+    let q = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, oas_cents: 915_000, other_ordinary_income_cents: 9_000_000, prior_year_income_cents: .None, inflation_index: 1.0 })
+    assert q.net_income_cents == 9_915_000
+    assert q.oas_clawback_cents == 85_440
+    // RRIF factors
+    assert planner.ca.rrif_minimum_factor(65) == 0.04
+    assert planner.ca.rrif_minimum_factor(70) == 0.05
+    assert planner.ca.rrif_minimum_factor(71) == 0.0528
+    assert planner.ca.rrif_minimum_factor(72) == 0.0540
+    assert planner.ca.rrif_minimum_factor(90) == 0.1192
+    assert planner.ca.rrif_minimum_factor(95) == 0.20
+    assert planner.ca.rrif_minimum_cents(100_000_000, 72) == 5_400_000
+    assert planner.ca.rmd_divisor(71) == 0.0
+    assert planner.ca.rmd_divisor(95) == 5.0
+}
+
+// ───────────────────────────── FR-011, FR-044, FR-048, FR-124 engine checks ─────────────────────────────
+
+priv fn zero_market() -> planner.core.MarketAssumptions {
+    planner.core.MarketAssumptions { stock_return: 0.0, stock_yield: 0.0, bond_return: 0.0, bond_yield: 0.0, cash_return: 0.0, inflation: 0.0 }
+}
+
+/// FR-011 SwrTarget: retire the first month portfolio x rate covers the annual spending target.
+///   met at once: 10,000,000 x 0.2 = 2,000,000 >= 2,000,000 spending (Amount) -> Retirement from
+///     2026 (age 35), context.retirement_age 35, 2,000,000/yr for 5 rows -> 8M..0, success.
+///   never met: 10,000,000 x 0.1 = 1,000,000 < 2,000,000 -> stays Accumulation, no spending
+///     before retirement (balance flat 10,000,000), context.retirement_age = end_age + 1 = 40,
+///     success false.
+test "FR-011: SWR-target retirement trigger (met at once, and never met)" {
+    let base = planner.core.Plan {
+        name: "SWR probe"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1991, birth_month: 1, retirement_age: 65, life_expectancy: 40 }]
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 2_000_000 }
+        market: zero_market()
+    }
+    let met = planner.core.Plan { strategy: .SwrTarget { rate: 0.2 }, ..base.clone() }
+    let proj = planner.engine.project_fixed(met.clone())
+    let m = planner.engine.analyze(met.clone(), proj)
+    assert proj.rows.len() == 5
+    assert proj.context.retirement_age == 35 && proj.context.start_age == 35
+    assert m.years_to_retirement == 0
+    assert proj.rows[0].phase == .Retirement
+    assert proj.rows[0].withdrawals_cents == 2_000_000
+    assert proj.rows[0].total_balance_cents == 8_000_000
+    assert proj.rows[4].total_balance_cents == 0
+    assert m.success
+    assert m.retirement_spending_cents == 10_000_000
+
+    let never = planner.core.Plan { strategy: .SwrTarget { rate: 0.1 }, ..base.clone() }
+    let proj2 = planner.engine.project_fixed(never.clone())
+    let m2 = planner.engine.analyze(never.clone(), proj2)
+    assert proj2.rows.len() == 5
+    assert proj2.context.retirement_age == 40     // end_age 39 + 1: the trigger was never met
+    assert proj2.rows[0].phase == .Accumulation
+    assert proj2.rows[0].withdrawals_cents == 0
+    assert proj2.rows[0].total_balance_cents == 10_000_000
+    assert proj2.rows[0].spending_target_cents == 0
+    assert m2.total_shortfall_cents == 0
+    assert !m2.success
+}
+
+/// FR-044: a one-time expense is paid once, in its first active month.
+///   roof 1,000,000 at Start (fixed nominal) + car 500,000 at Age 67; zero market/inflation;
+///   spend nothing else -> 2026: 1,000,000 (balance 9,000,000); 2027: 0 (9,000,000); 2028: 500,000 (8,500,000).
+test "FR-044: one-time expenses are paid once in their own year" {
+    let plan = planner.core.Plan {
+        name: "One-time probe"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 68 }]
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        expenses: [
+            planner.core.Expense { id: "roof", name: "Roof", amount_cents: 1_000_000, frequency: .OneTime, start: .Start, inflation_adjusted: false }
+            planner.core.Expense { id: "car", name: "Car", amount_cents: 500_000, frequency: .OneTime, start: .Age { age: 67 }, inflation_adjusted: false }
+        ]
+        market: zero_market()
+    }
+    let proj = planner.engine.project_fixed(plan.clone())
+    let m = planner.engine.analyze(plan, proj)
+    assert proj.rows.len() == 3
+    assert proj.rows[0].expenses_cents == 1_000_000 && proj.rows[0].withdrawals_cents == 1_000_000 && proj.rows[0].total_balance_cents == 9_000_000
+    assert proj.rows[1].expenses_cents == 0 && proj.rows[1].total_balance_cents == 9_000_000
+    assert proj.rows[2].expenses_cents == 500_000 && proj.rows[2].withdrawals_cents == 500_000 && proj.rows[2].total_balance_cents == 8_500_000
+    assert m.lifetime_withdrawals_cents == 1_500_000
+    assert m.success
+}
+
+/// FR-048: per-year savings rate (contributions / income) and withdrawal rate (withdrawals /
+/// reconstructed opening portfolio = closing - contributions - growth + withdrawals).
+///   drawdown: 10,000,000, spend 2,000,000/yr, zero market -> 2026 rate 2,000,000/10,000,000 = 0.2,
+///     savings rate 0 (income 0); 2027 rate 2,000,000/8,000,000 = 0.25.
+///   accumulation: tax-free income 1,000,000/yr, living expense 500,000/yr, DollarAmount rule
+///     500,000 to a Savings account -> 2026 contributions 500,000, income 1,000,000 -> savings
+///     rate 0.5, withdrawal rate 0.
+test "FR-048: savings_rate and withdrawal_rate per row" {
+    let draw = planner.core.Plan {
+        name: "Rates drawdown"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 67 }]
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 2_000_000 }
+        market: zero_market()
+    }
+    let pd = planner.engine.project_fixed(draw)
+    assert pd.rows[0].savings_rate == 0.0
+    assert pd.rows[0].withdrawal_rate > 0.19999 && pd.rows[0].withdrawal_rate < 0.20001
+    assert pd.rows[1].withdrawal_rate > 0.24999 && pd.rows[1].withdrawal_rate < 0.25001
+
+    let acc = planner.core.Plan {
+        name: "Rates accumulation"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1991, birth_month: 1, retirement_age: 65, life_expectancy: 50 }]
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 0 }]
+        incomes: [planner.core.IncomeStream { id: "gift", name: "Gift", kind: .TaxFree, amount_cents: 1_000_000, frequency: .Yearly, start: .Start, end: .None, inflation_adjusted: false }]
+        expenses: [planner.core.Expense { id: "living", name: "Living", amount_cents: 500_000, frequency: .Yearly, start: .Start, end: .None, inflation_adjusted: false }]
+        contribution_rules: [planner.core.ContributionRule { id: "r", account_id: "s", rank: 0, amount: .DollarAmount { cents: 500_000 } }]
+        market: zero_market()
+    }
+    let pa = planner.engine.project_fixed(acc)
+    let r = pa.rows[0]
+    assert r.income_cents == 1_000_000
+    assert r.contributions_cents == 500_000
+    assert r.taxes.total_tax_cents == 0
+    assert r.savings_rate > 0.49999 && r.savings_rate < 0.50001
+    assert r.withdrawal_rate == 0.0
+    assert r.total_balance_cents == 500_000
+}
+
+/// FR-124: Conservative / Expected / Optimistic shift the plan's returns by the spread
+/// (default 2 points), floor returns at -99%, cap yields at the shifted return and >= 0,
+/// leave inflation alone, and never modify the caller's plan.
+test "FR-124: return scenarios shift returns with a -99% floor and yield cap" {
+    let plan = planner.core.Plan { name: "Scenario probe" }   // default market: 7%/4%/3%, yields 1.5%/3.5%, inflation 2.5%
+    let cons = planner.engine.with_return_scenario(plan.clone(), .Conservative, planner.engine.DEFAULT_SCENARIO_SPREAD)
+    assert cons.market.stock_return > 0.04999 && cons.market.stock_return < 0.05001
+    assert cons.market.stock_yield > 0.01499 && cons.market.stock_yield < 0.01501
+    assert cons.market.bond_return > 0.01999 && cons.market.bond_return < 0.02001
+    assert cons.market.bond_yield > 0.01999 && cons.market.bond_yield < 0.02001   // capped at the shifted 2% return
+    assert cons.market.cash_return > 0.00999 && cons.market.cash_return < 0.01001
+    assert cons.market.inflation > 0.02499 && cons.market.inflation < 0.02501
+    let opt = planner.engine.with_return_scenario(plan.clone(), .Optimistic, 0.02)
+    assert opt.market.stock_return > 0.08999 && opt.market.stock_return < 0.09001
+    assert opt.market.bond_yield > 0.03499 && opt.market.bond_yield < 0.03501
+    assert opt.market.cash_return > 0.04999 && opt.market.cash_return < 0.05001
+    let exp = planner.engine.with_return_scenario(plan.clone(), .Expected, 0.02)
+    assert exp.market.stock_return > 0.06999 && exp.market.stock_return < 0.07001
+    // extreme conservative spread: returns floor at -99%, yields fall to 0
+    let floor = planner.engine.with_return_scenario(plan.clone(), .Conservative, 2.0)
+    assert floor.market.stock_return > -0.99001 && floor.market.stock_return < -0.98999
+    assert floor.market.bond_return > -0.99001 && floor.market.bond_return < -0.98999
+    assert floor.market.cash_return > -0.99001 && floor.market.cash_return < -0.98999
+    assert floor.market.stock_yield == 0.0 && floor.market.bond_yield == 0.0
+    // the caller's plan is untouched (view-only)
+    assert plan.market.stock_return > 0.06999 && plan.market.stock_return < 0.07001
+    assert planner.engine.scenario_label(.Conservative) == "Conservative"
+    assert planner.engine.scenario_label(.Expected) == "Expected"
+    assert planner.engine.scenario_label(.Optimistic) == "Optimistic"
+    assert planner.engine.scenario_shift(.Conservative, 0.02) == -0.02
+    assert planner.engine.scenario_shift(.Expected, 0.02) == 0.0
+    assert planner.engine.scenario_shift(.Optimistic, 0.02) == 0.02
+    // a scenario changes the projected outcome (optimistic grows faster than conservative)
+    let sp = planner.core.Plan {
+        name: "Scenario outcome"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 68 }]
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+    }
+    let lo = planner.engine.project_fixed(planner.engine.with_return_scenario(sp.clone(), .Conservative, 0.02))
+    let hi = planner.engine.project_fixed(planner.engine.with_return_scenario(sp.clone(), .Optimistic, 0.02))
+    assert hi.rows[2].total_balance_cents > lo.rows[2].total_balance_cents
+    assert lo.rows[2].total_balance_cents > 10_000_000
+}
+
 // ───────────────────────────── engine acceptance fixtures ─────────────────────────────
 // Every fixture is described in fixtures/<name>/expected.json (plan + hand arithmetic).
 
@@ -375,6 +728,10 @@ test "fixture: ca-cpp-oas" {
 
 test "fixture: ca-contribution-limits" {
     provide { std.sys.Host } { assert_fixture("ca-contribution-limits")? }
+}
+
+test "fixture: ca-retirement" {
+    provide { std.sys.Host } { assert_fixture("ca-retirement")? }
 }
 
 // ───────────────────────────── invariants over every fixture ─────────────────────────────

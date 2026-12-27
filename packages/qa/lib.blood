@@ -23,6 +23,7 @@ pub fn fixture_names() -> Vec<str> {
     v.push("ca-rrif-minimums".clone())
     v.push("ca-cpp-oas".clone())
     v.push("ca-contribution-limits".clone())
+    v.push("ca-retirement".clone())
     v
 }
 
