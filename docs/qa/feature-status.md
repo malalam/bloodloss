@@ -32,21 +32,21 @@ blood run planner.cli.main -- example > /tmp/demo.json && blood run planner.cli.
 
 ## Verification snapshot
 
-Run at `910d06a` (engine a20c746 Canada integration + 16da60e tax reserve, core `43f0ec6`, `planner.ca` ca-2026.v1, UI `5d9d5ac`), on Blood 0.0.25, 2026-12-27:
+Run at `2fdd849` (engine c1c9299 SwrTarget/FR-048/FR-044 + 07ca42d return scenarios + a20c746 Canada; core `43f0ec6`; UI `44827be` violet redesign), on Blood 0.0.25, 2026-12-27:
 
 | Suite | Result |
 |---|---|
 | `blood check` (workspace) | ok |
-| `blood test` (whole workspace) | 219 picked · 218 passed · **1 failed** (packages/ui `a rejected plan shows the blocked message` — UI test still uses Canada as the rejected example; Canada is supported now, reported to thing3) · 0 skipped |
+| `blood test` (whole workspace) | 242 picked · 241 passed · **1 failed** (packages/ui `a rejected plan shows the blocked message` at ui_tests.blood:348 — the UI test still uses Canada as its rejected example; Canada is supported since a20c746; reported to thing3, fix pending) · 0 skipped |
 | `blood test packages/cli` | 33 passed, 0 failed |
-| `blood test packages/qa` | 38 passed, 0 failed, 0 skipped |
-| `blood test packages/ui` (headless UI, thing3) | 28 picked · 27 passed · 1 failed (rejected-plan test uses Canada — now supported; thing3 owns the fix) |
+| `blood test packages/qa` | 51 passed, 0 failed, 0 skipped |
+| `blood test packages/ui` (headless UI, thing3) | 29 picked · 28 passed · 1 failed (rejected-plan test uses Canada — now supported; thing3 owns the fix) |
 | `blood run planner.cli.main -- run fixtures/zero-return-savings-drawdown/plan.json` | exact: 5 rows, $20,000/yr, balances 80k/60k/40k/20k/0, success yes |
 | `blood run planner.cli.main -- example` / `validate` / `--json` / `--csv` / `export-csv` | works (manual) |
 | `blood run planner.cli.main -- mc example --sims 500 --seed 9521` | works: 59.0% (295/500), chance of bankruptcy 36.0%, median final $3,081,278, P10..P90 $0..$25,004,908; 0.79 s wall incl. process start |
 | single fixed projection of the 56-year demo plan (`run --json`) | 0.12 s wall incl. process start |
-| native build (`scripts/build-native.sh`) | ok: `bloodloss-native`, Mach-O 64-bit arm64, 2,333,709 bytes; launches and stays running (window opens) |
-| web build (`scripts/build-web.sh` + `serve-web.sh`) | ok: `apps/web/surface.wasm` 1,615,885 bytes; index.html, js/host.js, js/render.js, js/abi.js and the wasm all HTTP 200; page loads in headless Chrome with no JS error (error box hidden, no uncaught exception in the log) |
+| native build (`scripts/build-native.sh`, violet redesign 44827be) | ok: `bloodloss-native`, Mach-O 64-bit arm64, 2,416,397 bytes; launches and stays running (window opens) |
+| web build (`scripts/build-web.sh` + `serve-web.sh`, violet redesign 44827be) | ok: `apps/web/surface.wasm` 1,658,733 bytes; index.html, js/host.js, js/render.js, js/abi.js, js/window.js and the wasm all HTTP 200; page loads in headless Chrome with no JS error (error box hidden, no uncaught exception in the log) |
 | headless screenshot of the web UI | **not verifiable here**: headless Chrome has no usable WebGPU adapter ("GPU state invalid"), canvas stays blank; needs a real GPU browser window |
 
 QA tests that pass today:
@@ -89,6 +89,38 @@ QA tests that pass today:
   with OAS+CPP income and a 150,000c clawback (total 403,034c); RRIF minimums at 70/71/72/75/80/95
   (5.00% / 5.28% / 5.40% / 5.82% / 6.82% / 20.00% of $100,000), start age 72, divisor 0 below 72;
   2026 limits RRSP 33,810 / TFSA 7,000 / FHSA 8,000 and no early-withdrawal penalty.
+- **Tax review oracles — thing2 81db749 (pass, 7 tests):** US NIIT base = NII after the $3,000
+  capital-loss deduction (other 300,000 + interest 50,000 + LTCG -10,000 -> AGI 347,000, carryover
+  700,000, NIIT 178,600; below the $200,000 threshold -> 0); capital-loss netting with carryover
+  (AGI 32,000, taxable 15,900 = 13,900 ordinary + 2,000 pref, tax 1,420, 0% LTCG, carry left 0);
+  Pub 915 (2026) Worksheet 1 filled example (taxable SS 2,990, AGI 31,980, taxable 15,880, tax
+  1,657.60); SS edges (MFJ PI 44,001 -> 6,000.85; Single 85% cap 1,700); 2026 bracket boundaries
+  for Single (124,000 / 580,000 / 1,796,600 / 4,102,400 / 5,844,800 / 19,297,925), MFJ
+  (1,160,000 / 20,658,350) and HOH (774,000 / 3,920,700 / 5,663,100 / 19,117,100); payroll
+  (wages 200,000 -> 14,339; Single 300,000 -> 16,689; MFJ 300,000 -> 16,239). CA: Manitoba 2026
+  brackets 47,000 / 100,000 (basic 1,183,350, credit 170,424, provincial 1,012,926, total
+  2,452,199, marginal 33.25%) and BPAMB phase-out (15,780 -> 7,890 at 300,000 -> 0 at 400,000);
+  federal BPAF formula (16,452 - (NI-181,440) x 1,623/77,042: 1,606,101 at 200,000; 1,645,200 at
+  181,440; 1,482,900 at 258,482); Ontario partial tax reduction (other 20,000 -> reduction 24,594,
+  provincial 10,812, total 60,484; 15,000 -> reduction 10,156, tax 0; 120,000 -> surtax 83,747,
+  provincial 994,752, federal 1,865,525, total 2,860,277) and direct surtax (581,800 -> 0;
+  744,600 -> 32,560; 800,000 -> 63,584) + health-premium tiers (20,000 -> 0 ... 200,600 -> 900);
+  BC (other 30,000 -> basic 168,000, credit 74,010, reduction 53,229, provincial 40,761, total
+  230,433; reduction 0 at 44,952, 690 at 25,570, capped at tax paid); OAS clawback with
+  prior-year income (98,190) and without (current-year fallback 85,440 on net 99,150); all 13
+  provincial/territorial tables at $100,000 (AB 695,448; BC 590,228; MB 1,012,926; NB 1,030,826;
+  NL 1,090,789; NT 609,524; NS 1,266,708; NU 453,961; ON 712,784; PE 1,176,789; SK 926,935;
+  YT 642,547; QC 1,362,947); RRIF factors (65 0.04, 70 0.05, 71 0.0528, 72 0.054, 90 0.1192,
+  95 0.20; rrif_minimum_cents(100,000,000, 72) = 5,400,000; rmd_divisor 71 -> 0, 95 -> 5.0).
+  Every value hand-derived from the cited CRA T4127/T4032 formulas first; all agreed.
+- **FR-011 / FR-044 / FR-048 / FR-124 checks (pass, 4 tests):** SWR-target (10,000,000 x 0.2 >=
+  2,000,000 -> retired at once, age 35, 5 rows 8M..0, success; 0.1 never met -> Accumulation,
+  retirement_age = end_age+1 = 40, success false); one-time expenses paid once in their own year
+  (roof 1,000,000 in 2026, car 500,000 at age 67 in 2028); savings_rate and withdrawal_rate per
+  row (drawdown 0.2 then 0.25; accumulation 500,000 contributed on 1,000,000 income -> 0.5);
+  return scenarios (Conservative -2 pts: stock 5%, bond 2% with bond_yield capped at 2%, cash
+  1%, inflation untouched; Optimistic +2 pts; -99% floor and 0 yields at an extreme spread;
+  caller plan untouched; outcome differs Conservative vs Optimistic).
 - **Dividend character oracle (pass):** $25,000 ordinary + $10,000 qualified dividends -> $890
   tax (qualified in the 0% band, ordinary 8,900 at 10%) vs the same as interest -> $2,020.
 - **Short return path (pass):** the same plan over two hand-made monthly paths — +10%/yr every
@@ -116,11 +148,11 @@ QA tests that pass today:
 
 | Check | Result |
 |---|---|
-| `blood test packages/ui` (headless UI tests, 5d9d5ac) | 28 passed, 0 failed (includes the tax-settlement card/warning, MC "All simulations" table and trial drill-down added in 5d9d5ac) |
-| `scripts/build-native.sh` | ok — `bloodloss-native` (Mach-O arm64, 2,333,709 bytes) |
+| `blood test packages/ui` (headless UI tests, 44827be violet redesign) | 29 picked · 28 passed · 1 failed (the rejected-plan test still uses Canada as the rejected example — thing3 owns the fix); passes cover the tax-settlement card, MC all-simulations table + trial drill-down, violet palette/widgets |
+| `scripts/build-native.sh` | ok — `bloodloss-native` (Mach-O arm64, 2,416,397 bytes, 44827be) |
 | native launch | window opens and the process stays alive; interactive flows (typing, save/load, tabs) not automatable here — reported to thing3 as untested by QA |
-| `scripts/build-web.sh` | ok — `apps/web/surface.wasm` 1,615,885 bytes compiled to wasm32-unknown-unknown |
-| `scripts/serve-web.sh` + HTTP fetch | index.html 200 (1,734 B), surface.wasm 200 (1,615,885 B), js/host.js 200, js/render.js 200, js/abi.js 200 |
+| `scripts/build-web.sh` | ok — `apps/web/surface.wasm` 1,658,733 bytes compiled to wasm32-unknown-unknown (44827be) |
+| `scripts/serve-web.sh` + HTTP fetch | index.html 200 (1,734 B), surface.wasm 200 (1,658,733 B), js/host.js 200, js/render.js 200, js/abi.js 200, js/window.js 200 |
 | headless Chrome load of `index.html` | no JS error (the `#error` box stays hidden), `start()` resolves |
 | real screenshot attempt | failed on this host: headless Chrome (shell and full Chromium `--headless=new`) logs "GPU state invalid" (no WebGPU adapter); launching Brave in a fresh profile and using `screencapture -x` fails ("could not create image from display" — no screen-recording access from this process). Rendering was verified by thing3 via `ui.Window(.Headless)` + `read_pixels`. **Visual rendering is NOT verified by QA.** |
 
@@ -158,6 +190,7 @@ the oracle tests in the same file: `fixtures/ss-taxation` (US) and `fixtures/ca-
 | `ca-rrif-minimums` | RRIF/LIRA prescribed factors 5.40% / 5.53% / 5.67% at ages 72/73/74 + RRSP minimum from 72; 1,350,000 / 1,307,845 / 1,266,800 withdrawn to the auto savings bucket; total balance $250,000; tax 0 | ✅ exact |
 | `ca-cpp-oas` | CPP $10,000/yr + OAS $9,150/yr at 65, OAS x1.10 from 75 (2029): income 1,915,000 then 2,006,500; ON tax 40,000 (fed 37,772 + prov 2,228) then 62,440 (50,582 + 11,858 with health premium 390); surplus saved 1,875,000/yr then 1,944,060/yr | ✅ exact |
 | `ca-contribution-limits` | Unlimited rules: RRSP capped at 18% of $40,000 = 720,000 (< $33,810 dollar limit), TFSA 700,000, ON tax 358,918 (fed 228,872 + prov 130,046), leftover 2,221,082/yr to the bucket; 30 accumulation years + retirement row 2056 | ✅ (tolerance 12c) |
+| `ca-retirement` | Combined CA plan (Ontario, born 1954, ages 72-75): RRIF minimum + CPP $10,000 + OAS $9,150 (x1.10 from 75) with tax: 2026 min 540,000, tax 197,440 (fed 113,372 + prov 84,068 incl. reduction 1,616); 2029 min 490,634 (age 75 factor 5.82%), OAS 1,006,500, tax 209,610; leftover to bucket 9,025,157; lifetime taxes 786,835 | ✅ exact |
 
 ## CLI (`packages/cli`, verified)
 
@@ -206,7 +239,7 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-008 | P0 | Validation: every input validated by typed schema with field ranges and cross-field rules (e.g. current age … | ◐ partial | `planner.core.validate` runs behind `planner.cli validate` (tested: duplicate account id, schema_version, >1 MB document, CA/US account-kind mismatch, broken JSON, retirement-age/life-expectancy cross-check); D3/D4 resolved in core 43f0ec6; remaining gap: duplicate expense/debt/asset-id checks. |
 | FR-009 | P0 | Privacy / local-first: all data stays on the device by default; per-plan private flag; no telemetry required … | ◐ partial | no network, telemetry or account code exists (local-first by construction); storage/private flag pending. |
 | FR-010 | P0 | Timeline: birth month/year (age derived from dates, not floats), life expectancy / planning end date, current … | ✅ verified | age-from-dates verified: core `member age` test, every fixture asserts year+age rows, and the row-count invariant checks rows == ages start..life_expectancy-1 for all 7 fixtures. |
-| FR-011 | P1 | Retirement trigger: (a) fixed retirement age; (b) SWR target — retire when portfolio × SWR covers annual … | ◐ partial | FixedAge verified in all fixtures (retirement transition at age); SwrTarget falls back to FixedAge (not implemented). |
+| FR-011 | P1 | Retirement trigger: (a) fixed retirement age; (b) SWR target — retire when portfolio × SWR covers annual … | ✅ verified | FixedAge verified in all fixtures; SwrTarget verified by a QA test (rate 0.2 on 10,000,000 meets 2,000,000 spending -> retires the first month at 35, context.retirement_age 35, rows Retirement; rate 0.1 never meets -> stays Accumulation, retirement_age = end_age + 1, success false). Sticky-once-retired and the debt-payment term are not separately fixtured. |
 | FR-012 | P0 | Already-retired plans work: withdrawals start today, labels read "Portfolio today / this year"; ages have no … | ✅ verified | already-retired plans verified by fixtures zero-return-savings-drawdown, retirement-spend-down-order, rmd, rmd-with-returns, capital-gains-basis, cash-vs-taxable-order, unpaid-tax-residual, shortfall-bankruptcy (retirement_age == start age) and the $0-balance path by unpaid-tax-residual; `validate` allows retirement_age < current age after core 43f0ec6. UI labels pending. |
 | FR-013 | P1 | Per-member contribution end age and retirement date support (spouse retires first; accounts stop contributing … | ⬜ not started | no per-member contribution end age / second earner. |
 | FR-014 | P1 | Timeline visualisation: one line marking today, retirement, plan end, saving/retired spans, income-stream … | ◐ partial | UI (thing3) builds and loads; timeline visuals not QA-verified beyond the headless UI tests. |
@@ -217,7 +250,7 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-024 | P1 | Contribution waterfall / rules (Ignidash model): ordered rules (integer rank, drag-reorder), types dollar … | ◐ partial | rank order, max-balance, income-link not QA-exercised; leftover Save verified (RMD cash and salary surplus land in the auto 'Extra savings' bucket, fixtures rmd / employer-match); leftover Spend implemented, not in a QA fixture yet. |
 | FR-025 | P1 | Employer contributions: flat % of salary (non-elective) + stacked match tiers ("100% of first 3%, then 50% of … | ✅ verified | employer-match fixture verifies flat 3% + 100%-of-first-3% + 50%-of-next-2% = $7,000/yr with percent-point inputs (3.0, 5.0); D2 resolved (core 43f0ec6 aligned demo + model comment); annual dollar cap not QA-exercised. |
 | FR-026 | P1 | Roth 401(k) employer money goes to a generated pre-tax sub-account by default ("‹name› – employer … | ⬜ not started | Roth employer money is not split into a pre-tax sub-account. |
-| FR-027 | P1 | Statutory contribution limits with catch-ups, indexed by the plan's inflation assumption from the table year: … | ◐ partial | limit tables exist in planner.us and pass the owner's tests; QA has no independent limit-boundary oracle yet; engine does not warn/enforce on plan inputs. |
+| FR-027 | P1 | Statutory contribution limits with catch-ups, indexed by the plan's inflation assumption from the table year: … | ◐ partial | CA limits verified end-to-end (ca-contribution-limits: Unlimited rules -> RRSP capped at 18% of salary = 720,000, TFSA 700,000; planner.ca oracles for RRSP 33,810 / TFSA 7,000 / FHSA 8,000). US limit tables pass the owner's tests but QA has no independent US limit-boundary oracle; no warnings on plan inputs. |
 | FR-028 | P0 | Accumulation projection: year-by-year `balance × (1 + r) + contributions` to the effective retirement age; … | ✅ verified | single-401k-contribution-growth checks balance bounds at 2026, 2030, 2031, 2040; employer-match checks the 5-year accumulation path exactly; conservation invariant holds for every fixture. |
 | FR-029 | P2 | Glide path: enable toggle, end time point (date or age), target bond allocation; linear interpolation of the … | ⬜ not started | P2 glide path not started. |
 | FR-030 | P0 | Income stream entity: name, amount (pre-tax), frequency (one-time, yearly, quarterly, monthly, biweekly, … | ◐ partial | salary and one living-expense stream verified; general income streams (frequency, withholding, time points) not QA-exercised. |
@@ -232,11 +265,11 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-041 | P0 (SWR) / P1 (amount+steps) | Spending modes: (a) SWR — spend SWR × portfolio at retirement (pre-tax); (b) target amount — annual spending … | ◐ partial | Amount mode verified by all 7 fixtures; age steps and WithdrawalRate (SWR) mode have no QA fixture yet. |
 | FR-042 | P0 | Spending gross-up & shortfall: in amount mode gross up withdrawals iteratively until spending + tax settles … | ✅ verified | shortfall + bankruptcy + depletion age verified by shortfall-bankruptcy (5,000,000c total, age 67, exact), cash-vs-taxable-order, short-return-path and unpaid-tax-residual (unpaid tax added to shortfall, residual reported); D1 fixed (monthly_slice) so annual targets reconcile exactly. Iterative tax gross-up beyond those cases not exercised. |
 | FR-043 | P2 | Expense categories & budgeting: essential vs discretionary ("must spend" / "like to spend"), Basic vs … | ⬜ not started | P2 budgeting. |
-| FR-044 | P1 (one-time) / P2 (periodic, phases) | One-time & periodic expenses: one-time (inheritances, windfalls, big purchases) and every‑N‑years expenses … | ⬜ not started | one-time streams and age-phased/periodic expenses have no QA fixture. |
+| FR-044 | P1 (one-time) / P2 (periodic, phases) | One-time & periodic expenses: one-time (inheritances, windfalls, big purchases) and every‑N‑years expenses … | ◐ partial | P1 one-time expenses verified by a QA test (roof 1,000,000 at Start paid in 2026 only; car 500,000 at Age 67 paid in 2028 only; balances/withdrawals exact); every-N-years expenses and spending phases (P2) not started. |
 | FR-045 | P2 | Healthcare costs: Medicare premiums & tiering, IRMAA surcharge (2-year MAGI lookback), ACA premium tax … | ⬜ not started | P2. |
 | FR-046 | P2 | Charitable giving & QCDs: QCDs from IRAs (≥70½) count toward RMD, excluded from income; deductible charitable … | ⬜ not started | P2. |
 | FR-047 | P2 | Property/local taxes and deductible expenses (SALT, mortgage interest, medical expense floor → itemized). | ⬜ not started | P2. |
-| FR-048 | P1 | Savings rate per year displayed (savings ÷ income) and withdrawal rate per year (withdrawals ÷ reconstructed … | ⬜ not started | no savings-rate / withdrawal-rate output. |
+| FR-048 | P1 | Savings rate per year displayed (savings ÷ income) and withdrawal rate per year (withdrawals ÷ reconstructed … | ✅ verified | YearRow.savings_rate and withdrawal_rate verified by a QA test: drawdown 2,000,000 on 10,000,000 -> 0.20 then 0.25 (opening portfolio reconstructed from the row); accumulation 500,000 contributed on 1,000,000 income -> 0.50, withdrawal_rate 0. UI display not QA-verified. |
 | FR-050 | P1 | Debt entity: name, balance, APR (0–40%), interest type simple/compound, compounding frequency daily/monthly … | ◐ partial | debt model + validation exist; no QA fixture exercises debts. |
 | FR-051 | P1 | Amortisation: monthly interest accrual; simple = interest carried forward, compound = capitalised; real … | ◐ partial | engine amortisation implemented (owner test); not independently verified by QA. |
 | FR-052 | P1 | Debt in cash flow: payments are outflows reducing surplus available to contribute; debt start balance … | ◐ partial | payments work in owner test; no QA fixture; no lump sum / avalanche. |
@@ -285,7 +318,7 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-121 | P0 (fixed) / P1 (MC + historical) | Return providers (pluggable): (a) fixed/deterministic; (b) stochastic seeded — per-asset volatilities, … | ✅ verified | (a) fixed/deterministic verified by fixtures + determinism invariant; (b) seeded stochastic verified (project_stochastic repeats per seed/trial, differs across trials, Philox raw-word vectors in engine tests); (c) historical backtest rejected visibly (no licensed dataset in this build) — as scoped. |
 | FR-122 | P1 | Simulation modes: fixed returns · single stochastic · single historical · Monte Carlo stochastic · Monte … | ✅ verified | mode dispatch verified: FixedReturns -> project_fixed; StochasticReturns -> project_single / project_stochastic trial 0; MonteCarloStochastic -> project_many (25 QA/CLI checks); mismatched entry points rejected with tags; historical modes rejected (data pending). |
 | FR-123 | P1 | Deterministic RNG contract: engine-independent, seeded, versioned generator; path identity independent of … | ◐ partial | Philox4x32-10 contract + raw-word vectors live in packages/engine/rng.blood / mc_tests; QA verifies the observable consequence (same seed -> byte-identical MultiSummary, different seed -> different, same (seed, trial) -> identical projection); raw-word parity re-check by QA pending. |
-| FR-124 | P1 | Return scenarios (Conservative / Expected / Optimistic): shift every return by configurable spreads (default … | ⬜ not started | no scenarios. |
+| FR-124 | P1 | Return scenarios (Conservative / Expected / Optimistic): shift every return by configurable spreads (default … | ◐ partial | planner.engine.with_return_scenario / scenario_shift / scenario_label verified by a QA test: Conservative -2 pts (stock 5%, bond 2% with bond_yield capped at the shifted return, cash 1%, inflation unchanged), Optimistic +2 pts, Expected unchanged, -99% return floor and 0 yields at an extreme spread, caller plan untouched, Conservative vs Optimistic outcomes differ. UI scenario switch and export provenance stamping not verified. |
 | FR-125 | P1 | Parallel execution: run Monte Carlo chunks in a worker pool (cores − 1), merge in a worker, progress count, … | ⬜ not started | no parallel MC. |
 | FR-126 | P2 | Editable volatility/correlation assumptions (the references hard-code them). | ⬜ not started | P2. |
 | FR-130 | P0 | Single-run key metrics: success, retirement age, years to retirement, portfolio at retirement, final … | ◐ partial | planner.cli.metrics_of delegates to planner.engine.analyze and is verified against the hand-worked sample and pinned by all 10 fixtures (retirement age, years to retirement, portfolio at retirement, final balance, bankruptcy age, lifetime taxes/penalties/growth/contributions/withdrawals, shortfall, retirement spending); required portfolio / sustainable withdrawal not started. |
@@ -337,11 +370,13 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
     rendered canvas (WebGPU): builds + headless tests + headless page load are verified; visual
     rendering needs a real GPU browser.
 11. Performance (FR-184) and a behaviour-level parity report against the reference apps (FR-183).
-13. Canada: 5 CA plan fixtures now run the engine (savings/non-registered drawdown, RRSP/TFSA
-    order, RRIF/LIRA/RRSP minimums, CPP+OAS with the 75+ increase, RRSP 18% cap + TFSA). Still
-    missing: a non-zero capital-gains inclusion fixture, OAS clawback through the engine
+13. Canada: 6 CA plan fixtures run the engine (ca-savings-drawdown, ca-tfsa-order,
+    ca-rrif-minimums, ca-cpp-oas, ca-contribution-limits, ca-retirement) plus 8 rule-oracle tests.
+    Still missing: a non-zero capital-gains inclusion fixture, OAS clawback through the engine
     (prior-year income path), Quebec/Alberta/other-province plans, couple even-split through the
-    engine, CA indexation at inflation > 0, and a mid-horizon CPP/OAS start age.
+    engine, CA indexation at inflation > 0, a mid-horizon CPP/OAS start age.
+14. FR-124 scenarios: the engine functions are verified; the UI switch and any export/provenance
+    label are not. FR-048: row fields verified; UI display not.
 12. UI smoke (native/web build, headless UI tests): UI at 5d9d5ac, 28 headless tests pass; a
     real GPU screenshot is not possible from this environment (headless Chrome has no WebGPU
     adapter; `screencapture` cannot read the display from this process) — thing3 verified
