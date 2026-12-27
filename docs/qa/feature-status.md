@@ -32,21 +32,21 @@ blood run planner.cli.main -- example > /tmp/demo.json && blood run planner.cli.
 
 ## Verification snapshot
 
-Run on top of engine 16da60e (tax reserve; MC types in planner.core), core `43f0ec6`, UI `ba80f46`, on Blood 0.0.25, 2026-12-27:
+Run at `5d9d5ac` (engine 16da60e tax reserve + MC types in planner.core, core `43f0ec6`, UI `5d9d5ac`), on Blood 0.0.25, 2026-12-27:
 
 | Suite | Result |
 |---|---|
 | `blood check` (workspace) | ok |
-| `blood test` (whole workspace) | 190 picked · **190 passed · 0 failed · 0 skipped** |
+| `blood test` (whole workspace) | 193 picked · **193 passed · 0 failed · 0 skipped** |
 | `blood test packages/cli` | 33 passed, 0 failed |
 | `blood test packages/qa` | 25 passed, 0 failed, 0 skipped |
-| `blood test packages/ui` (headless UI, thing3) | 25 passed |
+| `blood test packages/ui` (headless UI, thing3) | 28 passed |
 | `blood run planner.cli.main -- run fixtures/zero-return-savings-drawdown/plan.json` | exact: 5 rows, $20,000/yr, balances 80k/60k/40k/20k/0, success yes |
 | `blood run planner.cli.main -- example` / `validate` / `--json` / `--csv` / `export-csv` | works (manual) |
 | `blood run planner.cli.main -- mc example --sims 500 --seed 9521` | works: 59.0% (295/500), chance of bankruptcy 36.0%, median final $3,081,278, P10..P90 $0..$25,004,908; 0.79 s wall incl. process start |
 | single fixed projection of the 56-year demo plan (`run --json`) | 0.12 s wall incl. process start |
-| native build (`scripts/build-native.sh`) | ok: `bloodloss-native`, Mach-O 64-bit arm64, 2.3 MB; launches and stays running (window opens) |
-| web build (`scripts/build-web.sh` + `serve-web.sh`) | ok: `apps/web/surface.wasm` 1.57 MB; index.html, js/host.js and the wasm all HTTP 200; page loads in headless Chrome with no JS error |
+| native build (`scripts/build-native.sh`) | ok: `bloodloss-native`, Mach-O 64-bit arm64, 2,333,709 bytes; launches and stays running (window opens) |
+| web build (`scripts/build-web.sh` + `serve-web.sh`) | ok: `apps/web/surface.wasm` 1,615,885 bytes; index.html, js/host.js, js/render.js, js/abi.js and the wasm all HTTP 200; page loads in headless Chrome with no JS error (error box hidden, no uncaught exception in the log) |
 | headless screenshot of the web UI | **not verifiable here**: headless Chrome has no usable WebGPU adapter ("GPU state invalid"), canvas stays blank; needs a real GPU browser window |
 
 QA tests that pass today:
@@ -59,6 +59,7 @@ QA tests that pass today:
   `total_tax_cents`; per-account conservation (`open + contributions + employer + growth −
   withdrawals = close` within 1 cent); years consecutive; rows = ages `start_age ..=
   life_expectancy − 1`; metrics agree with the rows.
+- **Tax-settlement line in the UI (5d9d5ac):** covered by thing3's 28 headless UI tests only (shown when a year leaves tax unpaid; hidden when every year converges) — not walked through by QA in a real window.
 - **Settlement convergence (pass over all 10 fixtures):** `project_fixed_detailed` notes: every
   year settles in ≤ 10 passes with residual 0, except `unpaid-tax-residual` where residual =
   1,317,000c = the year's unpaid tax shortfall. The year's tax reserve pays first (engine
@@ -102,11 +103,11 @@ QA tests that pass today:
 
 | Check | Result |
 |---|---|
-| `blood test packages/ui` (headless UI tests) | 25 passed, 0 failed |
-| `scripts/build-native.sh` | ok — `bloodloss-native` (Mach-O arm64, 2.3 MB) |
+| `blood test packages/ui` (headless UI tests, 5d9d5ac) | 28 passed, 0 failed (includes the tax-settlement card/warning, MC "All simulations" table and trial drill-down added in 5d9d5ac) |
+| `scripts/build-native.sh` | ok — `bloodloss-native` (Mach-O arm64, 2,333,709 bytes) |
 | native launch | window opens and the process stays alive; interactive flows (typing, save/load, tabs) not automatable here — reported to thing3 as untested by QA |
-| `scripts/build-web.sh` | ok — `apps/web/surface.wasm` 1.57 MB compiled to wasm32-unknown-unknown |
-| `scripts/serve-web.sh` + HTTP fetch | index.html 200 (1,734 B), surface.wasm 200 (1,565,088 B), js/host.js 200 |
+| `scripts/build-web.sh` | ok — `apps/web/surface.wasm` 1,615,885 bytes compiled to wasm32-unknown-unknown |
+| `scripts/serve-web.sh` + HTTP fetch | index.html 200 (1,734 B), surface.wasm 200 (1,615,885 B), js/host.js 200, js/render.js 200, js/abi.js 200 |
 | headless Chrome load of `index.html` | no JS error (the `#error` box stays hidden), `start()` resolves |
 | headless screenshot | blank canvas: headless Chrome reports "GPU state invalid" and exposes no WebGPU adapter — **visual rendering must be checked in a real GPU browser window** (documented limitation of the smoke environment, not a verdict on the UI) |
 
@@ -272,7 +273,7 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-131 | P1 | Multi-run metrics: probability of success (success definition stated, denominator stated), means, chance of … | ◐ partial | MultiSummary verified: runs denominator, probability_of_success = successes/runs, chance_of_retiring/bankruptcy in [0,1], median/P10/P90 final balance, per-year P10<=P25<=P50<=P75<=P90 bands, bankruptcy-age stats, tax-residual runs; printed by planner.cli mc (500 runs in 0.79 s including process start). Absolute values not hand-checked against an independent distribution oracle. |
 | FR-132 | P0 (core 3–4 charts) / P1 (rest) | Charts (selectable views, time range 10/20/30/full, reference lines): net worth/portfolio over time (stacked … | ◐ partial | UI has portfolio / income-vs-spending / tax charts + MC fan chart (25 headless UI tests); rendering not visually verified by QA (headless has no WebGPU adapter). |
 | FR-133 | P0 (single-run yearly) / P1 (rest) | Tables: single-run year-by-year tables by category (net worth, cash flow, taxes, returns, contributions, … | ◐ partial | CLI yearly table + CSV verified exactly; UI year-by-year table + MC band table exist (headless UI tests), category tabs/footers not QA-verified. |
-| FR-134 | P1 | Monte Carlo exploration: sort runs by final value / retirement age / bankruptcy age / mean stock return / … | ⬜ not started | no Monte Carlo exploration. |
+| FR-134 | P1 | Monte Carlo exploration: sort runs by final value / retirement age / bankruptcy age / mean stock return / … | ◐ partial | UI 5d9d5ac adds the All-simulations table (sort tabs, High/Low toggle, P10/P50/P90 run buttons, clickable rows) and a trial drill-down with a back breadcrumb, built on planner.core.TrialStats (trial index reproduces the path via project_stochastic(plan, seed, trial)); 28 headless UI tests pass; QA has not exercised it interactively. |
 | FR-135 | P0 (headline "today's dollars") / P1 (full) | Real vs nominal: every figure produced in nominal dollars; real ("today's dollars") equivalent for headline … | ◐ partial | today's-dollars lines in the CLI report and Real + Inflation Factor CSV columns verified; UI real columns pending. |
 | FR-136 | P1 | Explainability: click a key figure/headline → formula + step-by-step derivation + context; methodology tab … | ⬜ not started | no explainability UI. |
 | FR-137 | P0 (checklist) / P1 | Warnings & callouts: life expectancy ≤ current/retirement age; portfolio runs out early with fix suggestions; … | ⬜ not started | no checklist / warnings. |
@@ -326,5 +327,5 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 - [x] D7 decided -> `analyze.success = reached && no shortfall`; zero-return-savings-drawdown / retirement-spend-down-order pin success = true at $0 final.
 - [x] convergence test un-skipped (project_fixed_detailed settlement notes) -> passes over all 10 fixtures.
 - [ ] D5 decided -> align `contributions_cents` / `lifetime_contributions` and the employer-match fixture.
-- [x] smoke build `packages/ui`, `apps/native`, `apps/web` + headless UI tests (25 passed) — done; interactive/visual walkthrough still open.
+- [x] smoke build `packages/ui`, `apps/native`, `apps/web` + headless UI tests (28 passed on 5d9d5ac) — done; interactive/visual walkthrough still open.
 - [x] Monte Carlo: QA seeded-MC invariants + `planner.cli mc` (summary and `--json`) — done (25 QA tests, 33 CLI tests, 0 skipped).
