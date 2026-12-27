@@ -649,7 +649,7 @@ pub fn cmd_export_csv_json(plan_json: str) -> Outcome {
 
 /// Readable Monte Carlo summary (FR-131): probability of success with its denominator, chance
 /// of retiring / bankruptcy, final-balance percentiles and per-year P10/P50/P90 bands.
-pub fn render_mc_summary(plan: planner.core.Plan, m: planner.engine.MultiSummary) -> str {
+pub fn render_mc_summary(plan: planner.core.Plan, m: planner.core.MultiSummary) -> str {
     let sym = planner.core.currency_symbol(plan.country)
     let out = ""
     out.push("BloodLoss Monte Carlo — ${plan.name}\n")

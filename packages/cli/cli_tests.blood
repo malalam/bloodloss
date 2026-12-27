@@ -407,7 +407,7 @@ test "mc --json prints the MultiSummary document and is repeatable for the same 
     let b = planner.cli.cmd_mc_json(json.clone(), .Some(16), .Some(42), true)
     assert a.code == 0 && b.code == 0
     assert a.stdout == b.stdout
-    let sum = std.json.decode<planner.engine.MultiSummary>(a.stdout) catch { _ => { assert false; return } }
+    let sum = std.json.decode<planner.core.MultiSummary>(a.stdout) catch { _ => { assert false; return } }
     assert sum.runs == 16
     assert sum.seed == 42
     assert sum.successes <= sum.runs
