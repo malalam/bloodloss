@@ -46,15 +46,16 @@ pub fn fixed_rate_path(plan: planner.core.Plan, n_months: u64) -> Vec<MonthRetur
 @derive(Copy, Eq, Show)
 pub enum ReturnScenario { Conservative, Expected, Optimistic }
 
-/// Default spread per step: 2 percentage points.
+/// Default spread per step: 2 percentage points (configurable per call).
 pub const DEFAULT_SCENARIO_SPREAD: f64 = 0.02
 
-/// Spread applied for a scenario: -spread (Conservative), 0 (Expected), +spread (Optimistic).
-pub fn scenario_shift(scenario: ReturnScenario, spread: f64) -> f64 {
+/// Spread applied for a scenario: -conservative_spread (Conservative), 0 (Expected),
+/// +optimistic_spread (Optimistic).
+pub fn scenario_shift(scenario: ReturnScenario, conservative_spread: f64, optimistic_spread: f64) -> f64 {
     match scenario {
-        .Conservative => -spread,
+        .Conservative => -conservative_spread,
         .Expected => 0.0,
-        .Optimistic => spread,
+        .Optimistic => optimistic_spread,
     }
 }
 
@@ -65,9 +66,9 @@ pub fn scenario_shift(scenario: ReturnScenario, spread: f64) -> f64 {
 ///    at 0, so the yield stays a share of the total return;
 ///  - inflation is unchanged.
 /// The caller's plan is not modified (view-only).
-pub fn with_return_scenario(plan: planner.core.Plan, scenario: ReturnScenario, spread: f64) -> planner.core.Plan {
+pub fn with_return_scenario(plan: planner.core.Plan, scenario: ReturnScenario, conservative_spread: f64, optimistic_spread: f64) -> planner.core.Plan {
     let out = plan.clone()
-    let d = scenario_shift(scenario, spread)
+    let d = scenario_shift(scenario, conservative_spread, optimistic_spread)
     if d != 0.0 {
         let sr = std.f64.max(plan.market.stock_return + d, -0.99)
         let br = std.f64.max(plan.market.bond_return + d, -0.99)
@@ -82,6 +83,18 @@ pub fn with_return_scenario(plan: planner.core.Plan, scenario: ReturnScenario, s
         }
     }
     out
+}
+
+/// `with_return_scenario` with the default 2-point spreads for both directions.
+pub fn with_default_scenario(plan: planner.core.Plan, scenario: ReturnScenario) -> planner.core.Plan {
+    with_return_scenario(plan, scenario, DEFAULT_SCENARIO_SPREAD, DEFAULT_SCENARIO_SPREAD)
+}
+
+/// One single-run projection of the plan under a return scenario (default spreads): the
+/// plan's simulation mode decides fixed vs one seeded stochastic trial (project_single). For
+/// Monte Carlo, call project_many(with_return_scenario(plan, scenario, cons_spread, opt_spread), sims, seed).
+pub fn project_scenario(plan: planner.core.Plan, scenario: ReturnScenario) -> planner.core.Projection {
+    project_single(with_default_scenario(plan, scenario))
 }
 
 /// The scenario label used in exports/provenance.

@@ -1419,9 +1419,9 @@ test "return scenarios shift assumptions view-only" {
         spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
         market: planner.core.MarketAssumptions { stock_return: 0.07, stock_yield: 0.015, bond_return: 0.04, bond_yield: 0.035, cash_return: 0.03, inflation: 0.025 },
     }
-    let exp = planner.engine.with_return_scenario(plan, .Expected, 0.02)
+    let exp = planner.engine.with_return_scenario(plan, .Expected, 0.02, 0.02)
     assert exp.market.stock_return == 0.07 && exp.market.bond_return == 0.04 && exp.market.cash_return == 0.03
-    let con = planner.engine.with_return_scenario(plan, .Conservative, 0.02)
+    let con = planner.engine.with_return_scenario(plan, .Conservative, 0.02, 0.02)
     assert std.f64.abs(con.market.stock_return - 0.05) <= 0.0000000001
     assert std.f64.abs(con.market.bond_return - 0.02) <= 0.0000000001
     assert std.f64.abs(con.market.cash_return - 0.01) <= 0.0000000001
@@ -1429,7 +1429,7 @@ test "return scenarios shift assumptions view-only" {
     assert std.f64.abs(con.market.bond_yield - 0.02) <= 0.0000000001
     assert con.market.stock_yield == 0.015
     assert con.market.inflation == 0.025
-    let opt = planner.engine.with_return_scenario(plan, .Optimistic, 0.02)
+    let opt = planner.engine.with_return_scenario(plan, .Optimistic, 0.02, 0.02)
     assert std.f64.abs(opt.market.stock_return - 0.09) <= 0.0000000001
     assert std.f64.abs(opt.market.bond_return - 0.06) <= 0.0000000001
     assert std.f64.abs(opt.market.cash_return - 0.05) <= 0.0000000001
@@ -1440,7 +1440,18 @@ test "return scenarios shift assumptions view-only" {
         accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 1_000_000 }],
         market: planner.core.MarketAssumptions { stock_return: 0.07, stock_yield: 0.0, bond_return: 0.04, bond_yield: 0.0, cash_return: -0.98, inflation: 0.0 },
     }
-    let floored = planner.engine.with_return_scenario(deep, .Conservative, 0.05)
+    let floored = planner.engine.with_return_scenario(deep, .Conservative, 0.05, 0.02)
+    // Asymmetric spreads are supported (conservative 1 point, optimistic 3 points).
+    let asym = planner.engine.with_return_scenario(plan, .Optimistic, 0.01, 0.03)
+    assert std.f64.abs(asym.market.stock_return - 0.10) <= 0.0000000001
+    let asym_c = planner.engine.with_return_scenario(plan, .Conservative, 0.01, 0.03)
+    assert std.f64.abs(asym_c.market.stock_return - 0.06) <= 0.0000000001
+    // Default-spread helper and the one-call scenario projection (view-only, same as project_single).
+    let def_c = planner.engine.with_default_scenario(plan, .Conservative)
+    assert std.f64.abs(def_c.market.stock_return - 0.05) <= 0.0000000001
+    assert plan.market.stock_return == 0.07
+    let ps = planner.engine.project_scenario(plan, .Conservative)
+    assert std.json.encode(ps) == std.json.encode(planner.engine.project_fixed(def_c))
     assert std.f64.abs(floored.market.cash_return + 0.99) <= 0.0000000001
     assert std.f64.abs(floored.market.stock_return - 0.02) <= 0.0000000001
     // View-only: the caller's plan is untouched, and the scenario actually changes results.
