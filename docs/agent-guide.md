@@ -510,7 +510,7 @@ What exists in `planner.engine` today (`packages/engine/` — **implemented, eng
 | `project_with_rates(plan, rates: Vec<MonthReturns>) -> Projection fails { EngineError }` | works | the same loop over any prepared monthly path (the seam the providers use); fails with `UnsupportedCountry`, `UnsupportedMode` or `ShortRatePath { need, got }` |
 | `project_with_rates_detailed(plan, rates) -> DetailedProjection fails { EngineError }` | works | same + settlement notes |
 | `project_stochastic(plan, seed, trial) -> Projection` / `project_stochastic_detailed(plan, seed, trial)` | works | one stochastic trial: Philox4x32-10 (RNG_VERSION 1), annual correlated lognormal draws repeated monthly (vols 0.17/0.06/0.015; corr +0.10, −0.10, +0.20); cash return and yields stay at plan assumptions |
-| `project_many(plan, sims, seed) -> MultiSummary` | works | Monte Carlo summary: `runs` (denominator = all runs), `successes`, `probability_of_success`, `chance_of_retiring`, `chance_of_bankruptcy`, final-balance mean/median/P10/P90, mean portfolio at retirement, mean lifetime taxes/penalties/shortfall, bankruptcy age min/max/mean, `runs_with_tax_residual`, `max_tax_residual_cents`, `trials: Vec<TrialStats>` (per trial: `trial`, `success`, `final_balance_cents`, `portfolio_at_retirement_cents`, `lifetime_taxes_cents`, `total_shortfall_cents`, `bankruptcy_age`, `mean_stock_return`, `early_stock_return`, `tax_residual_cents`), `p10_final_trial` / `p50_final_trial` / `p90_final_trial`, `years: Vec<YearStats>` (mean + P10/P25/P50/P75/P90 balance, mean taxes/withdrawals/spending, phase shares), `seed`, `rng_version`, `provider` (`"stochastic-philox4x32-10/v1"`, or `"rejected:<tag>"` with `runs = 0`). A trial index identifies its path: `project_stochastic(plan, seed, trial)` reproduces it |
+| `project_many(plan, sims, seed) -> planner.core.MultiSummary` | works | Monte Carlo summary: `runs` (denominator = all runs), `successes`, `probability_of_success`, `chance_of_retiring`, `chance_of_bankruptcy`, final-balance mean/median/P10/P90, mean portfolio at retirement, mean lifetime taxes/penalties/shortfall, bankruptcy age min/max/mean, `runs_with_tax_residual`, `max_tax_residual_cents`, `trials: Vec<TrialStats>` (per trial: `trial`, `success`, `final_balance_cents`, `portfolio_at_retirement_cents`, `lifetime_taxes_cents`, `total_shortfall_cents`, `bankruptcy_age`, `mean_stock_return`, `early_stock_return`, `tax_residual_cents`), `mean_metrics: planner.core.Metrics`, `retirement_age_min/max/mean`, `p10_final_trial` / `p50_final_trial` / `p90_final_trial`, `years: Vec<planner.core.YearPercentiles>` (mean + P10/P25/P50/P75/P90 balance, mean taxes/withdrawals/spending, phase shares), run context (`start_year`, `start_age`, `retirement_age`, `end_age`, `rules_id`), `seed`, `rng_version`, `provider` (`"stochastic-philox4x32-10/v1"`, or `"rejected:<tag>"` with `runs = 0`). A trial index identifies its path: `project_stochastic(plan, seed, trial)` reproduces it |
 | `analyze(plan, projection) -> planner.core.Metrics` | works | key metrics; `success` = retirement age reached and no shortfall in any year; `retirement_spending_cents` = Σ `spending_target_cents` over every non-`Accumulation` row (see `docs/methodology.md` §2.5) |
 | `plan_months(plan) -> u64` | works | number of simulated months (0 if the plan starts at/after life expectancy) |
 | `unsupported_reason(plan) -> Option<str>` / `unsupported_mode(plan) -> Option<str>` | works | why a plan cannot be projected (Canada; historical modes) before projecting |
@@ -524,10 +524,20 @@ annual assumptions per simulated calendar year. **Historical modes are rejected*
 Not simulated yet: physical assets, `SwrTarget`, `withdrawal_start_age`, members beyond
 `members[0]`, Canada (see `docs/methodology.md` §2.6).
 
-Engine-side JSON shapes (in `planner.engine`, all `@derive(std.Json)`): `EngineError`
-(`UnsupportedCountry` | `UnsupportedMode` | `ShortRatePath { need, got }`), `SettlementNote
-{ year: i32, passes: u32, residual_cents: i64 }`, `DetailedProjection { projection, settlements }`,
-`MultiSummary` and `YearStats` (fields listed in the table above; see `packages/engine/mc.blood`).
+Engine-side JSON shapes (all `@derive(std.Json)`): `EngineError` (`UnsupportedCountry` |
+`UnsupportedMode` | `ShortRatePath { need, got }`), `SettlementNote { year: i32, passes: u32,
+residual_cents: i64 }` and `DetailedProjection { projection, settlements }` live in
+`planner.engine` (`packages/engine/lib.blood`); **`MultiSummary`, `TrialStats` and
+`YearPercentiles` live in `planner.core.result`** (`packages/core/result.blood`, since commit
+`16da60e` — reference them as `planner.core.MultiSummary` etc.). `MultiSummary` includes
+`runs`, `successes`, `probability_of_success`, `chance_of_retiring`, `chance_of_bankruptcy`,
+final balance mean/median/P10/P90/min/max, `mean_portfolio_at_retirement_cents`,
+`mean_lifetime_taxes_cents`, `mean_lifetime_penalties_cents`, `mean_total_shortfall_cents`,
+`mean_metrics: Metrics`, `retirement_age_min/max/mean`, `min/max/mean_bankruptcy_age`,
+`runs_with_tax_residual`, `max_tax_residual_cents`, `years: Vec<YearPercentiles>`,
+`trials: Vec<TrialStats>`, `p10_final_trial` / `p50_final_trial` / `p90_final_trial`, run context
+(`start_year`, `start_age`, `retirement_age`, `end_age`, `rules_id`), `seed`, `rng_version`,
+`provider`.
 
 What exists in `planner.us` today (`packages/us/lib.blood`) — **implemented**, covered by 30 tests
 in `packages/us/us_tests.blood`, called by the engine. Rules and tables are documented

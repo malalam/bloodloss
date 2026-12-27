@@ -11,15 +11,16 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[implemented]** = code exists and is covered by passing tests (the test file is named);
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
-> Last review: commit `5f8a113` (engine 0.2.0, `us-federal-2026.v1`, `ca-2026.v1`). `blood test`
-> → 186 picked: 186 passed, 0 failed, 0 skipped.
+> Last review: commit `abfdc16` (engine `16da60e`, 0.2.0; `us-federal-2026.v1`, `ca-2026.v1`).
 > Implemented: `planner.core`, `planner.us` (US federal 2026), `planner.ca` (Canada 2026 rules,
-> 24 tests — **engine not wired yet**), `planner.engine` M0 + M1 (fixed, single stochastic and
-> Monte Carlo projections via `project_fixed` / `project_single` / `project_many`, Philox4x32-10
-> RNG, `MultiSummary` + `TrialStats`, withdrawals, RMDs, tax settlement + diagnostics, `analyze`),
-> `planner.cli` (`run` dispatches on mode via `project_single`; `mc` works), `planner.ui` (Fixed /
-> Stochastic / Monte Carlo modes, MC cards, fan chart, yearly bands table) + `apps/native` +
-> `apps/web`, QA fixtures + invariants + oracles.
+> 24 tests — **engine not wired yet**), `planner.engine` M0 + M1 (tax reserve pays the year's tax
+> first, fixed / single stochastic / Monte Carlo projections, Philox4x32-10 RNG, `MultiSummary` +
+> `TrialStats` + `YearPercentiles` in `planner.core.result`, withdrawals, RMDs, tax settlement +
+> diagnostics, `analyze`), `planner.cli` (`run` dispatches via `project_single`; `mc` works),
+> `planner.ui` (Fixed / Stochastic / Monte Carlo modes, MC cards, fan chart, yearly bands table)
+> + `apps/native` + `apps/web`, QA fixtures + invariants + oracles.
+> Transiently red on `main`: `packages/cli` / `packages/ui` still refer to
+> `planner.engine.MultiSummary` after the move to `planner.core.result` (owners updating).
 > Not implemented yet: historical return provider (rejected), physical assets, engine wiring of
 > Canada (plan blocked), SWR-target retirement trigger, withdrawal-start-age eligibility,
 > multi-member households, worker pool/progress, per-trial drill-down — see §2.6 and
@@ -139,14 +140,16 @@ Fixed, documented and tested (FR-070):
 5. **Income** — salary while working (§5.1), then every enabled income stream (§6).
 6. **Expenses** — enabled expense streams, plus the retirement spending target while retired (§7).
 7. **Debts** — monthly interest accrual and payment (§9).
-8. **Surplus or deficit** — if cash > 0: first repay carried shortfall (`shortfall_carry`), then
-   (not retired) run the contribution waterfall in rank order and route the remainder through the
-   leftover rule; if retired, route all cash through the leftover rule. If cash < 0: raise the
-   need through the withdrawal order (§8); anything not raised is recorded as the year's shortfall
-   and carried forward (`shortfall_carry`).
+8. **Surplus or deficit** — if cash > 0: first repay carried shortfall (`shortfall_carry`); then
+   (not retired) run the contribution waterfall in rank order, and the remaining surplus is held
+   in the year's **tax reserve**; if retired, all post-spending cash goes into the tax reserve.
+   The reserve earns **no return** and is not an account balance. If cash < 0: raise the need
+   through the withdrawal order (§8); anything not raised is recorded as the year's shortfall and
+   carried forward (`shortfall_carry`).
 9. **Annual return products** — multiply the year-to-date return products (`yr_stock`,
    `yr_bond`, `yr_cash`, `yr_infl`). On the last month of the tax year (December or the plan's
-   final month): tax settlement, tax-payment withdrawals, row capture, **the inflation step**
+   final month): tax settlement (the reserve pays the year's tax first — §10.12), leftover
+   routing of whatever reserve remains, row capture, **the inflation step**
    (`cpi *= 1 + that year's inflation`) and the yearly resets (§2.4, §10.12).
 
 Contribution rules run **only while not retired**; withdrawals during a pre-retirement deficit
@@ -166,7 +169,7 @@ At the last month of each tax year (after settlement) one `YearRow` is recorded:
 | `income_cents` | salary + all income-stream amounts received |
 | `expenses_cents` | expense streams + retirement spending target + debt payments (+ leftover `Spend`) |
 | `contributions_cents` | employee contributions + employer contributions (all accounts) |
-| `withdrawals_cents` | all withdrawals from accounts (spending, taxes, RMD) |
+| `withdrawals_cents` | all withdrawals from accounts (spending, the part of tax the tax reserve could not cover, RMD). Because the year's post-contribution surplus is held in the tax reserve and pays the tax bill first, accumulation years show ~0 withdrawals when income covers the tax |
 | `taxes` | `TaxYear` from the settlement result (§10.10) |
 | `shortfall_cents` | this year's unfunded spending/tax |
 | `spending_target_cents` | this year's retirement spending target (0 in accumulation) |
@@ -773,23 +776,28 @@ the iteration limit, tolerance and residual warning.
 
 At the last month of the tax year (`settle_and_capture` in `sim.blood`):
 
-1. `res = planner.us.settle(build_facts(...))`. `due = res.net_tax_due_cents` (total tax −
+1. **Tax reserve (lead request, commit `16da60e`)**: during the year, the post-contribution
+   surplus (retired: all post-spending surplus) was held in `tax_reserve` — no return, not an
+   account balance. At settlement the reserve pays the year's tax first; only what it cannot
+   cover is withdrawn from the portfolio.
+2. `res = planner.us.settle(build_facts(...))`. `due = res.net_tax_due_cents` (total tax −
    withholding).
-2. **Iterative tax payment**: while `pass < 10` and `due > withdrawn + $1`, raise `due −
-   withdrawn` through `fund_need` (the withdrawal order of §8.1; each withdrawal can itself add
-   taxable income), withdraw it, re-settle (`settle` again on the updated year-to-date facts) and
-   recompute `due`. Stops at 10 passes or when the remaining due is within $1.
-3. **Refund / over-withdrawal**: if `due < 0`, the refund is passed to the leftover rule
-   (`Save` into savings, or `Spend` counted as expenses); if the engine withdrew more than `due`,
-   the excess goes the same way.
-4. **Unpaid tax**: `unpaid = due − withdrawn`; if `unpaid > $1` it is added to this year's
-   `shortfall_cents` and to `shortfall_carry` (repaid from later surplus).
-5. **Diagnostics (FR-101)**: every year pushes a `SettlementNote { year, passes, residual_cents }`
+3. **Iterative payment**: while `pass < 10` and `due > raised + $1`: take `min(reserve_left,
+   due − raised)` from the reserve; if tax is still owed, raise the rest through `fund_need`
+   (the withdrawal order of §8.1; each withdrawal can itself add taxable income), withdraw it,
+   re-settle on the updated year-to-date facts and recompute `due`. Stops at 10 passes or when
+   the remaining due is within $1 (or when nothing is left to withdraw).
+4. **Diagnostics (FR-101)**: every year pushes a `SettlementNote { year, passes, residual_cents }`
    — `passes` = withdrawal passes executed after the first `settle` call (0..=10),
    `residual_cents` = tax still unpaid beyond the $1 tolerance (`0` when converged).
    `project_fixed_detailed` / `project_with_rates_detailed` / `project_stochastic_detailed`
    return the notes in `DetailedProjection { projection, settlements }`; `project_many` reports
    `runs_with_tax_residual` and `max_tax_residual_cents`.
+5. **Leftover**: what remains of the reserve, plus a refund (`due < 0`) or the excess withdrawn
+   (`raised > due`), goes through the leftover rule (`Save` → first Savings account or the auto
+   Extra savings bucket; `Spend` → counted in `expenses_cents`). Any tax still unpaid beyond $1
+   (`unpaid_total = due − raised`) is added to this year's `shortfall_cents` and to
+   `shortfall_carry` (repaid from later surplus). The reserve resets to 0.
 6. `carry_loss = res.capital_loss_carryover_out_cents` for the next year.
 7. Bankruptcy/phase determination and the annual `YearRow` (§2.4); yearly accumulators reset.
 
@@ -960,8 +968,14 @@ depends only on `(plan, sims, seed)` — never on scheduling order. A rejected p
   values (`percentile_sorted`). Used for the final-balance figures and per-year balances.
 - Totals (nominal cents, means over runs): `mean_final_balance_cents`,
   `median_final_balance_cents`, `p10_final_balance_cents`, `p90_final_balance_cents`,
-  `mean_portfolio_at_retirement_cents`, `mean_lifetime_taxes_cents`,
-  `mean_lifetime_penalties_cents`, `mean_total_shortfall_cents`.
+  `final_balance_min_cents` / `final_balance_max_cents`, `mean_portfolio_at_retirement_cents`,
+  `mean_lifetime_taxes_cents`, `mean_lifetime_penalties_cents`, `mean_total_shortfall_cents`,
+  and `mean_metrics` (per-field mean of the runs' single-run `Metrics`; cents rounded to the
+  nearest cent, age fields rounded, `success` true only when every run succeeded).
+- **Retirement-age statistics** over the runs that reach the retirement age (0 when none):
+  `retirement_age_min`, `retirement_age_max`, `retirement_age_mean`. Bankruptcy-age statistics
+  over the runs that went bankrupt: `min_bankruptcy_age`, `max_bankruptcy_age`,
+  `mean_bankruptcy_age`.
 - `runs_with_tax_residual` / `max_tax_residual_cents`: runs in which some tax year settled with
   an unpaid residual beyond the $1 tolerance, and the largest such residual (FR-101).
 - `trials: Vec<TrialStats>` — one per trial in trial-index order (`trial`, `success`,
@@ -973,10 +987,15 @@ depends only on `(plan, sims, seed)` — never on scheduling order. A rejected p
   drill-down (FR-134).
 - `p10_final_trial`, `p50_final_trial`, `p90_final_trial`: the trial index behind each percentile
   of the final balance (ties → lowest trial index).
-- `years: Vec<YearStats>` — one per simulated year: `year`, `age`, `mean_balance_cents`, percentiles
-  `p10/p25/p50/p75/p90_balance_cents`, `mean_taxes_cents`, `mean_withdrawals_cents`,
-  `mean_spending_cents`, `prob_accumulation`, `prob_retirement`, `prob_bankrupt`.
+- `years: Vec<YearPercentiles>` — one per simulated year: `year`, `age`, `mean_balance_cents`,
+  percentiles `p10/p25/p50/p75/p90_balance_cents`, `mean_taxes_cents`, `mean_withdrawals_cents`,
+  `mean_spending_cents`, `prob_accumulation`, `prob_retirement`, `prob_bankrupt` (shares sum to 1).
+- **Run context** for labelling the fan chart / table without another call: `start_year`,
+  `start_age`, `retirement_age`, `end_age`, `rules_id`.
 - Provenance: `seed`, `rng_version`, `provider` (`"stochastic-philox4x32-10/v1"`).
+- **Where the types live**: `MultiSummary`, `TrialStats` and `YearPercentiles` are defined in
+  `planner.core.result` (`packages/core/result.blood`, since commit `16da60e`) — import them from
+  `planner.core`, not `planner.engine`.
 
 **Exposed in the CLI** (`planner.cli mc <plan.json> [--sims N] [--seed S] [--json]`): a text
 summary (probability of success with successes/runs, chance of retiring and of bankruptcy,
@@ -1033,7 +1052,10 @@ unpaid-tax-residual, plus ss-taxation cases) and row-level invariants in
 Carlo repeatability, settlement convergence, dividend-character and short-return-path oracles).
 QA's own verification record is [`docs/qa/feature-status.md`](qa/feature-status.md) (owner:
 thing4) — it says whether a requirement was independently verified; this page says how the
-calculation works. Unit suites at `5f8a113` (after UI `fe86e63` / CLI `8cc02fa`): core 7, us 30, ca 24,
-engine + mc, cli, ui, qa. `blood test` at `5f8a113`: **186 picked → 186 passed, 0 failed, 0
-skipped**. QA's `docs/qa/feature-status.md` is the authoritative verification record.
+calculation works. Unit suites at `abfdc16` (engine `16da60e`): core 7, us 30, ca 24, engine + mc, cli, ui,
+qa. **Note (transient):** after engine `16da60e` moved `MultiSummary`/`TrialStats`/
+`YearPercentiles` to `planner.core.result`, `packages/cli` and `packages/ui` still name
+`planner.engine.MultiSummary`, so `blood check` / `blood test` on `main` are red at the time of
+writing (thing3/thing4 updating the imports); QA's 186-passed snapshot in
+`docs/qa/feature-status.md` predates the move.
 See `docs/features-status.md` for the FR-by-FR status.

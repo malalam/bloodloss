@@ -142,7 +142,7 @@ browser (Wasm); light/dark theme.
 
 | Path | Package (namespace) | What | Today |
 |---|---|---|---|
-| `packages/core` | `planner.core` | Plan model (`model.blood`), JSON codec, validation (`validate.blood`), demo plans (`demo.blood`), formatting/parsing (`format.blood`), result shapes (`result.blood`) | **works** |
+| `packages/core` | `planner.core` | Plan model (`model.blood`), JSON codec, validation (`validate.blood`), demo plans (`demo.blood`), formatting/parsing (`format.blood`), result shapes (`result.blood`, incl. `Metrics`, `MultiSummary`, `TrialStats`, `YearPercentiles`) | **works** |
 | `packages/engine` | `planner.engine` | Engine 0.2.0: monthly loop, withdrawals, RMDs, settlement + notes, fixed + stochastic providers, Philox4x32-10 RNG, `project_many` Monte Carlo summary, `analyze` | **M0 + M1 works** (`engine_tests` + `mc_tests`); historical rejected; physical assets not simulated |
 | `packages/us` | `planner.us` | US federal rules and versioned tables (`settle`, `rmd_start_age`, `rmd_divisor`, `contribution_limit`, `early_penalty_rate`) | **works** (30 tests) |
 | `packages/ca` | `planner.ca` | Canada 2026 federal/provincial rules, CPP/OAS, RRIF minimums, limits (`ca-2026.v1`) | **works in `planner.ca`** (24 tests); engine still rejects `country = Ca` until wired |
@@ -180,14 +180,14 @@ browser (Wasm); light/dark theme.
 |---|---|
 | Plan model, JSON encode/decode, validation, demo plans, formatting | **Works** — 7 tests in `packages/core` |
 | US federal 2026 tax rules (brackets, standard deduction, LTCG stacking, NIIT, Social Security, capital losses, FICA, flat state placeholder, RMDs, contribution limits, early penalties) | **Works** — 30 tests in `packages/us` |
-| Projection engine 0.2.0 — fixed returns, stochastic/Monte Carlo, RNG, settlement notes, metrics | **Works** — `engine_tests.blood` + `mc_tests.blood` (incl. Philox raw-word vectors); physical assets, SWR-target trigger, withdrawal-start-age enforcement and multi-member not implemented |
+| Projection engine 0.2.0 — tax reserve pays the year's tax first, fixed/stochastic/Monte Carlo, RNG, settlement notes, metrics | **Works** — `engine_tests.blood` + `mc_tests.blood` (incl. Philox raw-word vectors); physical assets, SWR-target trigger, withdrawal-start-age enforcement and multi-member not implemented |
 | CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`, `mc`) | **Works** — `packages/cli` tests; `mc` prints the Monte Carlo summary or `--json` |
 | UI: screens, native app, browser build | **On `main`** — headless UI tests passing; Fixed / Stochastic / Monte Carlo modes, MC cards + fan chart + yearly bands table, Plan check, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
 | QA fixtures + invariants | **On `main`** — 10 fixtures + SS tax cases + invariants/oracles (`docs/qa/feature-status.md`), all passing at `5f8a113` |
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Rules work in `planner.ca`** (24 tests); the engine still rejects `country = Ca` (`unsupported-country:ca`) until wired (M4) |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood test` on `main` (`5f8a113`) | 186 picked: 186 passed, 0 failed, 0 skipped |
+| `blood test` | 186 passed, 0 failed, 0 skipped at `5f8a113`; after engine `16da60e` moved `MultiSummary` to `planner.core.result`, `cli`/`ui` still name the old type — `blood check` red until thing3/thing4 update imports |
 
 ## Known limitations
 
