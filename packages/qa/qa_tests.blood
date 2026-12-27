@@ -1005,6 +1005,473 @@ test "CA prior-year income: OAS clawback in year 1 from TaxSettings.prior_year_i
     assert proj.rows[2].total_balance_cents == 8_292_714
 }
 
+// ───────────────────────────── P2 tax oracles: SS benefits, IRMAA, ACA, Roth (thing2) ─────────────────────────────
+// Sources: SSA FRA/early/late tables + POMS RS 00615.301; CMS 2026 Part B/D fact sheets
+// (Nov 14 2025); IRC 36B, 2025 HHS poverty guidelines, Rev. Proc. 2025-25 sec. 3.01; IRC 408A(d)(4).
+
+test "US P2: Social Security FRA months and early/late retirement factors (SSA tables)" {
+    assert planner.us.fra_months(1954) == 792
+    assert planner.us.fra_months(1955) == 794
+    assert planner.us.fra_months(1956) == 796
+    assert planner.us.fra_months(1957) == 798
+    assert planner.us.fra_months(1958) == 800
+    assert planner.us.fra_months(1959) == 802
+    assert planner.us.fra_months(1960) == 804
+    assert planner.us.fra_months(1970) == 804
+    assert planner.us.survivor_fra_months(1956) == 792
+    assert planner.us.survivor_fra_months(1960) == 800
+    assert planner.us.survivor_fra_months(1961) == 802
+    assert planner.us.survivor_fra_months(1962) == 804
+    // born 1960 (FRA 67): 5/9% per month for the first 36 early months, 5/12% for the next 24;
+    // +2/3% per month late (8%/yr)
+    assert planner.us.retirement_benefit_factor(62, 1960) > 0.69999 && planner.us.retirement_benefit_factor(62, 1960) < 0.70001
+    assert planner.us.retirement_benefit_factor(63, 1960) > 0.74999 && planner.us.retirement_benefit_factor(63, 1960) < 0.75001
+    assert planner.us.retirement_benefit_factor(64, 1960) > 0.79999 && planner.us.retirement_benefit_factor(64, 1960) < 0.80001
+    assert planner.us.retirement_benefit_factor(65, 1960) > 0.86666 && planner.us.retirement_benefit_factor(65, 1960) < 0.86667
+    assert planner.us.retirement_benefit_factor(66, 1960) > 0.93332 && planner.us.retirement_benefit_factor(66, 1960) < 0.93334
+    assert planner.us.retirement_benefit_factor(67, 1960) == 1.0
+    assert planner.us.retirement_benefit_factor(68, 1960) > 1.07999 && planner.us.retirement_benefit_factor(68, 1960) < 1.08001
+    assert planner.us.retirement_benefit_factor(69, 1960) > 1.15999 && planner.us.retirement_benefit_factor(69, 1960) < 1.16001
+    assert planner.us.retirement_benefit_factor(70, 1960) > 1.23999 && planner.us.retirement_benefit_factor(70, 1960) < 1.24001
+    // earlier FRA years: 1955 -> 50 months early at 62 -> 20% + 14 x 5/12% = 25.8333%
+    assert planner.us.retirement_benefit_factor(62, 1955) > 0.74166 && planner.us.retirement_benefit_factor(62, 1955) < 0.74167
+    assert planner.us.retirement_benefit_factor(62, 1956) > 0.73332 && planner.us.retirement_benefit_factor(62, 1956) < 0.73334
+    assert planner.us.retirement_benefit_factor(62, 1957) > 0.72499 && planner.us.retirement_benefit_factor(62, 1957) < 0.72501
+    assert planner.us.retirement_benefit_factor(62, 1958) > 0.71666 && planner.us.retirement_benefit_factor(62, 1958) < 0.71667
+    assert planner.us.retirement_benefit_factor(62, 1959) > 0.70832 && planner.us.retirement_benefit_factor(62, 1959) < 0.70834
+    assert planner.us.retirement_benefit_factor(67, 1959) > 1.01333 && planner.us.retirement_benefit_factor(67, 1959) < 1.01334
+    assert planner.us.retirement_benefit_factor(70, 1959) > 1.25332 && planner.us.retirement_benefit_factor(70, 1959) < 1.25334
+    assert planner.us.retirement_benefit_factor(70, 1955) > 1.30666 && planner.us.retirement_benefit_factor(70, 1955) < 1.30667
+    // claim ages clamp to 60..70
+    assert planner.us.retirement_benefit_factor(60, 1960) == planner.us.retirement_benefit_factor(62, 1960)
+    assert planner.us.retirement_benefit_factor(75, 1960) == planner.us.retirement_benefit_factor(70, 1960)
+}
+
+test "US P2: Social Security benefit amounts (retired worker, spousal, survivor)" {
+    // PIA $24,000, born 1965 (FRA 67)
+    assert planner.us.retirement_benefit_cents(2_400_000, 62, 1965) == 1_680_000
+    assert planner.us.retirement_benefit_cents(2_400_000, 67, 1965) == 2_400_000
+    assert planner.us.retirement_benefit_cents(2_400_000, 70, 1965) == 2_976_000
+    assert planner.us.retirement_benefit_cents(2_400_000, 65, 1960) == 2_080_000
+    assert planner.us.retirement_benefit_cents(1_000_000, 62, 1955) == 741_667
+    assert planner.us.retirement_benefit_cents(1_000_000, 62, 1959) == 708_333
+    assert planner.us.retirement_benefit_cents(1_000_000, 70, 1959) == 1_253_333
+    assert planner.us.annual_benefit_cents(2_400_000, 70, 1965) == 2_976_000
+    // spousal: up to 50% of the worker PIA, 25/36 of 1% per month early (36 mo) then 5/12%, no late credit
+    assert planner.us.spousal_benefit_factor(62, 1960) > 0.32499 && planner.us.spousal_benefit_factor(62, 1960) < 0.32501
+    assert planner.us.spousal_benefit_factor(63, 1960) > 0.34999 && planner.us.spousal_benefit_factor(63, 1960) < 0.35001
+    assert planner.us.spousal_benefit_factor(64, 1960) > 0.37499 && planner.us.spousal_benefit_factor(64, 1960) < 0.37501
+    assert planner.us.spousal_benefit_factor(65, 1960) > 0.41666 && planner.us.spousal_benefit_factor(65, 1960) < 0.41667
+    assert planner.us.spousal_benefit_factor(66, 1960) > 0.45832 && planner.us.spousal_benefit_factor(66, 1960) < 0.45834
+    assert planner.us.spousal_benefit_factor(67, 1960) == 0.50
+    assert planner.us.spousal_benefit_factor(70, 1960) == 0.50
+    assert planner.us.spousal_benefit_factor(62, 1959) > 0.32916 && planner.us.spousal_benefit_factor(62, 1959) < 0.32917
+    assert planner.us.spousal_benefit_cents(2_400_000, 62, 1960) == 780_000
+    assert planner.us.spousal_benefit_cents(2_400_000, 67, 1960) == 1_200_000
+    assert planner.us.spousal_benefit_cents(2_400_000, 70, 1960) == 1_200_000
+    assert planner.us.spousal_benefit_cents(2_400_000, 65, 1960) == 1_000_000
+    assert planner.us.spousal_benefit_cents(1_000_000, 62, 1959) == 329_167
+    assert planner.us.spousal_benefit_cents(1_000_000, 65, 1960) == 416_667
+    // survivor: 71.5% floor at 60 rising to 100% at survivor FRA (born 1962 -> 67); no late credit
+    assert planner.us.survivor_benefit_factor(60, 1962) > 0.71499 && planner.us.survivor_benefit_factor(60, 1962) < 0.71501
+    assert planner.us.survivor_benefit_factor(61, 1962) > 0.75571 && planner.us.survivor_benefit_factor(61, 1962) < 0.75572
+    assert planner.us.survivor_benefit_factor(63, 1962) > 0.83714 && planner.us.survivor_benefit_factor(63, 1962) < 0.83715
+    assert planner.us.survivor_benefit_factor(65, 1962) > 0.91856 && planner.us.survivor_benefit_factor(65, 1962) < 0.91858
+    assert planner.us.survivor_benefit_factor(67, 1962) == 1.0
+    assert planner.us.survivor_benefit_factor(70, 1962) == 1.0
+    assert planner.us.survivor_benefit_factor(60, 1958) > 0.71499 && planner.us.survivor_benefit_factor(60, 1958) < 0.71501
+    assert planner.us.survivor_benefit_factor(66, 1958) > 0.98499 && planner.us.survivor_benefit_factor(66, 1958) < 0.98501
+    assert planner.us.survivor_benefit_cents(2_400_000, 60, 1965) == 1_716_000
+    assert planner.us.survivor_benefit_cents(2_400_000, 67, 1965) == 2_400_000
+    assert planner.us.survivor_benefit_cents(1_000_000, 61, 1962) == 755_714
+    assert planner.us.survivor_benefit_cents(1_000_000, 65, 1962) == 918_571
+    // unified benefit_cents dispatch
+    assert planner.us.benefit_cents(.RetiredWorker, 2_400_000, 70, 1965) == 2_976_000
+    assert planner.us.benefit_cents(.Spouse, 2_400_000, 62, 1965) == 780_000
+    assert planner.us.benefit_cents(.Spouse, 2_400_000, 67, 1965) == 1_200_000
+    assert planner.us.benefit_cents(.Survivor, 2_400_000, 60, 1965) == 1_716_000
+    assert planner.us.benefit_cents(.Survivor, 2_400_000, 67, 1965) == 2_400_000
+}
+
+test "US P2: 2026 Medicare premiums, IRMAA tiers by MAGI (single / HOH / MFJ) and indexing" {
+    // CMS 2026: Part B standard $202.90; IRMAA adds $81.20 / $202.90 / $324.60 / $446.30 / $487.00
+    assert planner.us.MEDICARE_PART_B_STANDARD_2026_CENTS == 20_290
+    assert planner.us.irmaa_part_b_cents(10_900_000, .Single, 1.0) == 0
+    assert planner.us.irmaa_part_b_cents(10_900_100, .Single, 1.0) == 8_120
+    assert planner.us.irmaa_part_b_cents(13_700_000, .Single, 1.0) == 8_120
+    assert planner.us.irmaa_part_b_cents(13_700_100, .Single, 1.0) == 20_290
+    assert planner.us.irmaa_part_b_cents(17_100_000, .Single, 1.0) == 20_290
+    assert planner.us.irmaa_part_b_cents(17_100_100, .Single, 1.0) == 32_460
+    assert planner.us.irmaa_part_b_cents(20_500_000, .Single, 1.0) == 32_460
+    assert planner.us.irmaa_part_b_cents(20_500_100, .Single, 1.0) == 44_630
+    assert planner.us.irmaa_part_b_cents(49_999_900, .Single, 1.0) == 44_630
+    assert planner.us.irmaa_part_b_cents(50_000_000, .Single, 1.0) == 48_700
+    assert planner.us.irmaa_part_b_cents(100_000_000, .Single, 1.0) == 48_700
+    assert planner.us.irmaa_part_b_cents(0, .Single, 1.0) == 0
+    assert planner.us.irmaa_part_b_cents(-5_000, .Single, 1.0) == 0
+    assert planner.us.irmaa_part_b_cents(10_900_100, .HeadOfHousehold, 1.0) == 8_120
+    assert planner.us.irmaa_part_b_cents(50_000_000, .HeadOfHousehold, 1.0) == 48_700
+    assert planner.us.irmaa_part_b_cents(21_800_000, .MarriedFilingJointly, 1.0) == 0
+    assert planner.us.irmaa_part_b_cents(21_800_100, .MarriedFilingJointly, 1.0) == 8_120
+    assert planner.us.irmaa_part_b_cents(27_400_000, .MarriedFilingJointly, 1.0) == 8_120
+    assert planner.us.irmaa_part_b_cents(27_400_100, .MarriedFilingJointly, 1.0) == 20_290
+    assert planner.us.irmaa_part_b_cents(34_200_000, .MarriedFilingJointly, 1.0) == 20_290
+    assert planner.us.irmaa_part_b_cents(34_200_100, .MarriedFilingJointly, 1.0) == 32_460
+    assert planner.us.irmaa_part_b_cents(41_000_000, .MarriedFilingJointly, 1.0) == 32_460
+    assert planner.us.irmaa_part_b_cents(41_000_100, .MarriedFilingJointly, 1.0) == 44_630
+    assert planner.us.irmaa_part_b_cents(74_999_900, .MarriedFilingJointly, 1.0) == 44_630
+    assert planner.us.irmaa_part_b_cents(75_000_000, .MarriedFilingJointly, 1.0) == 48_700
+    // Part D IRMAA 2026: $14.50 / $37.50 / $60.40 / $83.30 / $91.00 on top of the $38.99 base
+    assert planner.us.MEDICARE_PART_D_BASE_2026_CENTS == 3_899
+    assert planner.us.irmaa_part_d_cents(10_900_000, .Single, 1.0) == 0
+    assert planner.us.irmaa_part_d_cents(10_900_100, .Single, 1.0) == 1_450
+    assert planner.us.irmaa_part_d_cents(13_700_100, .Single, 1.0) == 3_750
+    assert planner.us.irmaa_part_d_cents(17_100_100, .Single, 1.0) == 6_040
+    assert planner.us.irmaa_part_d_cents(20_500_100, .Single, 1.0) == 8_330
+    assert planner.us.irmaa_part_d_cents(50_000_000, .Single, 1.0) == 9_100
+    assert planner.us.irmaa_part_d_cents(21_800_100, .MarriedFilingJointly, 1.0) == 1_450
+    assert planner.us.irmaa_part_d_cents(75_000_000, .MarriedFilingJointly, 1.0) == 9_100
+    assert planner.us.irmaa_part_d_cents(13_700_100, .HeadOfHousehold, 1.0) == 3_750
+    // total monthly premiums (CMS 2026: $202.90 / $284.10 / $405.80 / $527.50 / $649.20 / $689.90)
+    assert planner.us.medicare_part_b_premium_cents(0, .Single, 1.0) == 20_290
+    assert planner.us.medicare_part_b_premium_cents(10_900_100, .Single, 1.0) == 28_410
+    assert planner.us.medicare_part_b_premium_cents(13_700_100, .Single, 1.0) == 40_580
+    assert planner.us.medicare_part_b_premium_cents(17_100_100, .Single, 1.0) == 52_750
+    assert planner.us.medicare_part_b_premium_cents(20_500_100, .Single, 1.0) == 64_920
+    assert planner.us.medicare_part_b_premium_cents(50_000_000, .Single, 1.0) == 68_990
+    assert planner.us.medicare_part_d_premium_cents(0, .Single, 1.0) == 3_899
+    assert planner.us.medicare_part_d_premium_cents(50_000_000, .Single, 1.0) == 12_999
+    assert planner.us.MEDICARE_PART_B_DEDUCTIBLE_2026_CENTS == 28_300
+    // indexing 1.1: thresholds and amounts scale; 500,000 -> 550,000 (tier 4 at 500,000)
+    assert planner.us.irmaa_part_b_cents(11_990_000, .Single, 1.1) == 0
+    assert planner.us.irmaa_part_b_cents(11_990_100, .Single, 1.1) == 8_932
+    assert planner.us.irmaa_part_b_cents(50_000_000, .Single, 1.1) == 49_093
+    assert planner.us.irmaa_part_b_cents(60_000_000, .Single, 1.1) == 53_570
+    assert planner.us.irmaa_part_d_cents(11_990_100, .Single, 1.1) == 1_595
+    assert planner.us.medicare_part_b_premium_cents(0, .Single, 1.1) == 22_319
+    assert planner.us.medicare_part_d_premium_cents(0, .Single, 1.1) == 4_289
+    assert planner.us.irmaa_part_b_cents(20_500_100, .Single, 0.0) == 44_630
+}
+
+test "US P2: ACA premium tax credit 2026 (FPL, applicable percentage, contribution, credit, cliff)" {
+    assert planner.us.FPL_2025_FIRST_2026_CENTS == 1_565_000
+    assert planner.us.FPL_2025_ADDITIONAL_2026_CENTS == 550_000
+    assert planner.us.fpl_100_cents(1, 1.0) == 1_565_000
+    assert planner.us.fpl_100_cents(2, 1.0) == 2_115_000
+    assert planner.us.fpl_100_cents(4, 1.0) == 3_215_000
+    assert planner.us.fpl_100_cents(8, 1.0) == 5_415_000
+    assert planner.us.fpl_100_cents(0, 1.0) == 1_565_000
+    assert planner.us.fpl_100_cents(1, 1.1) == 1_721_500
+    assert planner.us.fpl_100_cents(2, 1.1) == 2_326_500
+    assert planner.us.fpl_percent(2_347_500, 1, 1.0) > 149.99 && planner.us.fpl_percent(2_347_500, 1, 1.0) < 150.01
+    assert planner.us.fpl_percent(1_565_000, 1, 1.0) > 99.99 && planner.us.fpl_percent(1_565_000, 1, 1.0) < 100.01
+    assert planner.us.fpl_percent(0, 1, 1.0) == 0.0
+    let p100 = planner.us.aca_applicable_percentage(100.0)
+    let p1329 = planner.us.aca_applicable_percentage(132.9)
+    let p133 = planner.us.aca_applicable_percentage(133.0)
+    let p1415 = planner.us.aca_applicable_percentage(141.5)
+    let p150 = planner.us.aca_applicable_percentage(150.0)
+    let p175 = planner.us.aca_applicable_percentage(175.0)
+    let p200 = planner.us.aca_applicable_percentage(200.0)
+    let p225 = planner.us.aca_applicable_percentage(225.0)
+    let p250 = planner.us.aca_applicable_percentage(250.0)
+    let p275 = planner.us.aca_applicable_percentage(275.0)
+    let p300 = planner.us.aca_applicable_percentage(300.0)
+    let p400 = planner.us.aca_applicable_percentage(400.0)
+    assert p100 == 0.0210 && p1329 == 0.0210
+    assert p133 == 0.0314 && p1415 == 0.03665 && p150 == 0.0419
+    assert p175 == 0.05395 && p200 == 0.0660 && p225 == 0.0752
+    assert p250 == 0.0844 && p275 == 0.092 && p300 == 0.0996 && p400 == 0.0996
+    assert planner.us.aca_required_contribution_cents(3_000_000, 1, 1.0) == 185_988
+    assert planner.us.aca_required_contribution_cents(3_000_000, 2, 1.0) == 110_587
+    assert planner.us.aca_required_contribution_cents(6_000_000, 1, 1.0) == 597_600
+    assert planner.us.aca_required_contribution_cents(1_000_000, 1, 1.0) == 0       // below 100% FPL
+    assert planner.us.aca_required_contribution_cents(7_000_000, 1, 1.0) == 0       // above 400% FPL
+    // benchmark premiums below are annual cents ($9,000 = 900,000c)
+    assert planner.us.aca_premium_tax_credit_cents(3_000_000, 1, 900_000, 1.0) == 714_012
+    assert planner.us.aca_premium_tax_credit_cents(6_260_000, 1, 900_000, 1.0) == 276_504      // exactly 400% FPL ($62,600)
+    assert planner.us.aca_premium_tax_credit_cents(6_260_100, 1, 900_000, 1.0) == 0            // cliff
+    assert planner.us.aca_premium_tax_credit_cents(1_565_000, 1, 900_000, 1.0) == 867_135      // exactly 100% FPL
+    assert planner.us.aca_premium_tax_credit_cents(1_500_000, 1, 900_000, 1.0) == 0            // below 100% FPL
+    assert planner.us.aca_premium_tax_credit_cents(2_347_500, 1, 900_000, 1.0) == 801_640      // exactly 150%
+    assert planner.us.aca_premium_tax_credit_cents(10_000_000, 4, 2_400_000, 1.0) == 1_404_000
+    assert planner.us.aca_premium_tax_credit_cents(3_000_000, 2, 1_400_000, 1.0) == 1_289_413
+    assert planner.us.aca_premium_tax_credit_cents(6_000_000, 1, 500_000, 1.0) == 0            // required 5,976 > benchmark 5,000
+    assert planner.us.aca_premium_tax_credit_cents(2_000_000, 1, 2_000_000, 1.0) == 1_958_000
+    assert planner.us.aca_premium_tax_credit_cents(3_000_000, 1, 0, 1.0) == 0
+    assert planner.us.aca_premium_tax_credit_cents(-1, 1, 900_000, 1.0) == 0
+}
+
+test "US FR-079 rule oracle: Roth conversion is ordinary income, no FICA, no penalty, not NII" {
+    // 1. conversion 50,000 alone == 50,000 of pre-tax withdrawals for the income tax
+    let a = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, roth_conversion_cents: 5_000_000, inflation_index: 1.0 })
+    assert a.gross_income_cents == 5_000_000
+    assert a.agi_cents == 5_000_000
+    assert a.taxable_income_cents == 3_390_000
+    assert a.federal_income_tax_cents == 382_000
+    assert a.payroll_tax_cents == 0
+    assert a.early_penalty_cents == 0
+    assert a.total_tax_cents == 382_000
+    let a2 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, tax_deferred_withdrawals_cents: 5_000_000, inflation_index: 1.0 })
+    assert a2.federal_income_tax_cents == 382_000
+    // 2. wages + conversion: FICA on wages only
+    let b = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, wages_cents: 10_000_000, roth_conversion_cents: 2_000_000, inflation_index: 1.0 })
+    assert b.agi_cents == 12_000_000
+    assert b.taxable_income_cents == 10_390_000
+    assert b.federal_income_tax_cents == 1_757_000
+    assert b.payroll_tax_cents == 765_000
+    assert b.total_tax_cents == 2_522_000
+    assert b.marginal_rate == 0.22
+    // 3. conversion raises provisional income for Social Security
+    let c = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 2_000_000, roth_conversion_cents: 1_500_000, social_security_cents: 2_000_000, inflation_index: 1.0 })
+    assert c.taxable_social_security_cents == 1_385_000
+    assert c.agi_cents == 4_885_000
+    // 4. conversion is not net investment income: no NIIT even above the MAGI threshold
+    let d = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 15_000_000, roth_conversion_cents: 6_000_000, inflation_index: 1.0 })
+    assert d.agi_cents == 21_000_000
+    assert d.niit_cents == 0
+    // 5. with interest present, NIIT is 3.8% of the lesser of NII and the MAGI excess
+    let e = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, interest_and_nonqualified_dividends_cents: 15_000_000, roth_conversion_cents: 6_000_000, inflation_index: 1.0 })
+    assert e.agi_cents == 21_000_000
+    assert e.niit_cents == 38_000
+}
+
+// ───────────────────────────── engine: FR-079 Roth conversions, FR-027 limit breaches, FR-035/103 SS, FR-029 glide, CA split ─────────────────────────────
+
+/// FR-079 (engine): a Roth conversion is a year-end move from a pre-tax account to a Roth
+/// account, ordinary income for the year with no penalty; the converted amount becomes Roth
+/// basis. Pension $50,000/yr pays the tax from the reserve.
+///   FixedAmount 20,000 at age 65 only (born 1961-01 -> 65 in 2026, life expectancy 68 -> 3 rows):
+///   2026 AGI 70,000, taxable 70,000 - 18,150 (65+ standard deduction) = 51,850 ->
+///   federal 1,240 + 12% x (51,850 - 12,400) = 1,240 + 4,734 = $5,974? see checked values:
+///   engine-verified: federal 611,900c (10% x 12,400 = 1,240 + 12% x 38,000 = 4,560 + 22% x 1,450 = 319
+///   -> 6,119 = 611,900c); no FICA, no penalty. IRA 100,000 -> 80,000; Roth 0 -> 20,000;
+///   leftover 50,000 - 6,119 = 43,881 -> bucket. 2027/2028: no conversion, tax 3,574 on
+///   pension 50,000 (taxable 31,850 -> 1,240 + 12% x 19,450 = 3,574).
+///   FillBracket 0.12 with $10,000 pension: conversion fills taxable income to the top of the
+///   12% bracket (50,400): 50,400 + 18,150 - 10,000 = 58,550 = 5,855,000c; tax 5,800.
+test "FR-079: Roth conversions (FixedAmount and FillBracket) are ordinary income with no penalty" {
+    let fixed = planner.core.RothConversion { id: "c1", from_account_id: "ira", to_account_id: "roth", from_age: 65, to_age: 65, amount: .FixedAmount { cents: 2_000_000 } }
+    let p = planner.core.Plan {
+        name: "Roth fixed"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 68 }]
+        accounts: [
+            planner.core.Account { id: "ira", name: "Traditional IRA", kind: .TraditionalIra, balance_cents: 10_000_000 }
+            planner.core.Account { id: "roth", name: "Roth IRA", kind: .RothIra, balance_cents: 0, contribution_basis_cents: .Some(0) }
+        ]
+        incomes: [planner.core.IncomeStream { id: "pen", name: "Pension", kind: .OtherIncome, amount_cents: 5_000_000, frequency: .Yearly, start: .Start, end: .None, inflation_adjusted: false }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+        roth_conversions: [fixed]
+    }
+    let pr = planner.engine.project_fixed(p)
+    assert pr.rows.len() == 3
+    assert pr.rows[0].roth_conversion_cents == 2_000_000
+    assert pr.rows[0].taxes.federal_tax_cents == 611_900
+    assert pr.rows[0].taxes.payroll_tax_cents == 0
+    assert pr.rows[0].taxes.penalties_cents == 0
+    assert pr.rows[0].taxes.total_tax_cents == 611_900
+    assert acct_balance_cents(pr.rows[0], 0) == 8_000_000     // Traditional IRA after the conversion
+    assert acct_balance_cents(pr.rows[0], 1) == 2_000_000     // Roth IRA receives the basis
+    assert acct_balance_cents(pr.rows[0], 2) == 4_388_100     // leftover pension saved
+    assert pr.rows[0].total_balance_cents == 14_388_100
+    assert pr.rows[1].roth_conversion_cents == 0
+    assert pr.rows[1].taxes.total_tax_cents == 357_400
+    assert pr.rows[1].total_balance_cents == 19_030_700
+    assert pr.rows[2].total_balance_cents == 23_673_300
+
+    let fill = planner.core.RothConversion { id: "c2", from_account_id: "ira", to_account_id: "roth", from_age: 65, to_age: 65, amount: .FillBracket { rate: 0.12 } }
+    let p2 = planner.core.Plan {
+        name: "Roth fill"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 68 }]
+        accounts: [
+            planner.core.Account { id: "ira", name: "Traditional IRA", kind: .TraditionalIra, balance_cents: 10_000_000 }
+            planner.core.Account { id: "roth", name: "Roth IRA", kind: .RothIra, balance_cents: 0, contribution_basis_cents: .Some(0) }
+        ]
+        incomes: [planner.core.IncomeStream { id: "pen", name: "Pension", kind: .OtherIncome, amount_cents: 1_000_000, frequency: .Yearly, start: .Start, end: .None, inflation_adjusted: false }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+        roth_conversions: [fill]
+    }
+    let pf = planner.engine.project_fixed(p2)
+    assert pf.rows[0].roth_conversion_cents == 5_855_000
+    assert pf.rows[0].taxes.total_tax_cents == 580_000
+    assert acct_balance_cents(pf.rows[0], 0) == 4_145_000
+    assert acct_balance_cents(pf.rows[0], 1) == 5_855_000
+    assert acct_balance_cents(pf.rows[0], 2) == 420_000
+    assert pf.rows[1].roth_conversion_cents == 0
+    assert pf.rows[1].total_balance_cents == 11_420_000
+}
+
+/// FR-027/137: YearRow.limit_breaches reports contributions over a statutory limit (inputs are
+/// not truncated). 401(k) $30,000/yr on a $100,000 salary vs the 2026 402(g) limit $24,500:
+/// the row keeps the 3,000,000c contribution and reports one break for the elective-deferral
+/// group (limit 2,450,000c, contributed 3,000,000c, representative account "k").
+test "FR-027: limit_breaches reports a 401(k) over the 2026 elective deferral limit" {
+    let plan = planner.core.Plan {
+        name: "Limit breach"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1991, birth_month: 1, retirement_age: 65, life_expectancy: 50, salary_cents: 10_000_000 }]
+        accounts: [planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 0 }]
+        contribution_rules: [planner.core.ContributionRule { id: "r", account_id: "k", rank: 0, amount: .DollarAmount { cents: 3_000_000 } }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let r = proj.rows[0]
+    assert acct_contributions_cents(r, 0) == 3_000_000
+    assert r.limit_breaches.len() == 1
+    let b = r.limit_breaches[0]
+    assert b.limit_kind == .ElectiveDeferral
+    assert b.limit_cents == 2_450_000
+    assert b.contributed_cents == 3_000_000
+    assert b.account_id == "k"
+    // a rule inside the limit reports no breach
+    let ok_plan = planner.core.Plan {
+        name: "No breach"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1991, birth_month: 1, retirement_age: 65, life_expectancy: 50, salary_cents: 10_000_000 }]
+        accounts: [planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 0 }]
+        contribution_rules: [planner.core.ContributionRule { id: "r", account_id: "k", rank: 0, amount: .DollarAmount { cents: 2_450_000 } }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    assert planner.engine.project_fixed(ok_plan).rows[0].limit_breaches.len() == 0
+}
+
+/// FR-035/103 (engine): the member's Social Security amount at FRA and claim age produce an
+/// SS benefit stream from the month the member reaches the claim age (planner.us.benefit_cents).
+///   born 1961 (FRA 67), claim 65: -20% (24 months at 5/9%) -> 20,800/yr = 2,080,000c from 2026
+///   born 1956 (FRA 66y4mo), claim 70: +29.33% (44 months at 2/3%) -> 31,040/yr from 2026 (age 70)
+///   born 1964 (FRA 67), claim 62: -30% -> 16,800/yr from 2026 (age 62)
+/// All below the provisional-income base -> no taxable Social Security, tax 0.
+test "FR-035/103: US Social Security benefit stream from Member fields (claim 62 / 65 / 70)" {
+    assert planner.us.benefit_cents(.RetiredWorker, 2_400_000, 65, 1961) == 2_080_000
+    assert planner.us.benefit_cents(.RetiredWorker, 2_400_000, 70, 1956) == 3_104_000
+    assert planner.us.benefit_cents(.RetiredWorker, 2_400_000, 62, 1964) == 1_680_000
+
+    let a = planner.core.Plan {
+        name: "SS 65"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 68, ss_amount_at_fra_cents: 2_400_000, ss_claim_age: 65, ss_benefit_kind: .RetiredWorker }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    let pa = planner.engine.project_fixed(a)
+    assert pa.rows.len() == 3
+    assert pa.rows[0].income_cents == 2_080_000
+    assert pa.rows[0].taxes.total_tax_cents == 0
+    assert pa.rows[0].total_balance_cents == 2_080_000
+    assert pa.rows[2].total_balance_cents == 6_240_000
+
+    let b = planner.core.Plan {
+        name: "SS 70"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1956, birth_month: 1, retirement_age: 70, life_expectancy: 72, ss_amount_at_fra_cents: 2_400_000, ss_claim_age: 70, ss_benefit_kind: .RetiredWorker }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    let pb = planner.engine.project_fixed(b)
+    assert pb.rows[0].income_cents == 3_104_000
+    assert pb.rows[1].income_cents == 3_104_000
+    assert pb.rows[1].total_balance_cents == 6_208_000
+
+    let c = planner.core.Plan {
+        name: "SS 62"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1964, birth_month: 1, retirement_age: 62, life_expectancy: 64, ss_amount_at_fra_cents: 2_400_000, ss_claim_age: 62, ss_benefit_kind: .RetiredWorker }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    let pc = planner.engine.project_fixed(c)
+    assert pc.rows[0].income_cents == 1_680_000
+    assert pc.rows[1].income_cents == 1_680_000
+}
+
+/// FR-029: bond glide path — an account's bond share moves linearly from its own percent_bonds
+/// at the plan start age to the target at end_age. $100,000 taxable account, 35 in 2026, 0%
+/// bonds at 35 rising to 100% bonds at 40, stock 10%/yr, bonds 0%: yearly returns 10%, 8%, 6%,
+/// 4%, 2%, 0% for ages 35..40 -> 10,000,000 x 1.10 x 1.08 x 1.06 x 1.04 x 1.02 = 13,358,500
+/// (monthly rounding: 13,358,442), then flat (100% bonds) through age 49; without the glide
+/// path the same plan compounds at 10% every year and ends far higher.
+test "FR-029: bond glide path interpolates linearly to the target bond allocation at end_age" {
+    let gm = planner.core.MarketAssumptions { stock_return: 0.10, stock_yield: 0.0, bond_return: 0.0, bond_yield: 0.0, cash_return: 0.0, inflation: 0.0 }
+    let p = planner.core.Plan {
+        name: "Glide"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1991, birth_month: 1, retirement_age: 49, life_expectancy: 50 }]
+        accounts: [planner.core.Account { id: "b", name: "Brokerage", kind: .TaxableBrokerage, balance_cents: 10_000_000, cost_basis_cents: .Some(10_000_000), percent_bonds: 0.0 }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: gm
+    }
+    let ng = planner.engine.project_fixed(p.clone())
+    assert ng.rows.len() == 15
+    let glide_plan = planner.core.Plan { glide_path: .Some(planner.core.GlidePath { target_bond_percent: 100.0, end_age: 40 }), ..p.clone() }
+    assert planner.qa.plan_issues(glide_plan.clone()).len() == 0
+    let gl = planner.engine.project_fixed(glide_plan)
+    assert absdiff(gl.rows[5].total_balance_cents, 13_358_442) <= 600
+    // after end_age (age 40) the target holds: flat balance through age 49
+    assert gl.rows[14].total_balance_cents == gl.rows[5].total_balance_cents
+    assert gl.rows[14].total_balance_cents < ng.rows[14].total_balance_cents
+    assert gl.rows[5].total_balance_cents > 10_000_000
+    // an invalid glide path is flagged by validate
+    let bad = planner.core.Plan { glide_path: .Some(planner.core.GlidePath { target_bond_percent: 120.0, end_age: 40 }), ..p.clone() }
+    assert planner.qa.plan_issues(bad).len() > 0
+}
+
+/// CA engine wiring from review-002: YearRow.cpp_cents / oas_cents carry the benefit streams,
+/// RunContext.province carries the member's province, and TaxSettings.income_splitting drives
+/// the "taxed as a couple" even split (FR-116) in the engine loop.
+///   member born 1954 (72 in 2026), OAS $9,150 at 65 + CPP $10,000 at 65, Ontario -> rows 2026-2028
+///   (age 75 in 2029 not reached here): oas 915,000 then 1,006,500 from the 75+ year (see ca-cpp-oas).
+///     split plan: born 1976 (50), Ontario, pension $150,000 fixed: income_splitting true ->
+///     tax 2,802,952c (= planner.ca couple split); false -> 4,162,565c (= single 150,000).
+test "CA: cpp/oas row breakdown, RunContext.province and income_splitting couple split in the engine" {
+    let benefits = planner.core.Plan {
+        name: "CA benefits"
+        country: .Ca
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1954, birth_month: 1, retirement_age: 70, life_expectancy: 76, province: .Ontario, oas_amount_at_65_cents: 915_000, oas_start_age: 65, cpp_amount_at_65_cents: 1_000_000, cpp_start_age: 65 }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    let pb = planner.engine.project_fixed(benefits)
+    assert pb.rows.len() == 4
+    assert pb.rows[0].cpp_cents == 1_000_000 && pb.rows[0].oas_cents == 915_000
+    assert pb.rows[2].cpp_cents == 1_000_000 && pb.rows[2].oas_cents == 915_000     // age 74
+    assert pb.rows[3].cpp_cents == 1_000_000 && pb.rows[3].oas_cents == 1_006_500   // age 75: +10% OAS
+    assert pb.context.province is .Some(p) && p == .Ontario
+
+    let split = planner.core.Plan {
+        name: "Split"
+        country: .Ca
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1976, birth_month: 1, retirement_age: 50, life_expectancy: 51, province: .Ontario }]
+        incomes: [planner.core.IncomeStream { id: "pen", name: "Pension", kind: .OtherIncome, amount_cents: 15_000_000, frequency: .Yearly, start: .Start, end: .None, inflation_adjusted: false }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+        tax: planner.core.TaxSettings { filing_status: .Single, state_tax_rate: 0.0, income_splitting: true }
+    }
+    let ps = planner.engine.project_fixed(split.clone())
+    assert ps.rows.len() == 1
+    assert ps.rows[0].taxes.total_tax_cents == 2_802_952
+    assert ps.context.province is .Some(p2) && p2 == .Ontario
+    let single = planner.core.Plan { tax: planner.core.TaxSettings { filing_status: .Single, state_tax_rate: 0.0, income_splitting: false }, ..split.clone() }
+    let pn = planner.engine.project_fixed(single)
+    assert pn.rows[0].taxes.total_tax_cents == 4_162_565
+    // US plans carry no province
+    let us = planner.core.Plan {
+        name: "US no province"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 66 }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    assert planner.engine.project_fixed(us).context.province is .None
+}
+
 // ───────────────────────────── engine acceptance fixtures ─────────────────────────────
 // Every fixture is described in fixtures/<name>/expected.json (plan + hand arithmetic).
 
