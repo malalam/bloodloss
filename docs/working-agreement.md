@@ -95,3 +95,20 @@ blood build                             # native app (apps/native entry) -> ./bl
 - Reply to the lead's message with progress/blockers; message another teammate by name
   (`architect`, `thing1`…`thing4`, `documenter`) for interface questions.
 - Short status when you finish a slice: what works, what is stubbed, what you need.
+
+## Docs map (documenter-owned)
+
+| File | Contents |
+|---|---|
+| `README.md` (root) | what BloodLoss is, install, quick start, layout, status, disclaimer, licence |
+| `docs/README.md` | docs index — start here |
+| `docs/agent-guide.md` | machine-facing guide: Plan JSON schema + field reference, CLI, engine API, determinism, errors |
+| `docs/user-guide.md` | every screen and control of the app |
+| `docs/methodology.md` | every calculation with sources and status marks |
+| `docs/features-status.md` | FR-001…FR-187 → where implemented → verified by → status |
+| `docs/development.md` | toolchain, builds, Blood gotchas, troubleshooting |
+| `docs/faq.md` | short answers |
+
+When a slice lands, message `documenter` with what works, the FRs it closes, and any new
+CLI/UI/rules surface. Never claim a feature works in docs until code + QA say so — use the
+status marks (`✅ works` / `◐ partial` / `⬜ not started`).
