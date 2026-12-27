@@ -139,6 +139,10 @@ five are ready) lists the checklist items with a ✓ or ○ and a hint for any m
 **Income** (add a salary or an income stream, e.g. Social Security), **Expenses** (add an expense
 or set retirement spending).
 
+**Contribution limits exceeded** (FR-027/137): when a statutory limit group is over its annual
+limit, a callout lists each breached group (first year it was exceeded, limit vs contributed) from
+`YearRow.limit_breaches` — the projection still uses your inputs as entered (warn-only).
+
 When the plan has a shortfall, a warning callout explains it in plain language with fix
 suggestions: "Portfolio runs out at age N — total shortfall $X" or "Spending shortfall of $X —
 some years cannot be fully funded" (Monte Carlo: "N of M runs fell short (P% probability of
@@ -385,8 +389,8 @@ It is an in-app view only — **no PDF file is generated**; in the browser (or f
 window) use the system **Print** to produce a PDF or paper copy.
 
 **Accessibility notes (FR-164 partial)**: the explain dialog moves keyboard focus to its **Close**
-button; metric cards and section headers announce "Explain …" / "Expand/Collapse …"; Escape
-closes dialogs.
+button; metric cards and section headers announce "Explain …" / "Expand/Collapse …"; switches
+announce their on/off state to assistive technology; Escape closes dialogs.
 
 ## 6. Saving, loading, resetting
 
@@ -450,12 +454,13 @@ closes dialogs.
   instead of results (`unsupported_reason`). The Canada rules exist in `planner.ca` but the
   engine is not wired to them yet. A `MonteCarloStochastic` plan in the CLI `run` command is
   rejected too (use `mc`).
-- **Not modelled by the engine yet**: physical assets, withdrawal-start-age enforcement,
-  multiple members (only the first is simulated), contribution-limit warnings for non-Unlimited
-  rules, itemized deductions, credits beyond basic personal + age amounts, IRMAA/ACA. The engine
-  supports SwrTarget, withdrawal strategies, contribution end age, the Roth employer pre-tax
-  sub-account, return scenarios and age-65+ credits, but the screens do not expose all of them
-  yet (no withdrawal-strategy selector, no scenario switch).
+- **Not modelled by the engine yet**: physical assets (real estate / Section 121 deferred to V2),
+  withdrawal-start-age enforcement, multiple members (only the first is simulated), itemized
+  deductions, credits beyond basic personal + age amounts, employer ACA affordability test,
+  LTC costs, state-by-state income tax (flat placeholder rate only). Contribution limits are
+  enforced only by the Unlimited rule; overages are warned via **Contribution limits exceeded**.
+  Monte Carlo runs sequentially (deterministic, ~0.8 s for 500 runs; no worker pool/progress —
+  parallel execution deferred).
 - **Debts**: monthly interest is capitalised for both simple and compound types.
 - **UI**: US or Canada 2026 via the Country (tax rules) tabs (US state tax is a flat placeholder
   rate; Canada models basic personal + age credits only).

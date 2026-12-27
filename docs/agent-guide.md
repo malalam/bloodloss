@@ -117,6 +117,37 @@ Decoding (`std.json.decode<Plan>`):
   grow with the simulated inflation. **Fixed nominal** amounts never change.
 - **Dates in time points** are calendar months (`{"Date":{"year":2030,"month":6}}`).
 
+### 2.2a Enum values in JSON (complete list)
+
+Every enum below serialises as its variant name string, or as `{"Variant":{…}}` when it has a
+payload. Defaults are in parentheses.
+
+| Enum (model.blood) | Values |
+|---|---|
+| `Country` (`Us`) | `Us`, `Ca` |
+| `Province` (`Ontario`) | `Alberta`, `BritishColumbia`, `Manitoba`, `NewBrunswick`, `NewfoundlandAndLabrador`, `NorthwestTerritories`, `NovaScotia`, `Nunavut`, `Ontario`, `PrinceEdwardIsland`, `Quebec`, `Saskatchewan`, `Yukon` |
+| `FilingStatus` (`Single`) | `Single`, `MarriedFilingJointly`, `HeadOfHousehold` |
+| `AccountKind` | `Savings`, `TaxableBrokerage`, `Traditional401k`, `Traditional403b`, `TraditionalIra`, `Hsa`, `Roth401k`, `Roth403b`, `RothIra`, `Rrsp`, `EmployerRrsp`, `Tfsa`, `Rrif`, `Lira`, `Lif`, `Fhsa`, `NonRegistered` |
+| `TaxTreatment` | `Pretax`, `Roth`, `Taxable`, `Hsa`, `Cash` |
+| `IncomeKind` | `Wage`, `SocialSecurity`, `Pension`, `Annuity`, `TaxFree`, `OtherIncome`, `Rental`, `SelfEmployment` |
+| `Frequency` (`Yearly`) | `OneTime`, `Yearly`, `Quarterly`, `Monthly`, `Biweekly`, `Weekly` |
+| `TimePoint` | `"Start"`, `"Retirement"`, `"LifeExpectancy"`, `{"Date":{"year","month"}}`, `{"Age":{"age"}}` |
+| `RetirementStrategy` (`FixedAge {65}`) | `{"FixedAge":{"age"}}`, `{"SwrTarget":{"rate"}}` |
+| `WithdrawalStrategy` (`Default`) | `Default`, `TaxDeferredFirst`, `TaxableFirst`, `RothFirst`, `Proportional`, `{"Custom":{"order":["a1",…]}}` |
+| `ConversionAmount` | `{"FixedAmount":{"cents"}}`, `{"FillBracket":{"rate"}}` |
+| `SsBenefitKind` (`RetiredWorker`) | `RetiredWorker`, `Spouse`, `Survivor` |
+| `LimitKind` | `ElectiveDeferral`, `Ira`, `Hsa`, `Rrsp`, `Tfsa`, `Fhsa` (output only, in `YearRow.limit_breaches`) |
+| `LeftoverRule` (`Save`) | `Save`, `Spend` |
+| `ExpenseKind` (`Essential`) | `Essential`, `Discretionary` |
+| `SpendingMode` (`WithdrawalRate`) | `WithdrawalRate`, `Amount` |
+| `InterestType` (`Compound`), `Compounding` (`Monthly`) | `Simple` \| `Compound`; `Daily` \| `Monthly` |
+| `AssetKind` (`Other`) | `PrimaryResidence`, `Other` |
+| `PaymentMethod` (`Cash`) | `Cash`, `{"Loan":{"down_payment_cents","loan_balance_cents","apr","monthly_payment_cents"}}` |
+| `SimulationMode` (`FixedReturns`) | `FixedReturns`, `StochasticReturns`, `HistoricalReturns`, `MonteCarloStochastic`, `MonteCarloHistorical` |
+| `Phase` (`Accumulation`, output) | `Accumulation`, `Retirement`, `Bankrupt` |
+| `ContributionAmount` | `{"DollarAmount":{"cents"}}`, `{"PercentRemaining":{"percent"}}`, `"Unlimited"` |
+| Engine outputs | `ReturnScenario`: `Conservative`/`Expected`/`Optimistic`; `EngineError`: `UnsupportedCountry`/`UnsupportedMode`/`{"ShortRatePath":{"need","got"}}` |
+
 ### 2.3 Annotated example
 
 This is the JSON of `planner.core.demo_us()` — a valid single-person US plan (values are nominal
