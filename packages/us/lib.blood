@@ -4,12 +4,33 @@
 /// Interface contract (engine calls these):
 ///   settle(facts) -> TaxResult              one tax year's federal + flat state tax and payroll tax
 ///   rmd_start_age(birth_year) -> u8         SECURE 2.0 required beginning age
-///   rmd_divisor(age) -> f64                 IRS Uniform Lifetime Table divisor (0 below start)
+///   rmd_divisor(age) -> f64                 IRS Uniform Lifetime Table divisor (0 below 73)
 ///   contribution_limit(kind, age, year, inflation_index) -> i64  annual limit in cents
 ///   early_penalty_rate(kind, age) -> f64    additional-tax rate for an early withdrawal
 ///
-/// Every table must cite its authoritative source (IRS revenue procedure, publication) and
-/// version year in a comment. Do not copy tables from the reference repositories.
+/// Table set: US federal, tax year 2026 ("us-federal-2026.v1").
+///   Ordinary brackets, LTCG 0/15/20 thresholds, standard deduction: IRS Rev. Proc. 2025-32
+///     (Oct 9, 2025) sections 4.01, 4.03, 4.14 (2026 inflation adjustments, incl. OBBBA changes).
+///   Capital loss limit $3,000/yr, unlimited carryover: IRC 1211(b), 1212(b).
+///   Social Security taxation tiers: IRC 86; IRS Pub 915 (for use in 2026) Worksheet 1;
+///     base amounts $25k/$34k (Single, HOH), $32k/$44k (MFJ) are statutory and NOT indexed.
+///   Net Investment Income Tax 3.8%: IRC 1411 (thresholds $200k Single/HOH, $250k MFJ, not indexed).
+///   Payroll: IRC 3101(a) 6.2% OASDI up to the wage base, 3101(b)(1) 1.45% Medicare,
+///     3101(b)(2) 0.9% Additional Medicare over $200k Single/HOH / $250k MFJ (not indexed);
+///     wage base $184,500 for 2026 (SSA contribution and benefit base for 2026; IRS Pub 15 (2026)).
+///   RMD ages and table: SECURE 2.0 Act section 107; IRC 401(a)(9)(C); IRS Pub 590-B (2025)
+///     Appendix B Table III (Uniform Lifetime).
+///   Contribution limits: IRS Notice 2025-67 (2026): 402(g) $24,500; 414(v)(2)(B)(i) age 50+
+///     catch-up $8,000; 414(v)(2)(E)(i) age 60-63 catch-up $11,250; 219(b)(5)(A) IRA $7,500
+///     (+$1,100 age 50+); 415(c)(1)(A) $72,000. HSA: Rev. Proc. 2025-19 self-only $4,400,
+///     family $8,750, plus statutory $1,000 age 55+ catch-up (IRC 223(b)(3), not indexed).
+///   Early-withdrawal additional taxes: IRC 72(t) 10% before 59.5 (modeled as integer age < 60
+///     convention agreed with the engine), IRC 223(f)(4) HSA 20% before 65, Roth earnings 10%
+///     before 59.5 (engine applies the rate to earnings only; IRC 408A(d)(2)).
+///
+/// Indexing convention: indexed table amounts = base_2026 x inflation_index, rounded to the
+/// nearest whole dollar (ties away from zero). Statutory fixed amounts (SS tier thresholds,
+/// NIIT/Additional Medicare thresholds, HSA catch-up) are never indexed.
 namespace planner.us
 
 /// Tax year of the table set below.
@@ -25,6 +46,9 @@ pub struct TaxFacts {
     /// Gross wages (before pre-tax deferrals).
     pub wages_cents: i64 = 0,
     /// Employee pre-tax deferrals (traditional 401k/403b, HSA via payroll) reducing taxable wages.
+    /// Note: 401(k)/403(b) deferrals remain subject to FICA (IRC 3121(v)); they are NOT removed
+    /// from the payroll-tax base here. (HSA cafeteria-plan contributions would be FICA-exempt;
+    /// this model treats every pre-tax deferral as FICA-taxed - documented simplification.)
     pub pre_tax_deferrals_cents: i64 = 0,
     /// Tax already withheld (wages, Social Security, pensions).
     pub withholding_cents: i64 = 0,
@@ -40,13 +64,13 @@ pub struct TaxFacts {
     pub social_security_cents: i64 = 0,
     /// Net long-term realized capital gains this year (may be negative = loss).
     pub realized_ltcg_cents: i64 = 0,
-    /// Net short-term realized gains (taxed as ordinary income).
+    /// Net short-term realized gains (taxed as ordinary income; may be negative = loss).
     pub realized_stcg_cents: i64 = 0,
-    /// Capital loss carryover from prior years (positive number).
+    /// Capital loss carryover from prior years (positive number, long-term character).
     pub capital_loss_carryover_in_cents: i64 = 0,
     /// Early-withdrawal additional tax computed by the engine from `early_penalty_rate`.
     pub early_penalty_cents: i64 = 0,
-    /// Flat state tax rate on ordinary income after the federal standard deduction (placeholder).
+    /// Flat state tax rate on taxable income excluding taxable Social Security (placeholder).
     pub state_tax_rate: f64 = 0.0,
     /// Multiplier applied to indexed table amounts: 1.0 at RULES_YEAR, (1+inflation)^(year-RULES_YEAR) after.
     pub inflation_index: f64 = 1.0,
@@ -54,12 +78,17 @@ pub struct TaxFacts {
 
 @derive(Copy, Eq, Show)
 pub struct TaxResult {
+    /// Total income receipts: gross wages (before pre-tax deferrals), withdrawals, other
+    /// ordinary income, interest, qualified dividends, gross Social Security, net capital gains.
     pub gross_income_cents: i64 = 0,
     pub agi_cents: i64 = 0,
     pub standard_deduction_cents: i64 = 0,
     pub taxable_income_cents: i64 = 0,
     pub taxable_social_security_cents: i64 = 0,
+    /// Taxable income excluding preferential-rate income (qualified dividends + net LTCG).
     pub ordinary_taxable_income_cents: i64 = 0,
+    /// Preferential-rate taxable income stacked on top of ordinary taxable income.
+    pub preferential_taxable_income_cents: i64 = 0,
     pub federal_income_tax_cents: i64 = 0,
     pub capital_gains_tax_cents: i64 = 0,
     pub niit_cents: i64 = 0,
@@ -75,34 +104,478 @@ pub struct TaxResult {
     pub capital_loss_carryover_out_cents: i64 = 0,
 }
 
-/// Settle one tax year. STUB: returns zeroes until planner.us is implemented.
+/// Settle one tax year (federal ordinary + preferential rates, NIIT, flat state, payroll,
+/// early-withdrawal penalties).
 pub fn settle(facts: TaxFacts) -> TaxResult {
-    TaxResult { withholding_cents: facts.withholding_cents, early_penalty_cents: facts.early_penalty_cents, net_tax_due_cents: facts.early_penalty_cents - facts.withholding_cents, total_tax_cents: facts.early_penalty_cents }
+    let status = facts.filing_status
+    let idx = facts.inflation_index
+    let cap_loss_limit_cents: i64 = 300_000
+
+    // --- Capital gain / loss netting (IRC 1211(b), 1212(b)) -----------------------------
+    // The carryover arriving from prior years has long-term character: it first reduces
+    // long-term gains, and any net loss then nets against short-term gains. A remaining net
+    // capital loss deducts at most $3,000 against ordinary income; the rest carries forward.
+    let st_net = facts.realized_stcg_cents
+    let lt_net = facts.realized_ltcg_cents - pos(facts.capital_loss_carryover_in_cents)
+    let cap_loss_deduction: i64 = 0
+    let carry_out: i64 = 0
+    if st_net < 0 && lt_net < 0 {
+        let loss = -(st_net + lt_net)
+        cap_loss_deduction = min_i64(loss, cap_loss_limit_cents)
+        carry_out = loss - cap_loss_deduction
+        st_net = 0
+        lt_net = 0
+    } else if st_net < 0 {
+        lt_net += st_net
+        st_net = 0
+        if lt_net < 0 {
+            let loss = -lt_net
+            cap_loss_deduction = min_i64(loss, cap_loss_limit_cents)
+            carry_out = loss - cap_loss_deduction
+            lt_net = 0
+        }
+    } else if lt_net < 0 {
+        st_net += lt_net
+        lt_net = 0
+        if st_net < 0 {
+            let loss = -st_net
+            cap_loss_deduction = min_i64(loss, cap_loss_limit_cents)
+            carry_out = loss - cap_loss_deduction
+            st_net = 0
+        }
+    }
+
+    // --- Ordinary income and AGI excluding Social Security --------------------------------
+    let wages = pos(facts.wages_cents)
+    let deferrals = clamp_i64(facts.pre_tax_deferrals_cents, 0, wages)
+    let taxable_wages = wages - deferrals
+    let withdrawals = pos(facts.tax_deferred_withdrawals_cents)
+    let other_ordinary = pos(facts.other_ordinary_income_cents)
+    let interest = pos(facts.interest_and_nonqualified_dividends_cents)
+    let qualified_div = pos(facts.qualified_dividends_cents)
+    let ss = pos(facts.social_security_cents)
+
+    // AGI excluding Social Security (Pub 915 Worksheet 1, line 3): wages (net of pre-tax
+    // deferrals), withdrawals, other ordinary income, interest/non-qualified dividends,
+    // qualified dividends, and the net capital gain/loss from Schedule D (which already
+    // includes the $3,000 capital-loss deduction).
+    let net_capital_in_agi = st_net + lt_net - cap_loss_deduction
+    let other_agi = taxable_wages + withdrawals + other_ordinary + interest + qualified_div + net_capital_in_agi
+
+    // --- Taxable Social Security (IRC 86; Pub 915 Worksheet 1) ----------------------------
+    let taxable_ss = taxable_social_security(status, other_agi, ss)
+
+    // --- Adjusted gross income, standard deduction, taxable income ------------------------
+    let agi = other_agi + taxable_ss
+    let standard_deduction_cents = standard_deduction(status, idx)
+    let total_taxable = pos(agi - standard_deduction_cents)
+
+    // Preferential income (qualified dividends + net long-term capital gain) is taxed at
+    // 0/15/20% and stacked on top of ordinary taxable income; the standard deduction offsets
+    // ordinary income first (Schedule D / Qualified Dividends and Capital Gain Tax Worksheet).
+    let pref = qualified_div + lt_net
+    let pref_taxable = min_i64(pref, total_taxable)
+    let ordinary_taxable = total_taxable - pref_taxable
+
+    // --- Federal ordinary income tax (progressive brackets) --------------------------------
+    let fed_tax = bracket_tax(ordinary_taxable, ordinary_thresholds(status, idx), ordinary_rates())
+
+    // --- Preferential rate tax: 0/15/20% stacked on ordinary taxable income -----------------
+    let cg_tax = preferential_tax(ordinary_taxable, pref_taxable, status, idx)
+
+    // --- Net Investment Income Tax (IRC 1411) ---------------------------------------------
+    let nii = pos(interest + qualified_div + st_net + lt_net)
+    let niit_threshold = niit_threshold_cents(status)
+    let magi_excess = pos(agi - niit_threshold)
+    let niit_base = min_i64(nii, magi_excess)
+    let niit = round_cents(0.038 * niit_base.to_f64())
+
+    // --- Flat state placeholder: taxable income excluding taxable Social Security ----------
+    let state_rate = if facts.state_tax_rate > 0.0 { facts.state_tax_rate } else { 0.0 }
+    let state_base = pos(total_taxable - taxable_ss)
+    let state_tax = round_cents(state_rate * state_base.to_f64())
+
+    // --- Payroll taxes (IRC 3101; SSA 2026 wage base $184,500) -----------------------------
+    let payroll_tax = payroll_tax_cents(wages, status, idx)
+
+    // --- Total ----------------------------------------------------------------------------
+    let early_penalty = pos(facts.early_penalty_cents)
+    let total_tax = fed_tax + cg_tax + niit + state_tax + payroll_tax + early_penalty
+    let gross_income = wages + withdrawals + other_ordinary + interest + qualified_div + ss + st_net + lt_net
+    let effective_rate = if gross_income > 0 { total_tax.to_f64() / gross_income.to_f64() } else { 0.0 }
+
+    TaxResult {
+        gross_income_cents: gross_income,
+        agi_cents: agi,
+        standard_deduction_cents,
+        taxable_income_cents: total_taxable,
+        taxable_social_security_cents: taxable_ss,
+        ordinary_taxable_income_cents: ordinary_taxable,
+        preferential_taxable_income_cents: pref_taxable,
+        federal_income_tax_cents: fed_tax,
+        capital_gains_tax_cents: cg_tax,
+        niit_cents: niit,
+        state_tax_cents: state_tax,
+        payroll_tax_cents: payroll_tax,
+        early_penalty_cents: early_penalty,
+        total_tax_cents: total_tax,
+        withholding_cents: facts.withholding_cents,
+        net_tax_due_cents: total_tax - facts.withholding_cents,
+        marginal_rate: marginal_bracket_rate(status, ordinary_taxable, idx),
+        effective_rate,
+        capital_loss_carryover_out_cents: carry_out,
+    }
 }
 
-/// SECURE 2.0 required beginning age: 73 for those born before 1960, 75 from 1960.
+// ---------------------------------------------------------------------------------------
+// Tables and rules
+// ---------------------------------------------------------------------------------------
+
+/// 2026 ordinary income tax brackets, taxable-income upper bounds in cents
+/// (IRS Rev. Proc. 2025-32, section 4.01, Tables 1-3).
+/// Single (Table 3): 12,400 / 50,400 / 105,700 / 201,775 / 256,225 / 640,600.
+/// MFJ (Table 1): 24,800 / 100,800 / 211,400 / 403,550 / 512,450 / 768,700.
+/// HOH (Table 2): 17,700 / 67,450 / 105,700 / 201,750 / 256,200 / 640,600.
+priv fn ordinary_thresholds(status: planner.core.FilingStatus, idx: f64) -> [i64; 6] {
+    let base: [i64; 6] = match status {
+        .Single => [1_240_000, 5_040_000, 10_570_000, 20_177_500, 25_622_500, 64_060_000],
+        .MarriedFilingJointly => [2_480_000, 10_080_000, 21_140_000, 40_355_000, 51_245_000, 76_870_000],
+        .HeadOfHousehold => [1_770_000, 6_745_000, 10_570_000, 20_175_000, 25_620_000, 64_060_000],
+    }
+    [
+        index_cents(base[0], idx),
+        index_cents(base[1], idx),
+        index_cents(base[2], idx),
+        index_cents(base[3], idx),
+        index_cents(base[4], idx),
+        index_cents(base[5], idx),
+    ]
+}
+
+priv fn ordinary_rates() -> [f64; 7] {
+    [0.10, 0.12, 0.22, 0.24, 0.32, 0.35, 0.37]
+}
+
+priv fn bracket_tax(taxable_cents: i64, thresholds: [i64; 6], rates: [f64; 7]) -> i64 {
+    let tax: f64 = 0.0
+    let lower: i64 = 0
+    for i in 0..6 {
+        let top = thresholds[i]
+        if taxable_cents > lower {
+            let slice = min_i64(taxable_cents, top) - lower
+            tax += slice.to_f64() * rates[i]
+        }
+        lower = top
+    }
+    if taxable_cents > lower {
+        tax += (taxable_cents - lower).to_f64() * rates[6]
+    }
+    round_cents(tax)
+}
+
+/// Marginal ordinary bracket rate for the last dollar of ordinary taxable income.
+/// At an exact bracket boundary the lower bracket is reported (bracket "not over X").
+/// Returns 0.0 when ordinary taxable income is zero (only preferential income taxed).
+pub fn marginal_bracket_rate(status: planner.core.FilingStatus, ordinary_taxable_cents: i64, inflation_index: f64) -> f64 {
+    if ordinary_taxable_cents <= 0 { return 0.0 }
+    let thresholds = ordinary_thresholds(status, inflation_index)
+    let rates = ordinary_rates()
+    let rate: f64 = rates[6]
+    let lower: i64 = 0
+    let found = false
+    for i in 0..6 {
+        if !found && ordinary_taxable_cents > lower && ordinary_taxable_cents <= thresholds[i] {
+            rate = rates[i]
+            found = true
+        }
+        lower = thresholds[i]
+    }
+    rate
+}
+
+/// 2026 standard deduction (Rev. Proc. 2025-32 section 4.14, 2026 amounts):
+/// Single $16,100; MFJ $32,200; HOH $24,150. Age/blind additional amounts (section 4.14(3))
+/// are not modeled: TaxFacts carries no age/blind flags (TODO when itemized/age 65+ lands).
+pub fn standard_deduction(status: planner.core.FilingStatus, inflation_index: f64) -> i64 {
+    let base: i64 = match status {
+        .Single => 1_610_000,
+        .MarriedFilingJointly => 3_220_000,
+        .HeadOfHousehold => 2_415_000,
+    }
+    index_cents(base, inflation_index)
+}
+
+/// 2026 LTCG / qualified-dividend breakpoints (Rev. Proc. 2025-32 section 4.03, 2026):
+/// maximum 0% rate amount / maximum 15% rate amount:
+/// MFJ $98,900 / $613,700; HOH $66,200 / $579,600; Single (all other individuals) $49,450 / $545,500.
+priv fn ltcg_thresholds(status: planner.core.FilingStatus, idx: f64) -> (i64, i64) {
+    let base: (i64, i64) = match status {
+        .Single => (4_945_000, 54_550_000),
+        .MarriedFilingJointly => (9_890_000, 61_370_000),
+        .HeadOfHousehold => (6_620_000, 57_960_000),
+    }
+    (index_cents(base.0, idx), index_cents(base.1, idx))
+}
+
+priv fn preferential_tax(ordinary_taxable: i64, pref_taxable: i64, status: planner.core.FilingStatus, idx: f64) -> i64 {
+    if pref_taxable <= 0 { return 0 }
+    let (zero_top, fifteen_top) = ltcg_thresholds(status, idx)
+    // Preferential income stacks on ordinary taxable income:
+    //  0% band : from ordinary_taxable up to zero_top
+    //  15% band: zero_top up to fifteen_top
+    //  20% band: above fifteen_top
+    let at_zero = clamp_i64(zero_top - ordinary_taxable, 0, pref_taxable)
+    let up_to_fifteen = clamp_i64(fifteen_top - ordinary_taxable, 0, pref_taxable)
+    let at_fifteen = pos(up_to_fifteen - at_zero)
+    let at_twenty = pref_taxable - at_zero - at_fifteen
+    round_cents(at_fifteen.to_f64() * 0.15 + at_twenty.to_f64() * 0.20)
+}
+
+/// Social Security provisional-income base amounts (IRC 86(c)): NOT indexed.
+/// Single/HOH: $25,000 and $34,000. MFJ: $32,000 and $44,000.
+pub fn ss_thresholds(status: planner.core.FilingStatus) -> (i64, i64) {
+    match status {
+        .Single | .HeadOfHousehold => (2_500_000, 3_400_000),
+        .MarriedFilingJointly => (3_200_000, 4_400_000),
+    }
+}
+
+/// Taxable share of Social Security benefits per IRS Pub 915 (for use in 2026) Worksheet 1.
+/// `other_agi_cents` is AGI excluding Social Security (wages net of pre-tax deferrals,
+/// withdrawals, other ordinary income, interest and dividends, net capital gain/loss).
+/// Provisional income = other AGI + 50% of benefits; thresholds are fixed by statute.
+///   0            when provisional income <= base1
+///   up to 50%    between base1 and base2: 50% of (provisional - base1), capped at 50% of benefits
+///   up to 85%    above base2: the smaller of 85% of benefits and (tier-1 amount + 85% of
+///                (provisional - base2)), where tier-1 is capped at 50% x (base2 - base1)
+///                ($4,500 Single/HOH, $6,000 MFJ).
+pub fn taxable_social_security(status: planner.core.FilingStatus, other_agi_cents: i64, social_security_cents: i64) -> i64 {
+    let ss = pos(social_security_cents)
+    if ss == 0 { return 0 }
+    let (base1, base2) = ss_thresholds(status)
+    let pi = other_agi_cents.to_f64() + ss.to_f64() * 0.5
+    let b1 = base1.to_f64()
+    let b2 = base2.to_f64()
+    if pi <= b1 { return 0 }
+    let half_benefits = ss.to_f64() * 0.5
+    let capped_pi = min_f64(pi, b2)
+    let tier1 = min_f64(half_benefits, 0.5 * (capped_pi - b1))
+    let excess = if pi > b2 { 0.85 * (pi - b2) } else { 0.0 }
+    let cap = 0.85 * ss.to_f64()
+    round_cents(min_f64(cap, tier1 + excess))
+}
+
+/// NIIT threshold (IRC 1411(b)): $200,000 Single/HOH, $250,000 MFJ; fixed by statute.
+pub fn niit_threshold_cents(status: planner.core.FilingStatus) -> i64 {
+    match status {
+        .Single | .HeadOfHousehold => 20_000_000,
+        .MarriedFilingJointly => 25_000_000,
+    }
+}
+
+/// Additional Medicare tax threshold (IRC 3101(b)(2)(A) / 3121(a)(2)(A)):
+/// $200,000 Single/HOH, $250,000 MFJ; fixed by statute.
+pub fn additional_medicare_threshold_cents(status: planner.core.FilingStatus) -> i64 {
+    match status {
+        .Single | .HeadOfHousehold => 20_000_000,
+        .MarriedFilingJointly => 25_000_000,
+    }
+}
+
+/// 2026 Social Security contribution and benefit base: $184,500 (SSA). Indexed by idx.
+pub fn wage_base(inflation_index: f64) -> i64 {
+    index_cents(18_450_000, inflation_index)
+}
+
+/// Payroll taxes on gross wages (IRC 3101):
+///   6.2% OASDI up to the wage base
+///   1.45% Medicare on all wages
+///   0.9% Additional Medicare on wages over $200k Single/HOH or $250k MFJ
+/// Pre-tax 401(k)/403(b) deferrals are included in FICA wages (see TaxFacts).
+pub fn payroll_tax_cents(wages_cents: i64, status: planner.core.FilingStatus, inflation_index: f64) -> i64 {
+    let wages = pos(wages_cents)
+    if wages == 0 { return 0 }
+    let ss_wages = min_i64(wages, wage_base(inflation_index))
+    let addl_base = pos(wages - additional_medicare_threshold_cents(status))
+    let tax = ss_wages.to_f64() * 0.062 + wages.to_f64() * 0.0145 + addl_base.to_f64() * 0.009
+    round_cents(tax)
+}
+
+// ---------------------------------------------------------------------------------------
+// RMDs (SECURE 2.0; Pub 590-B Uniform Lifetime Table)
+// ---------------------------------------------------------------------------------------
+
+/// SECURE 2.0 required beginning age (Act section 107, IRC 401(a)(9)(C)):
+/// age 73 for individuals born before 1960 (attain 72 after 2022 / 73 before 2033);
+/// age 75 for individuals born in 1960 or later.
 pub fn rmd_start_age(birth_year: i32) -> u8 {
     if birth_year >= 1960 { 75 } else { 73 }
 }
 
-/// IRS Uniform Lifetime Table divisor for an age (0 when no distribution is required). STUB.
+/// IRS Uniform Lifetime Table divisor (Pub 590-B (2025) Appendix B, Table III), ages 72-120+.
+/// Returns 0 below age 73 (no required distribution under this interface contract).
 pub fn rmd_divisor(age: u8) -> f64 {
     if age < 73 { return 0.0 }
-    26.5
+    match age {
+        73 => 26.5,
+        74 => 25.5,
+        75 => 24.6,
+        76 => 23.7,
+        77 => 22.9,
+        78 => 22.0,
+        79 => 21.1,
+        80 => 20.2,
+        81 => 19.4,
+        82 => 18.5,
+        83 => 17.7,
+        84 => 16.8,
+        85 => 16.0,
+        86 => 15.2,
+        87 => 14.4,
+        88 => 13.7,
+        89 => 12.9,
+        90 => 12.2,
+        91 => 11.5,
+        92 => 10.8,
+        93 => 10.1,
+        94 => 9.5,
+        95 => 8.9,
+        96 => 8.4,
+        97 => 7.8,
+        98 => 7.3,
+        99 => 6.8,
+        100 => 6.4,
+        101 => 6.0,
+        102 => 5.6,
+        103 => 5.2,
+        104 => 4.9,
+        105 => 4.6,
+        106 => 4.3,
+        107 => 4.1,
+        108 => 3.9,
+        109 => 3.7,
+        110 => 3.5,
+        111 => 3.4,
+        112 => 3.3,
+        113 => 3.1,
+        114 => 3.0,
+        115 => 2.9,
+        116 => 2.8,
+        117 => 2.7,
+        118 => 2.5,
+        119 => 2.3,
+        _ => 2.0,
+    }
 }
 
-/// Annual statutory contribution limit in cents for an account kind at an age in a year. STUB.
+/// Required minimum distribution for one account balance at an age (nearest cent).
+/// Zero when no distribution is required (age below 73).
+pub fn rmd_cents(balance_cents: i64, age: u8) -> i64 {
+    let divisor = rmd_divisor(age)
+    if divisor <= 0.0 { return 0 }
+    round_cents(pos(balance_cents).to_f64() / divisor)
+}
+
+// ---------------------------------------------------------------------------------------
+// Contribution limits (IRS Notice 2025-67; Rev. Proc. 2025-19 for HSA)
+// ---------------------------------------------------------------------------------------
+
+/// Annual statutory contribution limit in cents for an account kind at an age in a year.
+/// `age` is the member's age at the end of the tax year (attaining age N during the year
+/// counts as age N for catch-ups). Indexed limits scale by `inflation_index` (nearest dollar).
+/// Shared-limit groups: 401(k)/403(b)/Roth 401(k)/Roth 403(b) share the 402(g) elective
+/// deferral limit; Traditional IRA/Roth IRA share the 219(b)(5)(A) limit. `year` is reserved
+/// for future multi-year table sets; the 2026 table set is scaled by `inflation_index`.
 pub fn contribution_limit(kind: planner.core.AccountKind, age: u8, year: i32, inflation_index: f64) -> i64 {
-    let _ = kind
-    let _ = age
     let _ = year
-    let _ = inflation_index
-    0
+    match kind {
+        .Traditional401k | .Traditional403b | .Roth401k | .Roth403b => {
+            index_cents(2_450_000, inflation_index) + catch_up_limit(age, inflation_index)
+        }
+        .TraditionalIra | .RothIra => {
+            let base = index_cents(750_000, inflation_index)
+            if age >= 50 { base + index_cents(110_000, inflation_index) } else { base }
+        }
+        .Hsa => hsa_limit(age, false, inflation_index),
+        _ => 0,
+    }
 }
 
-/// Additional-tax rate on an early withdrawal from `kind` at `age`. STUB.
+/// 401(k)/403(b) catch-up limit (IRC 414(v)): $8,000 at age 50+, $11,250 at ages 60-63
+/// (SECURE 2.0 "super catch-up", applies to those who attain age 60, 61, 62 or 63).
+pub fn catch_up_limit(age: u8, inflation_index: f64) -> i64 {
+    if age >= 60 && age <= 63 {
+        index_cents(1_125_000, inflation_index)
+    } else if age >= 50 {
+        index_cents(800_000, inflation_index)
+    } else {
+        0
+    }
+}
+
+/// HSA contribution limit (IRC 223; Rev. Proc. 2025-19 for 2026): self-only $4,400,
+/// family $8,750 (family coverage is not selectable through TaxFacts — exposed here for
+/// the engine); age 55+ adds the statutory $1,000 catch-up (IRC 223(b)(3), not indexed).
+pub fn hsa_limit(age: u8, family_coverage: bool, inflation_index: f64) -> i64 {
+    let base: i64 = if family_coverage { 875_000 } else { 440_000 }
+    let limit = index_cents(base, inflation_index)
+    if age >= 55 { limit + 100_000 } else { limit }
+}
+
+/// IRC 415(c)(1)(A) defined-contribution total additions limit (employee + employer, excluding
+/// catch-up contributions): $72,000 for 2026 (IRS Notice 2025-67); statutory age 50+ catch-up
+/// amounts are additional (see `catch_up_limit`).
+pub fn section_415c_limit(inflation_index: f64) -> i64 {
+    index_cents(7_200_000, inflation_index)
+}
+
+/// Additional-tax rate on an early withdrawal from `kind` at `age`.
+/// IRC 72(t): 10% before age 59.5 — modeled with the engine's integer-age convention
+/// age < 60 = under 59.5. HSA: 20% before 65 (IRC 223(f)(4)).
+/// Roth kinds: 10% before 59.5, applied by the engine to earnings only (IRC 408A(d)(2)).
+/// Ordinary taxable, cash and non-US kinds: 0.0. Canadian kinds return 0.0 (no early penalty).
 pub fn early_penalty_rate(kind: planner.core.AccountKind, age: u8) -> f64 {
-    let _ = kind
-    let _ = age
-    0.0
+    match kind {
+        .Traditional401k | .Traditional403b | .TraditionalIra | .Roth401k | .Roth403b | .RothIra => {
+            if age < 60 { 0.10 } else { 0.0 }
+        }
+        .Hsa => {
+            if age < 65 { 0.20 } else { 0.0 }
+        }
+        _ => 0.0,
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Numeric helpers
+// ---------------------------------------------------------------------------------------
+
+/// Round a float number of cents to the nearest whole cent, ties away from zero
+/// (ARCHITECTURE section 4 rounding convention).
+priv fn round_cents(x: f64) -> i64 {
+    if x >= 0.0 { (x + 0.5).floor().to_i64() } else { (x - 0.5).ceil().to_i64() }
+}
+
+/// Index a 2026 base amount (cents) by `inflation_index`, rounded to the nearest whole dollar
+/// (ties away from zero). Non-positive inflation_index falls back to 1.0.
+priv fn index_cents(base_cents: i64, inflation_index: f64) -> i64 {
+    let idx = if inflation_index > 0.0 { inflation_index } else { 1.0 }
+    let dollars = (base_cents.to_f64() * idx / 100.0 + 0.5).floor()
+    dollars.to_i64() * 100
+}
+
+priv fn pos(x: i64) -> i64 {
+    if x > 0 { x } else { 0 }
+}
+
+priv fn min_i64(a: i64, b: i64) -> i64 {
+    if a < b { a } else { b }
+}
+
+priv fn min_f64(a: f64, b: f64) -> f64 {
+    if a < b { a } else { b }
+}
+
+priv fn clamp_i64(x: i64, lo: i64, hi: i64) -> i64 {
+    if x < lo { lo } else { if x > hi { hi } else { x } }
 }

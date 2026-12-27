@@ -1,0 +1,562 @@
+/// Tests for planner.us (US federal rules, tax year 2026 table set).
+/// Expected values are hand-computed from the cited sources:
+///   IRS Rev. Proc. 2025-32 (2026 brackets, LTCG thresholds, standard deduction),
+///   IRS Pub 915 (2026) Worksheet 1 (Social Security), IRC 1411 (NIIT), IRC 1211/1212 (losses),
+///   IRC 3101 + SSA 2026 wage base $184,500 (FICA), Pub 590-B (2025) Table III (RMD),
+///   IRS Notice 2025-67 / Rev. Proc. 2025-19 (2026 contribution limits), IRC 72(t)/223(f)(4).
+namespace planner.us_tests
+
+priv fn single(other_ordinary: i64) -> planner.us.TaxFacts {
+    planner.us.TaxFacts { filing_status: .Single, other_ordinary_income_cents: other_ordinary }
+}
+
+// --- Ordinary brackets: Single 2026 (Rev. Proc. 2025-32 section 4.01 Table 3) -------------
+// 10% to 12,400 | 12% to 50,400 | 22% to 105,700 | 24% to 201,775 | 32% to 256,225 |
+// 35% to 640,600 | 37% above. Standard deduction $16,100 (section 4.14).
+
+test "single bracket boundaries" {
+    // taxable 12,400 (ordinary income 28,500 = 12,400 + 16,100 standard deduction)
+    let a = planner.us.settle(single(2_850_000))
+    assert a.standard_deduction_cents == 1_610_000
+    assert a.taxable_income_cents == 1_240_000
+    assert a.federal_income_tax_cents == 124_000
+    assert a.marginal_rate == 0.10
+    assert a.ordinary_taxable_income_cents == 1_240_000
+
+    // one dollar into the 12% bracket: 12% of $1 = $0.12
+    let b = planner.us.settle(single(2_850_100))
+    assert b.federal_income_tax_cents == 124_012
+    assert b.marginal_rate == 0.12
+
+    // 50,400 -> $5,800 (matches the rate table)
+    let c = planner.us.settle(single(6_650_000))
+    assert c.federal_income_tax_cents == 580_000
+    assert c.marginal_rate == 0.12
+
+    // one dollar into 22%
+    let c2 = planner.us.settle(single(6_650_100))
+    assert c2.federal_income_tax_cents == 580_022
+    assert c2.marginal_rate == 0.22
+
+    // 105,700 -> $17,966
+    let d = planner.us.settle(single(12_180_000))
+    assert d.federal_income_tax_cents == 1_796_600
+    assert d.marginal_rate == 0.22
+
+    // 201,775 -> $41,024
+    let e = planner.us.settle(single(21_787_500))
+    assert e.federal_income_tax_cents == 4_102_400
+    assert e.marginal_rate == 0.24
+
+    // 256,225 -> $58,448
+    let f = planner.us.settle(single(27_232_500))
+    assert f.federal_income_tax_cents == 5_844_800
+    assert f.marginal_rate == 0.32
+
+    // 640,600 -> $192,979.25
+    let g = planner.us.settle(single(65_670_000))
+    assert g.federal_income_tax_cents == 19_297_925
+    assert g.marginal_rate == 0.35
+
+    // 700,000 -> 192,979.25 + 37% of 59,400 = 214,957.25
+    let h = planner.us.settle(single(71_610_000))
+    assert h.federal_income_tax_cents == 21_495_725
+    assert h.marginal_rate == 0.37
+}
+
+test "mfj bracket boundaries" {
+    // taxable 100,800 -> $11,600 (Table 1: 2,480 + 12% of 76,000)
+    let a = planner.us.settle(planner.us.TaxFacts { filing_status: .MarriedFilingJointly, other_ordinary_income_cents: 13_300_000 })
+    assert a.standard_deduction_cents == 3_220_000
+    assert a.federal_income_tax_cents == 1_160_000
+    assert a.marginal_rate == 0.12
+
+    // taxable 768,700 -> $206,583.50
+    let b = planner.us.settle(planner.us.TaxFacts { filing_status: .MarriedFilingJointly, other_ordinary_income_cents: 80_090_000 })
+    assert b.federal_income_tax_cents == 20_658_350
+    assert b.marginal_rate == 0.35
+
+    // taxable 800,000 -> 206,583.50 + 37% of 31,300 = 218,164.50
+    let c = planner.us.settle(planner.us.TaxFacts { filing_status: .MarriedFilingJointly, other_ordinary_income_cents: 83_220_000 })
+    assert c.federal_income_tax_cents == 21_816_450
+    assert c.marginal_rate == 0.37
+}
+
+test "hoh bracket boundaries" {
+    // taxable 67,450 -> $7,740 (Table 2: 1,770 + 12% of 49,750)
+    let a = planner.us.settle(planner.us.TaxFacts { filing_status: .HeadOfHousehold, other_ordinary_income_cents: 9_160_000 })
+    assert a.standard_deduction_cents == 2_415_000
+    assert a.federal_income_tax_cents == 774_000
+    assert a.marginal_rate == 0.12
+
+    // taxable 201,750 -> $39,207 (HOH 4th threshold is 201,750, not 201,775)
+    let b = planner.us.settle(planner.us.TaxFacts { filing_status: .HeadOfHousehold, other_ordinary_income_cents: 22_590_000 })
+    assert b.federal_income_tax_cents == 3_920_700
+    assert b.marginal_rate == 0.24
+
+    // taxable 256,200 -> $56,631
+    let c = planner.us.settle(planner.us.TaxFacts { filing_status: .HeadOfHousehold, other_ordinary_income_cents: 28_035_000 })
+    assert c.federal_income_tax_cents == 5_663_100
+    assert c.marginal_rate == 0.32
+
+    // taxable 640,600 -> $191,171
+    let d = planner.us.settle(planner.us.TaxFacts { filing_status: .HeadOfHousehold, other_ordinary_income_cents: 66_475_000 })
+    assert d.federal_income_tax_cents == 19_117_100
+    assert d.marginal_rate == 0.35
+}
+
+test "zero income settles to zero" {
+    let r = planner.us.settle(planner.us.TaxFacts {})
+    assert r.gross_income_cents == 0
+    assert r.agi_cents == 0
+    assert r.total_tax_cents == 0
+    assert r.marginal_rate == 0.0
+    assert r.effective_rate == 0.0
+    assert r.net_tax_due_cents == 0
+}
+
+// --- Social Security taxation (IRC 86; Pub 915 (2026) Worksheet 1) -----------------------
+// Single/HOH base amounts $25,000 / $34,000; MFJ $32,000 / $44,000; never indexed.
+
+test "social security tiers single and hoh" {
+    let s = planner.core.FilingStatus.Single
+    assert planner.us.taxable_social_security(s, 1_000_000, 2_000_000) == 0        // PI 20,000 <= 25,000
+    assert planner.us.taxable_social_security(s, 1_500_000, 2_000_000) == 0        // PI 25,000 at base1
+    assert planner.us.taxable_social_security(s, 2_000_000, 2_000_000) == 250_000  // PI 30,000 -> 50% of 5,000
+    assert planner.us.taxable_social_security(s, 2_400_000, 2_000_000) == 450_000  // PI 34,000 -> 50% of 9,000 = 4,500
+    // PI 34,001 -> 4,500 + 85% of 1 = 4,500.85
+    assert planner.us.taxable_social_security(s, 2_400_100, 2_000_000) == 450_085
+    assert planner.us.taxable_social_security(s, 3_000_000, 2_000_000) == 960_000  // 4,500 + 85% of 6,000 = 9,600
+    assert planner.us.taxable_social_security(s, 10_000_000, 2_000_000) == 1_700_000 // capped at 85% of 20,000
+    // HOH uses the same thresholds as Single
+    let h = planner.core.FilingStatus.HeadOfHousehold
+    assert planner.us.taxable_social_security(h, 2_000_000, 2_000_000) == 250_000
+}
+
+test "social security tiers mfj" {
+    let m = planner.core.FilingStatus.MarriedFilingJointly
+    assert planner.us.taxable_social_security(m, 2_000_000, 2_000_000) == 0         // PI 30,000 <= 32,000
+    assert planner.us.taxable_social_security(m, 2_500_000, 2_000_000) == 150_000   // PI 35,000 -> 50% of 3,000
+    assert planner.us.taxable_social_security(m, 3_000_000, 4_000_000) == 1_110_000 // PI 50,000 -> 6,000 + 85% of 6,000
+    assert planner.us.taxable_social_security(m, 10_000_000, 4_000_000) == 3_400_000 // capped at 85% of 40,000
+    assert planner.us.taxable_social_security(m, 0, 0) == 0
+}
+
+test "social security settled into tax" {
+    // Single: other ordinary 30,000 + SS 20,000 -> taxable SS 9,600
+    // AGI 39,600; taxable 23,500; tax = 1,240 + 12% of 11,100 = 2,572
+    let r = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 3_000_000, social_security_cents: 2_000_000 })
+    assert r.taxable_social_security_cents == 960_000
+    assert r.agi_cents == 3_960_000
+    assert r.taxable_income_cents == 2_350_000
+    assert r.federal_income_tax_cents == 257_200
+    assert r.total_tax_cents == 257_200
+    assert r.gross_income_cents == 5_000_000
+    assert (r.effective_rate - 0.05144).abs() < 1e-9
+
+    // Nothing taxable when provisional income is below base1
+    let z = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 1_000_000, social_security_cents: 2_000_000 })
+    assert z.taxable_social_security_cents == 0
+    assert z.agi_cents == 1_000_000
+}
+
+// --- Preferential rates: 0/15/20% stacked on ordinary taxable income (IRC 1(h)) ---------
+// 2026 breakpoints (Rev. Proc. 2025-32 section 4.03):
+// Single 49,450 / 545,500; MFJ 98,900 / 613,700; HOH 66,200 / 579,600.
+
+test "ltcg stacks on ordinary taxable income" {
+    // Single: ordinary 60,000, LTCG 30,000 -> AGI 90,000, taxable 73,900
+    // ordinary taxable 43,900; gains: 49,450 - 43,900 = 5,550 at 0%, 24,450 at 15%
+    let r = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 6_000_000, realized_ltcg_cents: 3_000_000 })
+    assert r.agi_cents == 9_000_000
+    assert r.taxable_income_cents == 7_390_000
+    assert r.ordinary_taxable_income_cents == 4_390_000
+    assert r.preferential_taxable_income_cents == 3_000_000
+    assert r.capital_gains_tax_cents == 366_750
+    assert r.federal_income_tax_cents == 502_000
+    assert r.marginal_rate == 0.12
+    assert r.total_tax_cents == 868_750
+}
+
+test "ltcg fully in 0 percent band" {
+    // ordinary 30,000, LTCG 30,000 -> taxable 43,900; ordinary taxable 13,900; all 30,000 gains in 0% band
+    let r = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 3_000_000, realized_ltcg_cents: 3_000_000 })
+    assert r.ordinary_taxable_income_cents == 1_390_000
+    assert r.capital_gains_tax_cents == 0
+    assert r.federal_income_tax_cents == 142_000
+}
+
+test "ltcg in 20 percent band" {
+    // Single: ordinary 600,000, LTCG 100,000 -> taxable 683,900; ordinary taxable 583,900 (> 545,500)
+    // ordinary tax: 58,448 + 35% of 327,675 = 173,134.25; gains all at 20% = 20,000
+    let r = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 60_000_000, realized_ltcg_cents: 10_000_000 })
+    assert r.ordinary_taxable_income_cents == 58_390_000
+    assert r.federal_income_tax_cents == 17_313_425
+    assert r.capital_gains_tax_cents == 2_000_000
+    assert r.niit_cents > 0
+    assert r.marginal_rate == 0.35
+}
+
+test "mfj gains split across zero 15 and 20 bands" {
+    // MFJ: ordinary 100,000, LTCG 600,000 -> AGI 700,000, taxable 667,800
+    // ordinary taxable 67,800; zero band to 98,900 -> 31,100 at 0%; 15% band to 613,700 ->
+    // 613,700 - 67,800 - 31,100 = 514,800 at 15%; rest 54,100 at 20% -> 77,220 + 10,820 = 88,040
+    let r = planner.us.settle(planner.us.TaxFacts { filing_status: .MarriedFilingJointly, other_ordinary_income_cents: 10_000_000, realized_ltcg_cents: 60_000_000 })
+    assert r.taxable_income_cents == 66_780_000
+    assert r.ordinary_taxable_income_cents == 6_780_000
+    assert r.preferential_taxable_income_cents == 60_000_000
+    assert r.capital_gains_tax_cents == 8_804_000
+}
+
+test "qualified dividends use preferential rates and standard deduction offsets ordinary first" {
+    // Single qualified dividends only: 60,000 -> taxable 43,900, all at 0%
+    let a = planner.us.settle(planner.us.TaxFacts { qualified_dividends_cents: 6_000_000 })
+    assert a.taxable_income_cents == 4_390_000
+    assert a.ordinary_taxable_income_cents == 0
+    assert a.preferential_taxable_income_cents == 4_390_000
+    assert a.capital_gains_tax_cents == 0
+    assert a.federal_income_tax_cents == 0
+    assert a.marginal_rate == 0.0
+
+    // Dividends smaller than the standard deduction produce no taxable income
+    let b = planner.us.settle(planner.us.TaxFacts { qualified_dividends_cents: 1_000_000 })
+    assert b.taxable_income_cents == 0
+    assert b.federal_income_tax_cents == 0
+    assert b.capital_gains_tax_cents == 0
+
+    // Ordinary 30,000 + qualified dividends 20,000: AGI 50,000, taxable 33,900,
+    // ordinary taxable 13,900, gains 20,000 all in 0% band; ordinary tax 1,420
+    let c = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 3_000_000, qualified_dividends_cents: 2_000_000 })
+    assert c.ordinary_taxable_income_cents == 1_390_000
+    assert c.preferential_taxable_income_cents == 2_000_000
+    assert c.capital_gains_tax_cents == 0
+    assert c.federal_income_tax_cents == 142_000
+
+    // Ordinary 60,000 + qualified dividends 20,000: taxable 63,900; ordinary taxable 43,900;
+    // 5,550 of dividends at 0%, 14,450 at 15% = 2,167.50
+    let d = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 6_000_000, qualified_dividends_cents: 2_000_000 })
+    assert d.capital_gains_tax_cents == 216_750
+    assert d.federal_income_tax_cents == 502_000
+}
+
+// --- Net Investment Income Tax (IRC 1411: 3.8% on lesser of NII or MAGI over threshold) --
+// Thresholds fixed: $200,000 Single/HOH, $250,000 MFJ.
+
+test "niit" {
+    // Single: interest 150,000 + qualified dividends 100,000 -> MAGI 250,000, NII 250,000
+    // base = min(250,000, 250,000 - 200,000 = 50,000) -> 3.8% = 1,900
+    let a = planner.us.settle(planner.us.TaxFacts { interest_and_nonqualified_dividends_cents: 15_000_000, qualified_dividends_cents: 10_000_000 })
+    assert a.niit_cents == 190_000
+
+    // Below threshold: interest 100,000 -> 0
+    let b = planner.us.settle(planner.us.TaxFacts { interest_and_nonqualified_dividends_cents: 10_000_000 })
+    assert b.niit_cents == 0
+
+    // MFJ: interest 200,000 + other ordinary 60,000 -> MAGI 260,000, excess 10,000 -> 380
+    let c = planner.us.settle(planner.us.TaxFacts { filing_status: .MarriedFilingJointly, interest_and_nonqualified_dividends_cents: 20_000_000, other_ordinary_income_cents: 6_000_000 })
+    assert c.niit_cents == 38_000
+
+    // MFJ at the threshold exactly: MAGI 250,000 -> 0
+    let d = planner.us.settle(planner.us.TaxFacts { filing_status: .MarriedFilingJointly, interest_and_nonqualified_dividends_cents: 20_000_000, other_ordinary_income_cents: 5_000_000 })
+    assert d.agi_cents == 25_000_000
+    assert d.niit_cents == 0
+
+    // Lesser-of test: LTCG 300,000 -> NII 300,000, excess 100,000 -> 3.8% of 100,000 = 3,800
+    let e = planner.us.settle(planner.us.TaxFacts { realized_ltcg_cents: 30_000_000 })
+    assert e.niit_cents == 380_000
+
+    // HOH threshold is 200,000
+    let f = planner.us.settle(planner.us.TaxFacts { filing_status: .HeadOfHousehold, interest_and_nonqualified_dividends_cents: 30_000_000 })
+    assert f.niit_cents == 380_000
+}
+
+// --- Capital loss rules (IRC 1211(b): $3,000 limit; IRC 1212(b): unlimited carryover) -----
+
+test "capital loss carryover" {
+    // Carry-in 5,000 against ordinary 60,000: deduct 3,000, carry out 2,000
+    // AGI 57,000; taxable 40,900; tax = 1,240 + 12% of 28,500 = 4,660
+    let a = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 6_000_000, capital_loss_carryover_in_cents: 500_000 })
+    assert a.agi_cents == 5_700_000
+    assert a.taxable_income_cents == 4_090_000
+    assert a.federal_income_tax_cents == 466_000
+    assert a.capital_loss_carryover_out_cents == 200_000
+
+    // Carry-in 20,000, ST gain 5,000 -> net loss 15,000: deduct 3,000, carry out 12,000
+    let b = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 6_000_000, realized_stcg_cents: 500_000, capital_loss_carryover_in_cents: 2_000_000 })
+    assert b.agi_cents == 5_700_000
+    assert b.capital_loss_carryover_out_cents == 1_200_000
+    assert b.federal_income_tax_cents == 466_000
+
+    // Carry-in 2,500 fully deducted: ordinary 20,000 -> AGI 17,500, taxable 1,400, tax 140
+    let c = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 2_000_000, capital_loss_carryover_in_cents: 250_000 })
+    assert c.agi_cents == 1_750_000
+    assert c.taxable_income_cents == 140_000
+    assert c.federal_income_tax_cents == 14_000
+    assert c.capital_loss_carryover_out_cents == 0
+
+    // LT gain 10,000 vs carry-in 15,000 -> net LT loss 5,000: deduct 3,000, carry out 2,000
+    let d = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 3_000_000, realized_ltcg_cents: 1_000_000, capital_loss_carryover_in_cents: 1_500_000 })
+    assert d.agi_cents == 2_700_000
+    assert d.taxable_income_cents == 1_090_000
+    assert d.federal_income_tax_cents == 109_000
+    assert d.capital_loss_carryover_out_cents == 200_000
+    assert d.preferential_taxable_income_cents == 0
+}
+
+test "capital loss netting between short and long term" {
+    // ST loss 2,000 offsets LT gain 10,000 -> net LT gain 8,000 (preferential)
+    // ordinary 30,000: AGI 38,000, taxable 21,900, ordinary taxable 13,900
+    let a = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 3_000_000, realized_ltcg_cents: 1_000_000, realized_stcg_cents: -200_000 })
+    assert a.agi_cents == 3_800_000
+    assert a.ordinary_taxable_income_cents == 1_390_000
+    assert a.preferential_taxable_income_cents == 800_000
+    assert a.capital_gains_tax_cents == 0
+    assert a.federal_income_tax_cents == 142_000
+    assert a.capital_loss_carryover_out_cents == 0
+
+    // LT loss 2,000 offsets ST gain 10,000 -> net ST gain 8,000 (ordinary)
+    // ordinary 15,000: AGI 23,000, taxable 6,900, tax 690
+    let b = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 1_500_000, realized_ltcg_cents: -200_000, realized_stcg_cents: 1_000_000 })
+    assert b.agi_cents == 2_300_000
+    assert b.taxable_income_cents == 690_000
+    assert b.preferential_taxable_income_cents == 0
+    assert b.federal_income_tax_cents == 69_000
+    assert b.capital_loss_carryover_out_cents == 0
+}
+
+test "niit with capital loss carryover" {
+    // Interest 250,000 and LT loss 50,000 -> deduct 3,000 against ordinary; carry out 47,000
+    // AGI 247,000; NII 250,000; excess over 200,000 = 47,000 -> NIIT 3.8% = 1,786
+    let r = planner.us.settle(planner.us.TaxFacts { interest_and_nonqualified_dividends_cents: 25_000_000, realized_ltcg_cents: -5_000_000 })
+    assert r.agi_cents == 24_700_000
+    assert r.capital_loss_carryover_out_cents == 4_700_000
+    assert r.niit_cents == 178_600
+}
+
+// --- Payroll taxes (IRC 3101; 2026 wage base $184,500 per SSA) ---------------------------
+
+test "fica and additional medicare" {
+    // wages 200,000: 6.2% of 184,500 = 11,439 + 1.45% of 200,000 = 2,900 -> 14,339
+    let a = planner.us.settle(planner.us.TaxFacts { wages_cents: 20_000_000 })
+    assert a.payroll_tax_cents == 1_433_900
+    assert a.niit_cents == 0
+
+    // wages 300,000: 11,439 + 4,350 + 0.9% of 100,000 (900) = 16,689
+    let b = planner.us.settle(planner.us.TaxFacts { wages_cents: 30_000_000 })
+    assert b.payroll_tax_cents == 1_668_900
+
+    // MFJ wages 300,000: additional medicare threshold 250,000 -> 0.9% of 50,000 = 450 -> 16,239
+    let c = planner.us.settle(planner.us.TaxFacts { filing_status: .MarriedFilingJointly, wages_cents: 30_000_000 })
+    assert c.payroll_tax_cents == 1_623_900
+
+    // HOH uses the 200,000 threshold
+    let d = planner.us.settle(planner.us.TaxFacts { filing_status: .HeadOfHousehold, wages_cents: 30_000_000 })
+    assert d.payroll_tax_cents == 1_668_900
+
+    // No wages -> no payroll tax even with large withdrawals
+    let e = planner.us.settle(planner.us.TaxFacts { tax_deferred_withdrawals_cents: 30_000_000 })
+    assert e.payroll_tax_cents == 0
+}
+
+test "pre-tax deferrals reduce income tax but not FICA" {
+    // wages 100,000, deferrals 10,000: taxable wages 90,000, AGI 90,000, taxable 73,900
+    // ordinary tax: 1,240 + 12% of 38,000 = 4,560; + 22% of 23,500 = 5,170 -> 10,970
+    // FICA on gross 100,000: 6,200 + 1,450 = 7,650
+    let r = planner.us.settle(planner.us.TaxFacts { wages_cents: 10_000_000, pre_tax_deferrals_cents: 1_000_000 })
+    assert r.agi_cents == 9_000_000
+    assert r.taxable_income_cents == 7_390_000
+    assert r.federal_income_tax_cents == 1_097_000
+    assert r.payroll_tax_cents == 765_000
+    assert r.marginal_rate == 0.22
+    assert r.gross_income_cents == 10_000_000
+}
+
+test "withholding, state placeholder and effective rate" {
+    // wages 100,000, state 5%, withholding 10,000: taxable 83,900
+    // federal 13,170; state 5% of 83,900 = 4,195; FICA 7,650; total 25,015
+    // net due = 25,015 - 10,000 = 15,015; effective = 25,015 / 100,000 = 0.25015
+    let r = planner.us.settle(planner.us.TaxFacts { wages_cents: 10_000_000, withholding_cents: 1_000_000, state_tax_rate: 0.05 })
+    assert r.federal_income_tax_cents == 1_317_000
+    assert r.state_tax_cents == 419_500
+    assert r.payroll_tax_cents == 765_000
+    assert r.total_tax_cents == 2_501_500
+    assert r.net_tax_due_cents == 1_501_500
+    assert r.withholding_cents == 1_000_000
+    assert (r.effective_rate - 0.25015).abs() < 1e-9
+    assert r.gross_income_cents == 10_000_000
+    assert r.agi_cents == 10_000_000
+
+    // State placeholder excludes taxable Social Security:
+    // other ordinary 30,000 + SS 20,000 -> taxable SS 9,600, taxable income 23,500,
+    // state base = 23,500 - 9,600 = 13,900 -> 5% = 695
+    let s = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 3_000_000, social_security_cents: 2_000_000, state_tax_rate: 0.05 })
+    assert s.taxable_social_security_cents == 960_000
+    assert s.taxable_income_cents == 2_350_000
+    assert s.state_tax_cents == 69_500
+    assert s.total_tax_cents == 326_700  // 2,572 federal + 695 state
+}
+
+test "early penalty is carried into total" {
+    // ordinary 20,000 -> taxable 3,900 -> 10% = 390; early penalty 1,000 -> total 1,390
+    let r = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 2_000_000, early_penalty_cents: 100_000 })
+    assert r.federal_income_tax_cents == 39_000
+    assert r.early_penalty_cents == 100_000
+    assert r.total_tax_cents == 139_000
+    assert r.net_tax_due_cents == 139_000
+}
+
+// --- Indexing (thresholds x inflation_index, rounded to the nearest dollar) ---------------
+
+test "indexing standard deduction, brackets, thresholds" {
+    assert planner.us.standard_deduction(.Single, 1.0) == 1_610_000
+    assert planner.us.standard_deduction(.Single, 1.25) == 2_012_500
+    assert planner.us.standard_deduction(.MarriedFilingJointly, 1.25) == 4_025_000
+    // 24,150 x 1.25 = 30,187.50 -> ties away from zero -> 30,188
+    assert planner.us.standard_deduction(.HeadOfHousehold, 1.25) == 3_018_800
+
+    // Single other ordinary 100,000 at index 1.25:
+    // standard deduction 20,125; taxable 79,875; thresholds 15,500 / 63,000 / 132,125
+    // tax = 1,550 + 12% of 47,500 (5,700) + 22% of 16,875 (3,712.50) = 10,962.50
+    let r = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 10_000_000, inflation_index: 1.25 })
+    assert r.standard_deduction_cents == 2_012_500
+    assert r.taxable_income_cents == 7_987_500
+    assert r.federal_income_tax_cents == 1_096_250
+    assert r.marginal_rate == 0.22
+
+    // Non-positive index falls back to 1.0
+    let z = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 10_000_000, inflation_index: 0.0 })
+    assert z.standard_deduction_cents == 1_610_000
+    assert z.federal_income_tax_cents == 1_317_000
+}
+
+test "indexing wage base and ltcg thresholds" {
+    // Wage base 184,500 x 1.1 = 202,950; wages 300,000:
+    // 6.2% of 202,950 = 12,582.90 + 1.45% of 300,000 = 4,350 + 0.9% of 100,000 = 900 -> 17,832.90
+    let a = planner.us.settle(planner.us.TaxFacts { wages_cents: 30_000_000, inflation_index: 1.1 })
+    assert a.payroll_tax_cents == 1_783_290
+
+    // Single LTCG zero-rate threshold 49,450 x 1.25 = 61,812.50 -> rounded up to 61,813
+    // ordinary 60,000 + LTCG 30,000: std 20,125; taxable 69,875; ordinary taxable 39,875;
+    // zero band = 61,813 - 39,875 = 21,938; 15% on 8,062 = 1,209.30
+    let b = planner.us.settle(planner.us.TaxFacts { other_ordinary_income_cents: 6_000_000, realized_ltcg_cents: 3_000_000, inflation_index: 1.25 })
+    assert b.ordinary_taxable_income_cents == 3_987_500
+    assert b.capital_gains_tax_cents == 120_930
+}
+
+// --- RMDs (SECURE 2.0 section 107; Pub 590-B (2025) Appendix B Table III) ----------------
+
+test "rmd start age" {
+    assert planner.us.rmd_start_age(1950) == 73
+    assert planner.us.rmd_start_age(1959) == 73
+    assert planner.us.rmd_start_age(1960) == 75
+    assert planner.us.rmd_start_age(1965) == 75
+    assert planner.us.rmd_start_age(2000) == 75
+}
+
+test "rmd divisor table" {
+    assert planner.us.rmd_divisor(0) == 0.0
+    assert planner.us.rmd_divisor(72) == 0.0
+    assert planner.us.rmd_divisor(73) == 26.5
+    assert planner.us.rmd_divisor(74) == 25.5
+    assert planner.us.rmd_divisor(75) == 24.6
+    assert planner.us.rmd_divisor(80) == 20.2
+    assert planner.us.rmd_divisor(85) == 16.0
+    assert planner.us.rmd_divisor(90) == 12.2
+    assert planner.us.rmd_divisor(95) == 8.9
+    assert planner.us.rmd_divisor(100) == 6.4
+    assert planner.us.rmd_divisor(110) == 3.5
+    assert planner.us.rmd_divisor(115) == 2.9
+    assert planner.us.rmd_divisor(119) == 2.3
+    assert planner.us.rmd_divisor(120) == 2.0
+    assert planner.us.rmd_divisor(125) == 2.0
+}
+
+test "rmd amount" {
+    // $1,000,000 at age 73: 1,000,000 / 26.5 = 37,735.849... -> $37,735.85
+    assert planner.us.rmd_cents(100_000_000, 73) == 3_773_585
+    // at 80: 1,000,000 / 20.2 = 49,504.950... -> $49,504.95
+    assert planner.us.rmd_cents(100_000_000, 80) == 4_950_495
+    // at 120+: half the balance
+    assert planner.us.rmd_cents(100_000_000, 120) == 50_000_000
+    // below 73: none
+    assert planner.us.rmd_cents(100_000_000, 72) == 0
+    assert planner.us.rmd_cents(100_000_000, 60) == 0
+}
+
+// --- Contribution limits (IRS Notice 2025-67; HSA Rev. Proc. 2025-19) -------------------
+
+test "elective deferral limits with catch-ups" {
+    let k = planner.core.AccountKind.Traditional401k
+    let r = planner.core.AccountKind.Roth401k
+    let b = planner.core.AccountKind.Traditional403b
+    assert planner.us.contribution_limit(k, 40, 2026, 1.0) == 2_450_000
+    assert planner.us.contribution_limit(k, 49, 2026, 1.0) == 2_450_000
+    assert planner.us.contribution_limit(k, 50, 2026, 1.0) == 3_250_000   // +8,000 catch-up
+    assert planner.us.contribution_limit(k, 59, 2026, 1.0) == 3_250_000
+    assert planner.us.contribution_limit(k, 60, 2026, 1.0) == 3_575_000   // +11,250 super catch-up
+    assert planner.us.contribution_limit(k, 63, 2026, 1.0) == 3_575_000
+    assert planner.us.contribution_limit(k, 64, 2026, 1.0) == 3_250_000   // back to normal catch-up
+    assert planner.us.contribution_limit(r, 50, 2026, 1.0) == 3_250_000
+    assert planner.us.contribution_limit(r, 62, 2026, 1.0) == 3_575_000
+    assert planner.us.contribution_limit(b, 45, 2026, 1.0) == 2_450_000
+    // indexing: 24,500 x 1.1 = 26,950; age 50: + 8,000 x 1.1 = 8,800 -> 35,750
+    assert planner.us.contribution_limit(k, 40, 2031, 1.1) == 2_695_000
+    assert planner.us.contribution_limit(k, 50, 2031, 1.1) == 3_575_000
+}
+
+test "ira and hsa limits" {
+    let ira = planner.core.AccountKind.TraditionalIra
+    let roth = planner.core.AccountKind.RothIra
+    let hsa = planner.core.AccountKind.Hsa
+    assert planner.us.contribution_limit(ira, 49, 2026, 1.0) == 750_000
+    assert planner.us.contribution_limit(ira, 50, 2026, 1.0) == 860_000   // +1,100
+    assert planner.us.contribution_limit(roth, 55, 2026, 1.0) == 860_000
+    assert planner.us.contribution_limit(hsa, 54, 2026, 1.0) == 440_000
+    assert planner.us.contribution_limit(hsa, 55, 2026, 1.0) == 540_000   // +1,000 statutory
+    assert planner.us.contribution_limit(hsa, 70, 2026, 1.0) == 540_000
+    // family coverage is exposed through hsa_limit
+    assert planner.us.hsa_limit(40, true, 1.0) == 875_000
+    assert planner.us.hsa_limit(55, true, 1.0) == 975_000
+    // kinds with no US statutory contribution limit
+    assert planner.us.contribution_limit(.Savings, 40, 2026, 1.0) == 0
+    assert planner.us.contribution_limit(.TaxableBrokerage, 40, 2026, 1.0) == 0
+    assert planner.us.contribution_limit(.Rrsp, 40, 2026, 1.0) == 0
+}
+
+test "415c and catch-up helpers" {
+    assert planner.us.section_415c_limit(1.0) == 7_200_000
+    assert planner.us.section_415c_limit(1.1) == 7_920_000
+    assert planner.us.catch_up_limit(49, 1.0) == 0
+    assert planner.us.catch_up_limit(50, 1.0) == 800_000
+    assert planner.us.catch_up_limit(60, 1.0) == 1_125_000
+    assert planner.us.catch_up_limit(64, 1.0) == 800_000
+}
+
+// --- Early-withdrawal additional-tax rates (IRC 72(t), 223(f)(4)) ------------------------
+
+test "early withdrawal penalty rates" {
+    assert planner.us.early_penalty_rate(.Traditional401k, 59) == 0.10
+    assert planner.us.early_penalty_rate(.Traditional401k, 60) == 0.0
+    assert planner.us.early_penalty_rate(.Traditional403b, 30) == 0.10
+    assert planner.us.early_penalty_rate(.TraditionalIra, 59) == 0.10
+    assert planner.us.early_penalty_rate(.TraditionalIra, 60) == 0.0
+    assert planner.us.early_penalty_rate(.Roth401k, 40) == 0.10
+    assert planner.us.early_penalty_rate(.Roth403b, 59) == 0.10
+    assert planner.us.early_penalty_rate(.RothIra, 59) == 0.10
+    assert planner.us.early_penalty_rate(.RothIra, 60) == 0.0
+    assert planner.us.early_penalty_rate(.Hsa, 64) == 0.20
+    assert planner.us.early_penalty_rate(.Hsa, 65) == 0.0
+    // no early-withdrawal additional tax on these
+    assert planner.us.early_penalty_rate(.TaxableBrokerage, 30) == 0.0
+    assert planner.us.early_penalty_rate(.Savings, 30) == 0.0
+    assert planner.us.early_penalty_rate(.NonRegistered, 30) == 0.0
+    assert planner.us.early_penalty_rate(.Rrsp, 40) == 0.0
+    assert planner.us.early_penalty_rate(.Tfsa, 40) == 0.0
+    assert planner.us.early_penalty_rate(.Lira, 50) == 0.0
+    assert planner.us.early_penalty_rate(.Fhsa, 30) == 0.0
+}
+
+test "rules id" {
+    assert planner.us.RULES_YEAR == 2026
+    assert planner.us.rules_id() == "us-federal-2026.v1"
+}
