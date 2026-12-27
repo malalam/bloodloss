@@ -39,6 +39,13 @@ pub fn validate(plan: Plan) -> Vec<Issue> {
     if primary.oas_amount_at_65_cents < 0 {
         issues.push(issue("members[0].oas_amount_at_65_cents", "OAS amount cannot be negative"))
     }
+    // US Social Security fields (ignored for Canadian plans; defaults are valid).
+    if primary.ss_amount_at_fra_cents < 0 {
+        issues.push(issue("members[0].ss_amount_at_fra_cents", "Social Security amount cannot be negative"))
+    }
+    if primary.ss_claim_age < 62 || primary.ss_claim_age > 70 {
+        issues.push(issue("members[0].ss_claim_age", "Social Security claim age must be between 62 and 70"))
+    }
     if primary.oas_start_age < 65 || primary.oas_start_age > 70 {
         issues.push(issue("members[0].oas_start_age", "OAS start age must be between 65 and 70"))
     }

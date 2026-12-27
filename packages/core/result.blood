@@ -39,6 +39,37 @@ pub struct AccountYear {
     pub realized_gains_cents: i64 = 0,
 }
 
+/// Statutory contribution-limit groups that can be exceeded (FR-027/137).
+@derive(Copy, Eq, Show, std.Json)
+pub enum LimitKind {
+    /// US 402(g) elective deferrals: 401(k)/403(b) and their Roth variants (shared limit).
+    ElectiveDeferral,
+    /// US IRA: traditional + Roth IRA (shared limit).
+    Ira,
+    /// US HSA.
+    Hsa,
+    /// Canada RRSP / Employer RRSP dollar limit.
+    Rrsp,
+    /// Canada TFSA dollar limit.
+    Tfsa,
+    /// Canada FHSA annual limit.
+    Fhsa,
+}
+
+/// One contribution-limit overage in a tax year (FR-027/137): the UI warns; the projection
+/// keeps the plan's inputs as entered (contributions are never silently truncated).
+@derive(Show, std.Json)
+pub struct LimitBreach {
+    /// Representative account id of the limit group (its first enabled account).
+    pub account_id: str = "",
+    pub limit_kind: LimitKind = .ElectiveDeferral,
+    /// Statutory annual limit for the group this tax year (cents, indexed; the RRSP dollar
+    /// limit for Canada — the 18%-of-earned-income cap is enforced on Unlimited rules only).
+    pub limit_cents: i64 = 0,
+    /// Employee contributions made to the group this tax year (employer money excluded).
+    pub contributed_cents: i64 = 0,
+}
+
 /// One simulated year's row. `age` is the primary member's age at the end of the year.
 ///
 /// Column definitions (filled by planner.engine; confirmed by the lead):
@@ -88,6 +119,9 @@ pub struct YearRow {
     /// Savings rate for the year (FR-048): contributions to accounts (employee + employer +
     /// leftover saved) / income received (`income_cents`); 0 when income is 0.
     pub savings_rate: f64 = 0.0,
+    /// Contribution-limit overages for the year (FR-027/137); empty when every statutory
+    /// limit group is within its limit.
+    pub limit_breaches: Vec<LimitBreach> = [],
     /// Withdrawal rate for the year (FR-048): withdrawals / reconstructed beginning-of-year
     /// portfolio (closing balance - contributions - growth + withdrawals); 0 when that
     /// opening portfolio is not positive.

@@ -1794,3 +1794,169 @@ test "glide path end age at start age applies the target at once" {
     let proj = planner.engine.project_fixed(plan)
     assert absdiff(proj.rows[0].accounts[0].growth_cents, 4_000_000) <= 20
 }
+
+// =============================================================================================
+// FR-027/137 contribution-limit overage warnings + FR-035/103 US Social Security claiming
+// =============================================================================================
+
+// US: full year 2026 (age 36, salary 120,000/yr). 401(k) DollarAmount 30,000/yr exceeds the
+// 2026 elective deferral limit 24,500 (2,450,000c): one ElectiveDeferral breach; the plan is
+// still projected as entered (contributions 3,000,000).
+test "contribution limit breach us elective deferral" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: 37, salary_cents: 12_000_000 }],
+        accounts: [planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k }],
+        contribution_rules: [planner.core.ContributionRule { id: "r", account_id: "k", rank: 1, amount: .DollarAmount { cents: 3_000_000 } }],
+        leftover: .Spend,
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let r = proj.rows[0]
+    assert r.accounts[0].contributions_cents == 3_000_000
+    assert r.limit_breaches.len() == 1
+    let b = r.limit_breaches[0]
+    assert b.limit_kind == .ElectiveDeferral
+    assert b.account_id == "k"
+    assert b.limit_cents == 2_450_000
+    assert b.contributed_cents == 3_000_000
+}
+
+// Shared groups: 401(k) 20,000/yr + Roth 401(k) 10,000/yr share the 402(g) limit -> one
+// ElectiveDeferral breach of 3,000,000 against 2,450,000. Within-limit rules produce none.
+test "contribution limit breach shared group and clean case" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: 37, salary_cents: 12_000_000 }],
+        accounts: [
+            planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k },
+            planner.core.Account { id: "rk", name: "Roth 401(k)", kind: .Roth401k },
+        ],
+        contribution_rules: [
+            planner.core.ContributionRule { id: "r1", account_id: "k", rank: 1, amount: .DollarAmount { cents: 2_000_000 } },
+            planner.core.ContributionRule { id: "r2", account_id: "rk", rank: 2, amount: .DollarAmount { cents: 1_000_000 } },
+        ],
+        leftover: .Spend,
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let r = proj.rows[0]
+    assert r.limit_breaches.len() == 1
+    assert r.limit_breaches[0].limit_kind == .ElectiveDeferral
+    assert r.limit_breaches[0].account_id == "k"
+    assert r.limit_breaches[0].contributed_cents == 3_000_000
+    let clean = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: 37, salary_cents: 12_000_000 }],
+        accounts: [
+            planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k },
+            planner.core.Account { id: "h", name: "HSA", kind: .Hsa },
+        ],
+        contribution_rules: [
+            planner.core.ContributionRule { id: "r1", account_id: "k", rank: 1, amount: .DollarAmount { cents: 1_200_000 } },
+            planner.core.ContributionRule { id: "r2", account_id: "h", rank: 2, amount: .DollarAmount { cents: 400_000 } },
+        ],
+        leftover: .Spend,
+        market: zero_market(),
+    }
+    let clean_proj = planner.engine.project_fixed(clean)
+    assert clean_proj.rows[0].limit_breaches.len() == 0
+    // HSA 5,000/yr exceeds the 2026 self-only limit 4,400 (440,000c).
+    let hsa = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: 37, salary_cents: 12_000_000 }],
+        accounts: [planner.core.Account { id: "h", name: "HSA", kind: .Hsa }],
+        contribution_rules: [planner.core.ContributionRule { id: "r1", account_id: "h", rank: 1, amount: .DollarAmount { cents: 500_000 } }],
+        leftover: .Spend,
+        market: zero_market(),
+    }
+    let hp = planner.engine.project_fixed(hsa)
+    assert hp.rows[0].limit_breaches.len() == 1
+    assert hp.rows[0].limit_breaches[0].limit_kind == .Hsa
+    assert hp.rows[0].limit_breaches[0].limit_cents == 440_000
+    assert hp.rows[0].limit_breaches[0].contributed_cents == 500_000
+}
+
+// Canada: TFSA 8,000/yr exceeds the 2026 TFSA dollar limit 7,000 (700,000c); RRSP 20,000/yr
+// is below the 33,810 RRSP dollar limit -> only one breach (Tfsa).
+test "contribution limit breach canada tfsa" {
+    let plan = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: 37, salary_cents: 12_000_000, province: .Ontario }],
+        accounts: [
+            planner.core.Account { id: "r", name: "RRSP", kind: .Rrsp },
+            planner.core.Account { id: "t", name: "TFSA", kind: .Tfsa },
+        ],
+        contribution_rules: [
+            planner.core.ContributionRule { id: "r1", account_id: "r", rank: 1, amount: .DollarAmount { cents: 2_000_000 } },
+            planner.core.ContributionRule { id: "r2", account_id: "t", rank: 2, amount: .DollarAmount { cents: 800_000 } },
+        ],
+        leftover: .Spend,
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let r = proj.rows[0]
+    assert r.limit_breaches.len() == 1
+    assert r.limit_breaches[0].limit_kind == .Tfsa
+    assert r.limit_breaches[0].account_id == "t"
+    assert r.limit_breaches[0].limit_cents == 700_000
+    assert r.limit_breaches[0].contributed_cents == 800_000
+}
+
+// US Social Security from the member's PIA at FRA, claim age and kind via planner.us:
+//  - RetiredWorker, PIA 24,000/yr (2,400,000c), member born 1961 (FRA 67), claims at 65:
+//    factor 1 - 5/9% x 24 = 0.866667 -> 2,080,000/yr from 2026; provisional income
+//    0.5 x 2,080,000 = 1,040,000 < 2,500,000 -> 0% taxable, no tax.
+test "social security retired worker claim at 65" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 66, ss_amount_at_fra_cents: 2_400_000, ss_claim_age: 65, ss_benefit_kind: .RetiredWorker }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let r = proj.rows[0]
+    assert r.income_cents == 2_080_000
+    assert r.taxes.ss_taxable_cents == 0
+    assert r.taxes.total_tax_cents == 0
+}
+
+//  - Claim at 70 (born 1961, FRA 67): +2/3% per month for 36 months = +24% -> 2,976,000/yr.
+//    Member born 1961-01 claims at 70: no benefit in 2026-2030 (ages 65-69), 2,976,000 at 70.
+test "social security delayed claim starts at 70" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 72, ss_amount_at_fra_cents: 2_400_000, ss_claim_age: 70, ss_benefit_kind: .RetiredWorker }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 7
+    assert proj.rows[4].year == 2030 && proj.rows[4].age == 69 && proj.rows[4].income_cents == 0
+    assert proj.rows[5].year == 2031 && proj.rows[5].age == 70
+    assert proj.rows[5].income_cents == 2_976_000
+    assert proj.rows[5].taxes.gross_income_cents == 2_976_000
+}
+
+//  - Spouse benefit (gross, no dual-entitlement offset): 50% of the worker's PIA 2,400,000 =
+//    1,200,000 at the claimant's FRA (born 1959, claim 67, age 67 in 2026).
+//  - Survivor benefit: deceased benefit base 2,400,000, claimant born 1966 (survivor FRA 67),
+//    claims at 60 -> factor 0.715 -> 1,716,000.
+test "social security spousal and survivor benefits" {
+    let spouse = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1959, birth_month: 1, retirement_age: 65, life_expectancy: 68, ss_amount_at_fra_cents: 2_400_000, ss_claim_age: 67, ss_benefit_kind: .Spouse }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let ps = planner.engine.project_fixed(spouse)
+    assert ps.rows[0].income_cents == 1_200_000
+    let survivor = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1966, birth_month: 1, retirement_age: 65, life_expectancy: 62, ss_amount_at_fra_cents: 2_400_000, ss_claim_age: 60, ss_benefit_kind: .Survivor }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let pv = planner.engine.project_fixed(survivor)
+    assert pv.rows[0].income_cents == 1_716_000
+}

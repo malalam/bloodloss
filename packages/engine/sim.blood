@@ -1000,6 +1000,46 @@ fn apply_leftover(mut st: Sim, plan: planner.core.Plan, amount: i64) {
     }
 }
 
+/// FR-027/137 contribution-limit overage warnings: for each statutory group of the plan's
+/// country (US: ElectiveDeferral 401k/403b+Roth, Ira, Hsa; CA: Rrsp, Tfsa, Fhsa) compare the
+/// year's employee contributions (employer money and leftover savings excluded) with
+/// planner.<us|ca>.contribution_limit for a representative kind at the age attained in the
+/// year. The projection keeps the inputs as entered; the returned breaches are informational.
+fn contribution_limit_breaches(st: Sim, plan: planner.core.Plan, year: i32) -> Vec<planner.core.LimitBreach> {
+    let out: Vec<planner.core.LimitBreach> = Vec.with_capacity(3)
+    let age_year = primary_age_year(plan, year)
+    let tax_infl = std.f64.pow(1.0 + plan.market.inflation, (year - rules_year(plan)).to_f64())
+    for grp in 1..=3u8 {
+        let rep_kind: planner.core.AccountKind = match plan.country {
+            .Us => match grp { 1 => .Traditional401k, 2 => .TraditionalIra, _ => .Hsa },
+            .Ca => match grp { 1 => .Rrsp, 2 => .Tfsa, _ => .Fhsa },
+        }
+        let limit_kind: planner.core.LimitKind = match plan.country {
+            .Us => match grp { 1 => .ElectiveDeferral, 2 => .Ira, _ => .Hsa },
+            .Ca => match grp { 1 => .Rrsp, 2 => .Tfsa, _ => .Fhsa },
+        }
+        let contributed: i64 = 0
+        let rep_id = ""
+        for a in 0..plan.accounts.len() {
+            if plan.accounts[a].disabled { continue }
+            if limit_group(plan.country, plan.accounts[a].kind) != grp { continue }
+            if rep_id.is_empty() { rep_id = plan.accounts[a].id.clone() }
+            contributed += st.slot_ytd[a].contributions
+        }
+        if contributed <= 0 { continue }
+        let limit_c = contribution_limit_for(plan, rep_kind, age_year, year, tax_infl)
+        if contributed > limit_c {
+            out.push(planner.core.LimitBreach {
+                account_id: rep_id,
+                limit_kind: limit_kind,
+                limit_cents: limit_c,
+                contributed_cents: contributed,
+            })
+        }
+    }
+    out
+}
+
 // ---------------------------------------------------------------------------------------------
 // Annual tax settlement and row capture
 // ---------------------------------------------------------------------------------------------
@@ -1124,6 +1164,7 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, 
         shortfall_cents: st.ytd.shortfall,
         spending_target_cents: st.ytd.spending_target,
         savings_rate: savings_rate,
+        limit_breaches: contribution_limit_breaches(st, plan, year),
         withdrawal_rate: withdrawal_rate,
         inflation_index: st.cpi * (1.0 + rs.inflation),
         stock_return: st.yr_stock - 1.0,
@@ -1260,6 +1301,31 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
             cash += amt
             st.ytd.income_total += amt
             st.ytd.oas += amt
+        }
+    }
+
+    // US: jurisdiction-calculated Social Security benefit (FR-035/103) from the member's
+    // amount at full retirement age, benefit kind and claiming age: the claim-age adjustment
+    // (early reduction / delayed credits; spousal / survivor factors) is planner.us's
+    // formula, indexed from the plan start (today's dollars x year CPI factor), prorated
+    // monthly from the month the member reaches the claiming age, lifelong, 100% gross
+    // benefit into facts.social_security_cents (taxed by the SS worksheet).
+    // Note: a Spouse benefit is the gross spousal amount; a dual-entitlement offset against
+    // the member's own worker benefit is not modelled (documented).
+    if plan.country == planner.core.Country.Us && plan.members.len() > 0 {
+        let m = plan.members[0]
+        if m.ss_amount_at_fra_cents > 0 && age >= m.ss_claim_age {
+            let kind = match m.ss_benefit_kind {
+                .RetiredWorker => planner.us.BenefitKind.RetiredWorker,
+                .Spouse => planner.us.BenefitKind.Spouse,
+                .Survivor => planner.us.BenefitKind.Survivor,
+            }
+            let annual_adj = planner.us.benefit_cents(kind, m.ss_amount_at_fra_cents, m.ss_claim_age, m.birth_year)
+            let annual = round_cents(annual_adj.to_f64() * st.cpi)
+            let amt = monthly_slice(annual, (month - 1).to_u64())
+            cash += amt
+            st.ytd.income_total += amt
+            st.ytd.social_security += amt
         }
     }
 

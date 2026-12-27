@@ -146,3 +146,14 @@ test "validate glide path ranges" {
     }
     assert planner.core.validate(ok).len() == 0
 }
+
+test "validate social security fields" {
+    let bad = planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 90, ss_amount_at_fra_cents: -1, ss_claim_age: 75 }
+    let issues = planner.core.validate(planner.core.Plan { members: [bad] })
+    let fields = ""
+    for i in issues { fields.push("${i.field};") }
+    assert fields.contains("members[0].ss_amount_at_fra_cents")
+    assert fields.contains("members[0].ss_claim_age")
+    let ok = planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 90, ss_amount_at_fra_cents: 2_400_000, ss_claim_age: 67 }
+    assert planner.core.validate(planner.core.Plan { members: [ok] }).len() == 0
+}

@@ -156,6 +156,11 @@ pub enum Province {
     Saskatchewan, Yukon,
 }
 
+/// US Social Security benefit kind (FR-035/103): a retired-worker benefit, a spousal benefit
+/// (gross before any dual-entitlement offset) or a survivor benefit.
+@derive(Copy, Eq, Show, std.Json)
+pub enum SsBenefitKind { RetiredWorker, Spouse, Survivor }
+
 /// A member of the household. `members[0]` is the primary member, whose age labels the arrows.
 @derive(Show, std.Json)
 pub struct Member {
@@ -181,6 +186,14 @@ pub struct Member {
     /// the OAS recovery tax settled by planner.ca.
     pub oas_amount_at_65_cents: i64 = 0,
     pub oas_start_age: u8 = 65,
+    /// US: annual Social Security benefit at full retirement age in today's dollars (the
+    /// worker's PIA for RetiredWorker, the spousal benefit for Spouse, the deceased worker's
+    /// benefit base for Survivor); 0 = none. The engine applies the claim-age adjustment via
+    /// planner.us.benefit_cents and pays it from the month the member reaches ss_claim_age.
+    pub ss_amount_at_fra_cents: i64 = 0,
+    /// US: Social Security claiming age, 62..=70.
+    pub ss_claim_age: u8 = 67,
+    pub ss_benefit_kind: SsBenefitKind = .RetiredWorker,
 }
 
 @derive(Show, std.Json)
