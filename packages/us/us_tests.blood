@@ -643,3 +643,207 @@ test "rules id" {
     assert planner.us.RULES_YEAR == 2026
     assert planner.us.rules_id() == "us-federal-2026.v1"
 }
+
+
+// --- Social Security benefit formulas (FR-035/103): SSA early/delayed retirement, spousal,
+// survivor (ssa.gov "Benefits By Year Of Birth", "Early or delayed retirement",
+// POMS RS 00615.301) ---------------------------------------------------------------------
+
+test "social security full retirement ages" {
+    assert planner.us.fra_months(1950) == 792
+    assert planner.us.fra_months(1954) == 792
+    assert planner.us.fra_months(1955) == 794
+    assert planner.us.fra_months(1956) == 796
+    assert planner.us.fra_months(1957) == 798
+    assert planner.us.fra_months(1958) == 800
+    assert planner.us.fra_months(1959) == 802
+    assert planner.us.fra_months(1960) == 804
+    assert planner.us.fra_months(1970) == 804
+    // survivor FRA table is two years later (POMS RS 00615.301)
+    assert planner.us.survivor_fra_months(1956) == 792
+    assert planner.us.survivor_fra_months(1957) == 794
+    assert planner.us.survivor_fra_months(1958) == 796
+    assert planner.us.survivor_fra_months(1959) == 798
+    assert planner.us.survivor_fra_months(1960) == 800
+    assert planner.us.survivor_fra_months(1961) == 802
+    assert planner.us.survivor_fra_months(1962) == 804
+}
+
+test "social security retirement claim-age factors" {
+    // born 1960+: FRA 67; at 62: 36 x 5/9% + 24 x 5/12% = 30% reduction -> 70%
+    assert (planner.us.retirement_benefit_factor(62, 1960) - 0.70).abs() < 1e-9
+    assert (planner.us.retirement_benefit_factor(63, 1960) - 0.75).abs() < 1e-9
+    assert (planner.us.retirement_benefit_factor(64, 1960) - 0.80).abs() < 1e-9
+    assert (planner.us.retirement_benefit_factor(65, 1960) - 0.8666666667).abs() < 1e-9
+    assert (planner.us.retirement_benefit_factor(66, 1960) - 0.9333333333).abs() < 1e-9
+    assert planner.us.retirement_benefit_factor(67, 1960) == 1.0
+    // delayed credits 2/3 of 1% per month: 8%/yr, 24% at 70
+    assert (planner.us.retirement_benefit_factor(68, 1960) - 1.08).abs() < 1e-9
+    assert (planner.us.retirement_benefit_factor(69, 1960) - 1.16).abs() < 1e-9
+    assert (planner.us.retirement_benefit_factor(70, 1960) - 1.24).abs() < 1e-9
+    // SSA table by birth year at 62: 1955 74.17%, 1956 73.33%, 1957 72.5%, 1958 71.67%,
+    // 1959 70.83%, 1960+ 70%
+    assert (planner.us.retirement_benefit_factor(62, 1955) - 0.7416666667).abs() < 1e-9
+    assert (planner.us.retirement_benefit_factor(62, 1956) - 0.7333333333).abs() < 1e-9
+    assert (planner.us.retirement_benefit_factor(62, 1957) - 0.725).abs() < 1e-9
+    assert (planner.us.retirement_benefit_factor(62, 1958) - 0.7166666667).abs() < 1e-9
+    assert (planner.us.retirement_benefit_factor(62, 1959) - 0.7083333333).abs() < 1e-9
+    // FRA 66y10m (born 1959): 67 gives 2 months of DRCs; 70 gives 38 months -> 125 1/3%
+    assert (planner.us.retirement_benefit_factor(67, 1959) - 1.0133333333).abs() < 1e-9
+    assert (planner.us.retirement_benefit_factor(70, 1959) - 1.2533333333).abs() < 1e-9
+    // FRA 66y2m (born 1955): at 70, 46 months -> 130 2/3%
+    assert (planner.us.retirement_benefit_factor(70, 1955) - 1.3066666667).abs() < 1e-9
+    // claim ages clamp to 62..70
+    assert planner.us.retirement_benefit_factor(60, 1960) == planner.us.retirement_benefit_factor(62, 1960)
+    assert planner.us.retirement_benefit_factor(75, 1960) == planner.us.retirement_benefit_factor(70, 1960)
+}
+
+test "social security retirement benefit amounts" {
+    // $24,000/year at FRA (PIA), born 1965 (FRA 67)
+    assert planner.us.retirement_benefit_cents(2_400_000, 62, 1965) == 1_680_000   // 70%
+    assert planner.us.retirement_benefit_cents(2_400_000, 67, 1965) == 2_400_000
+    assert planner.us.retirement_benefit_cents(2_400_000, 70, 1965) == 2_976_000   // 124%
+    assert planner.us.retirement_benefit_cents(2_400_000, 65, 1960) == 2_080_000   // 86.67%
+    assert planner.us.annual_benefit_cents(2_400_000, 70, 1965) == 2_976_000
+    // $10,000 PIA: born 1955 at 62 -> $7,416.67; born 1959 at 62 -> $7,083.33; at 70 -> $12,533.33
+    assert planner.us.retirement_benefit_cents(1_000_000, 62, 1955) == 741_667
+    assert planner.us.retirement_benefit_cents(1_000_000, 62, 1959) == 708_333
+    assert planner.us.retirement_benefit_cents(1_000_000, 70, 1959) == 1_253_333
+    // clamping
+    assert planner.us.retirement_benefit_cents(2_400_000, 60, 1965) == 1_680_000
+    assert planner.us.retirement_benefit_cents(2_400_000, 75, 1965) == 2_976_000
+}
+
+test "social security spousal benefit" {
+    // 50% of worker PIA at spouse's FRA; born 1960+: at 62 32.5% (35% reduction of the 50%)
+    assert (planner.us.spousal_benefit_factor(62, 1960) - 0.325).abs() < 1e-9
+    assert (planner.us.spousal_benefit_factor(63, 1960) - 0.35).abs() < 1e-9
+    assert (planner.us.spousal_benefit_factor(64, 1960) - 0.375).abs() < 1e-9
+    assert (planner.us.spousal_benefit_factor(65, 1960) - 0.4166666667).abs() < 1e-9
+    assert (planner.us.spousal_benefit_factor(66, 1960) - 0.4583333333).abs() < 1e-9
+    assert planner.us.spousal_benefit_factor(67, 1960) == 0.50
+    assert planner.us.spousal_benefit_factor(70, 1960) == 0.50   // no delayed credits
+    // born 1959 (FRA 66y10m) at 62: 32.92% (SSA table: $329 of $500)
+    assert (planner.us.spousal_benefit_factor(62, 1959) - 0.3291666667).abs() < 1e-9
+
+    // $24,000 worker PIA: $7,800 at 62; $12,000 at FRA and at 70
+    assert planner.us.spousal_benefit_cents(2_400_000, 62, 1965) == 780_000
+    assert planner.us.spousal_benefit_cents(2_400_000, 67, 1965) == 1_200_000
+    assert planner.us.spousal_benefit_cents(2_400_000, 70, 1965) == 1_200_000
+    assert planner.us.spousal_benefit_cents(2_400_000, 65, 1960) == 1_000_000
+    assert planner.us.spousal_benefit_cents(1_000_000, 62, 1959) == 329_167
+    assert planner.us.spousal_benefit_cents(1_000_000, 65, 1960) == 416_667
+    // claim ages clamp to 62..70
+    assert planner.us.spousal_benefit_cents(2_400_000, 60, 1965) == 780_000
+}
+
+test "social security survivor benefit" {
+    // born 1962+: survivor FRA 67; at 60: 71.5%; linear to 100% at FRA
+    assert (planner.us.survivor_benefit_factor(60, 1962) - 0.715).abs() < 1e-9
+    assert (planner.us.survivor_benefit_factor(61, 1962) - 0.7557142857).abs() < 1e-9
+    assert (planner.us.survivor_benefit_factor(63, 1962) - 0.8371428571).abs() < 1e-9
+    assert (planner.us.survivor_benefit_factor(65, 1962) - 0.9185714286).abs() < 1e-9
+    assert planner.us.survivor_benefit_factor(67, 1962) == 1.0
+    assert planner.us.survivor_benefit_factor(70, 1962) == 1.0   // no delayed credits
+    // born 1958: survivor FRA 66y4m (796 months); at 60 still 71.5%, at 66 (792) = 98.5%
+    assert (planner.us.survivor_benefit_factor(60, 1958) - 0.715).abs() < 1e-9
+    assert (planner.us.survivor_benefit_factor(66, 1958) - 0.985).abs() < 1e-9
+
+    assert planner.us.survivor_benefit_cents(2_400_000, 60, 1965) == 1_716_000
+    assert planner.us.survivor_benefit_cents(2_400_000, 67, 1965) == 2_400_000
+    assert planner.us.survivor_benefit_cents(1_000_000, 61, 1962) == 755_714
+    assert planner.us.survivor_benefit_cents(1_000_000, 65, 1962) == 918_571
+    // claim ages clamp to 60..70
+    assert planner.us.survivor_benefit_cents(2_400_000, 55, 1965) == 1_716_000
+    assert planner.us.survivor_benefit_cents(2_400_000, 72, 1965) == 2_400_000
+}
+
+test "social security benefit kind dispatcher" {
+    assert planner.us.benefit_cents(.RetiredWorker, 2_400_000, 70, 1965) == 2_976_000
+    assert planner.us.benefit_cents(.Spouse, 2_400_000, 62, 1965) == 780_000
+    assert planner.us.benefit_cents(.Survivor, 2_400_000, 60, 1965) == 1_716_000
+    assert planner.us.benefit_cents(.Spouse, 2_400_000, 67, 1965) == 1_200_000
+    assert planner.us.benefit_cents(.Survivor, 2_400_000, 67, 1965) == 2_400_000
+}
+
+// --- Medicare IRMAA (FR-104): CMS 2026 Part B/D premiums and IRMAA brackets --------------
+// Part B standard monthly premium $202.90; Part D base beneficiary premium $38.99.
+// 2026 IRMAA brackets on MAGI from 2 years prior (2024 MAGI):
+//   Single/HOH: 109k / 137k / 171k / 205k / 500k; MFJ: 218k / 274k / 342k / 410k / 750k
+//   Part B surcharge: 0 / 81.20 / 202.90 / 324.60 / 446.30 / 487.00
+//   Part D surcharge: 0 / 14.50 / 37.50 / 60.40 / 83.30 / 91.00
+
+test "irmaa part b brackets" {
+    assert planner.us.MEDICARE_PART_B_STANDARD_2026_CENTS == 20_290
+    assert planner.us.MEDICARE_PART_D_BASE_2026_CENTS == 3_899
+    // Single: up to $109,000 -> $0
+    assert planner.us.irmaa_part_b_cents(10_900_000, .Single, 1.0) == 0
+    assert planner.us.irmaa_part_b_cents(10_900_100, .Single, 1.0) == 8_120         // $109,001
+    assert planner.us.irmaa_part_b_cents(13_700_000, .Single, 1.0) == 8_120         // $137,000
+    assert planner.us.irmaa_part_b_cents(13_700_100, .Single, 1.0) == 20_290        // $137,001
+    assert planner.us.irmaa_part_b_cents(17_100_000, .Single, 1.0) == 20_290
+    assert planner.us.irmaa_part_b_cents(17_100_100, .Single, 1.0) == 32_460
+    assert planner.us.irmaa_part_b_cents(20_500_000, .Single, 1.0) == 32_460
+    assert planner.us.irmaa_part_b_cents(20_500_100, .Single, 1.0) == 44_630
+    assert planner.us.irmaa_part_b_cents(49_999_900, .Single, 1.0) == 44_630        // $499,999
+    assert planner.us.irmaa_part_b_cents(50_000_000, .Single, 1.0) == 48_700        // $500,000
+    assert planner.us.irmaa_part_b_cents(100_000_000, .Single, 1.0) == 48_700
+    // HOH uses the individual thresholds
+    assert planner.us.irmaa_part_b_cents(10_900_100, .HeadOfHousehold, 1.0) == 8_120
+    assert planner.us.irmaa_part_b_cents(50_000_000, .HeadOfHousehold, 1.0) == 48_700
+    // MFJ joint thresholds
+    assert planner.us.irmaa_part_b_cents(21_800_000, .MarriedFilingJointly, 1.0) == 0
+    assert planner.us.irmaa_part_b_cents(21_800_100, .MarriedFilingJointly, 1.0) == 8_120
+    assert planner.us.irmaa_part_b_cents(27_400_000, .MarriedFilingJointly, 1.0) == 8_120
+    assert planner.us.irmaa_part_b_cents(27_400_100, .MarriedFilingJointly, 1.0) == 20_290
+    assert planner.us.irmaa_part_b_cents(34_200_000, .MarriedFilingJointly, 1.0) == 20_290
+    assert planner.us.irmaa_part_b_cents(34_200_100, .MarriedFilingJointly, 1.0) == 32_460
+    assert planner.us.irmaa_part_b_cents(41_000_000, .MarriedFilingJointly, 1.0) == 32_460
+    assert planner.us.irmaa_part_b_cents(41_000_100, .MarriedFilingJointly, 1.0) == 44_630
+    assert planner.us.irmaa_part_b_cents(74_999_900, .MarriedFilingJointly, 1.0) == 44_630
+    assert planner.us.irmaa_part_b_cents(75_000_000, .MarriedFilingJointly, 1.0) == 48_700
+    // negative / zero MAGI -> no surcharge
+    assert planner.us.irmaa_part_b_cents(0, .Single, 1.0) == 0
+    assert planner.us.irmaa_part_b_cents(-100_000, .MarriedFilingJointly, 1.0) == 0
+}
+
+test "irmaa part d brackets and total premiums" {
+    assert planner.us.irmaa_part_d_cents(10_900_000, .Single, 1.0) == 0
+    assert planner.us.irmaa_part_d_cents(10_900_100, .Single, 1.0) == 1_450         // $14.50
+    assert planner.us.irmaa_part_d_cents(13_700_100, .Single, 1.0) == 3_750         // $37.50
+    assert planner.us.irmaa_part_d_cents(17_100_100, .Single, 1.0) == 6_040
+    assert planner.us.irmaa_part_d_cents(20_500_100, .Single, 1.0) == 8_330         // $83.30
+    assert planner.us.irmaa_part_d_cents(50_000_000, .Single, 1.0) == 9_100         // $91.00
+    assert planner.us.irmaa_part_d_cents(21_800_100, .MarriedFilingJointly, 1.0) == 1_450
+    assert planner.us.irmaa_part_d_cents(75_000_000, .MarriedFilingJointly, 1.0) == 9_100
+    assert planner.us.irmaa_part_d_cents(13_700_100, .HeadOfHousehold, 1.0) == 3_750
+
+    // total monthly premiums (standard/base + surcharge) match the CMS "total monthly premium":
+    // $202.90 / $284.10 / $405.80 / $527.50 / $649.20 / $689.90
+    assert planner.us.medicare_part_b_premium_cents(0, .Single, 1.0) == 20_290
+    assert planner.us.medicare_part_b_premium_cents(10_900_100, .Single, 1.0) == 28_410
+    assert planner.us.medicare_part_b_premium_cents(13_700_100, .Single, 1.0) == 40_580
+    assert planner.us.medicare_part_b_premium_cents(17_100_100, .Single, 1.0) == 52_750
+    assert planner.us.medicare_part_b_premium_cents(20_500_100, .Single, 1.0) == 64_920
+    assert planner.us.medicare_part_b_premium_cents(50_000_000, .Single, 1.0) == 68_990
+    // Part D: base $38.99 + surcharge
+    assert planner.us.medicare_part_d_premium_cents(0, .Single, 1.0) == 3_899
+    assert planner.us.medicare_part_d_premium_cents(50_000_000, .Single, 1.0) == 12_999   // 38.99 + 91.00
+    assert planner.us.medicare_part_b_standard_cents(1.0) == 20_290
+    assert planner.us.medicare_part_d_base_cents(1.0) == 3_899
+    assert planner.us.MEDICARE_PART_B_DEDUCTIBLE_2026_CENTS == 28_300
+}
+
+test "irmaa indexing" {
+    // inflation_index 1.1: thresholds 109,000 x 1.1 = 119,900; surcharges and premiums x 1.1
+    assert planner.us.irmaa_part_b_cents(11_990_000, .Single, 1.1) == 0               // at $119,900
+    assert planner.us.irmaa_part_b_cents(11_990_100, .Single, 1.1) == 8_932           // 81.20 x 1.1 = 89.32
+    // $500,000 sits in tier 4 once the top threshold is indexed to $550,000: 446.30 x 1.1 = 490.93
+    assert planner.us.irmaa_part_b_cents(50_000_000, .Single, 1.1) == 49_093
+    assert planner.us.irmaa_part_b_cents(60_000_000, .Single, 1.1) == 53_570          // top tier: 487.00 x 1.1
+    assert planner.us.irmaa_part_d_cents(11_990_100, .Single, 1.1) == 1_595           // 14.50 x 1.1 = 15.95
+    assert planner.us.medicare_part_b_standard_cents(1.1) == 22_319                   // 202.90 x 1.1 = 223.19
+    assert planner.us.medicare_part_d_base_cents(1.1) == 4_289                        // 38.99 x 1.1 = 42.89
+    // non-positive index falls back to 1.0
+    assert planner.us.irmaa_part_b_cents(20_500_100, .Single, 0.0) == 44_630
+}

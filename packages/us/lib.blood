@@ -24,6 +24,10 @@
 ///     catch-up $8,000; 414(v)(2)(E)(i) age 60-63 catch-up $11,250; 219(b)(5)(A) IRA $7,500
 ///     (+$1,100 age 50+); 415(c)(1)(A) $72,000. HSA: Rev. Proc. 2025-19 self-only $4,400,
 ///     family $8,750, plus statutory $1,000 age 55+ catch-up (IRC 223(b)(3), not indexed).
+///   Social Security benefit formulas (FR-035/103): SSA early/delayed retirement and survivor
+///     rules (ssa.gov; POMS RS 00615.301) - see the section comment below.
+///   Medicare IRMAA (FR-104): CMS 2026 Part B/Part D premiums and IRMAA brackets (2-year MAGI
+///     lookback); see the section comment below.
 ///   Early-withdrawal additional taxes: IRC 72(t) 10% before 59.5 (modeled as integer age < 60
 ///     convention agreed with the engine), IRC 223(f)(4) HSA 20% before 65, Roth earnings 10%
 ///     before 59.5 (engine applies the rate to earnings only; IRC 408A(d)(2)).
@@ -586,6 +590,222 @@ pub fn early_penalty_rate(kind: planner.core.AccountKind, age: u8) -> f64 {
 }
 
 // ---------------------------------------------------------------------------------------
+// Social Security benefit formulas (FR-035 / FR-103)
+// Sources (ssa.gov):
+//   "Early or delayed retirement" / "Benefits By Year Of Birth" / quick calculator early_late:
+//     early worker reduction 5/9 of 1% per month for the first 36 months before FRA, then
+//     5/12 of 1% per month (max 30% at 62 when FRA is 67);
+//     delayed retirement credits 2/3 of 1% per month (8%/year, born 1943 or later), up to
+//     age 70; FRA 66 for 1943-1954, +2 months per year for 1955-1959, 67 for 1960+.
+//   Spousal benefit: up to 50% of the worker's PIA at the spouse's FRA; early reduction
+//     25/36 of 1% per month for the first 36 months below FRA and 5/12 of 1% per month
+//     beyond (35% max reduction at 62 when FRA 67 -> 32.5% of PIA); no delayed credits.
+//   Survivor benefit: 100% of the deceased worker's benefit at the survivor's FRA; early
+//     claims reduced linearly from 100% at the survivor FRA to 71.5% at age 60 (28.5%
+//     maximum reduction; SSA POMS RS 00615.301). Survivor FRA 66 for 1945-1956, +2 months
+//     per year 1957-1961, 67 for 1962+. No delayed credits for survivors.
+//   Simplifications: claim_age is an integer age (taken as the month of that birthday);
+//     birth month / Jan-1 birthday rule not modeled; birth years <= 1954 use FRA 66
+//     (earlier cohorts 65-66 simplified); disability, child and family-maximum rules are
+//     not modeled.
+// ---------------------------------------------------------------------------------------
+
+/// SSA full retirement age (retirement benefits) in months, by birth year.
+pub fn fra_months(birth_year: i32) -> i32 {
+    if birth_year <= 1954 { 792 }
+    else if birth_year <= 1959 { 792 + 2 * (birth_year - 1954) }
+    else { 804 }
+}
+
+/// SSA full retirement age for survivor benefits in months, by birth year
+/// (POMS RS 00615.301; two years later than the retirement FRA table).
+pub fn survivor_fra_months(birth_year: i32) -> i32 {
+    if birth_year <= 1956 { 792 }
+    else if birth_year <= 1961 { 792 + 2 * (birth_year - 1956) }
+    else { 804 }
+}
+
+/// Worker retirement benefit factor relative to the amount at FRA (PIA), for a claim age
+/// (62-70, clamped) and birth year (FRA by birth year; 2/3 of 1% per month delayed credit
+/// to age 70). Early: 5/9 of 1% per month for the first 36 months, 5/12 of 1% beyond.
+pub fn retirement_benefit_factor(claim_age: u8, birth_year: i32) -> f64 {
+    let fra = fra_months(birth_year).to_i64()
+    let claim = clamp_i64(claim_age.to_i64(), 62, 70) * 12
+    let months = claim - fra
+    if months < 0 {
+        let early = -months
+        let first = min_i64(early, 36)
+        let extra = early - first
+        let reduction_pct = first.to_f64() * (5.0 / 9.0) + extra.to_f64() * (5.0 / 12.0)
+        1.0 - reduction_pct / 100.0
+    } else if months > 0 {
+        1.0 + months.to_f64() * (2.0 / 3.0) / 100.0
+    } else {
+        1.0
+    }
+}
+
+/// Annual Social Security retirement benefit (cents) from the annual amount at FRA (PIA).
+pub fn retirement_benefit_cents(amount_at_fra_cents: i64, claim_age: u8, birth_year: i32) -> i64 {
+    round_cents(pos(amount_at_fra_cents).to_f64() * retirement_benefit_factor(claim_age, birth_year))
+}
+
+/// Annual benefit given (amount_at_fra, claim_age, birth_year): alias of
+/// retirement_benefit_cents for the engine's worker-benefit stream.
+pub fn annual_benefit_cents(amount_at_fra_cents: i64, claim_age: u8, birth_year: i32) -> i64 {
+    retirement_benefit_cents(amount_at_fra_cents, claim_age, birth_year)
+}
+
+/// Spousal benefit factor as a share of the worker's PIA: 50% at the spouse's FRA or later
+/// (no delayed credits); before FRA reduced by 25/36 of 1% per month for the first 36
+/// months and 5/12 of 1% per month beyond (0.325 at 62 when the spouse's FRA is 67).
+pub fn spousal_benefit_factor(claim_age: u8, birth_year: i32) -> f64 {
+    let fra = fra_months(birth_year).to_i64()
+    let claim = clamp_i64(claim_age.to_i64(), 62, 70) * 12
+    let months = claim - fra
+    if months < 0 {
+        let early = -months
+        let first = min_i64(early, 36)
+        let extra = early - first
+        let reduction_pct = first.to_f64() * (25.0 / 36.0) + extra.to_f64() * (5.0 / 12.0)
+        0.5 * (1.0 - reduction_pct / 100.0)
+    } else {
+        0.5
+    }
+}
+
+/// Annual spousal benefit (cents) from the worker's PIA (annual amount at the worker's FRA)
+/// and the spouse's claim age and birth year.
+pub fn spousal_benefit_cents(worker_pia_cents: i64, claim_age: u8, birth_year: i32) -> i64 {
+    round_cents(pos(worker_pia_cents).to_f64() * spousal_benefit_factor(claim_age, birth_year))
+}
+
+/// Survivor benefit factor: 1.0 at the survivor FRA or later (no delayed credits);
+/// earlier claims reduced linearly to 0.715 at age 60 (28.5% maximum, POMS RS 00615.301).
+pub fn survivor_benefit_factor(claim_age: u8, birth_year: i32) -> f64 {
+    let fra = survivor_fra_months(birth_year).to_i64()
+    let claim = clamp_i64(claim_age.to_i64(), 60, 70) * 12
+    if claim >= fra { return 1.0 }
+    let total = fra - 720   // months from age 60 to the survivor FRA (72..84)
+    1.0 - 0.285 * (fra - claim).to_f64() / total.to_f64()
+}
+
+/// Annual survivor benefit (cents) from the deceased worker's benefit (the amount payable
+/// at the survivor's FRA, i.e. 100% of the deceased's benefit) and the survivor's claim
+/// age and birth year.
+pub fn survivor_benefit_cents(deceased_benefit_cents: i64, claim_age: u8, birth_year: i32) -> i64 {
+    round_cents(pos(deceased_benefit_cents).to_f64() * survivor_benefit_factor(claim_age, birth_year))
+}
+
+/// Social Security benefit kind for the benefit_cents dispatcher.
+@derive(Copy, Eq, Show)
+pub enum BenefitKind { RetiredWorker, Spouse, Survivor }
+
+/// Dispatch a Social Security annual benefit: amount_cents is the worker's PIA at FRA for
+/// RetiredWorker and Spouse, and the deceased worker's benefit base (100% at survivor FRA)
+/// for Survivor.
+pub fn benefit_cents(kind: BenefitKind, amount_cents: i64, claim_age: u8, birth_year: i32) -> i64 {
+    match kind {
+        .RetiredWorker => retirement_benefit_cents(amount_cents, claim_age, birth_year)
+        .Spouse => spousal_benefit_cents(amount_cents, claim_age, birth_year)
+        .Survivor => survivor_benefit_cents(amount_cents, claim_age, birth_year)
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Medicare IRMAA (FR-104), 2026
+// Sources: CMS fact sheet "2026 Medicare Parts A & B Premiums and Deductibles" (Nov 14 2025)
+//   and CMS "2026 Medicare Part D Bid Information and Part D Premium Stabilization
+//   Demonstration Parameters" (2026 Part D base beneficiary premium).
+//   2026 Part B standard monthly premium $202.90; Part D base beneficiary premium $38.99.
+//   IRMAA is keyed on MAGI from 2 years prior (2-year lookback); 2026 brackets (on 2024 MAGI):
+//     Individual returns (Single, HOH): 109,000 / 137,000 / 171,000 / 205,000 / 500,000
+//     Joint returns (MFJ):             218,000 / 274,000 / 342,000 / 410,000 / 750,000
+//   Part B monthly IRMAA surcharge: 0 / 81.20 / 202.90 / 324.60 / 446.30 / 487.00
+//   Part D monthly IRMAA surcharge: 0 / 14.50 / 37.50 / 60.40 / 83.30 / 91.00
+//   FilingStatus has no married-filing-separately variant; the CMS MFS rows (109,000 /
+//   391,000; Part B 446.30 / 487.00; Part D 83.30 / 91.00) are documented but unreachable
+//   here (TODO if an MFS status is added). MAGI = AGI + tax-exempt interest (tax-exempt
+//   interest is not modeled, so AGI is used). Thresholds, surcharges and base premiums
+//   scale with inflation_index (nearest dollar for thresholds, nearest cent for amounts).
+// ---------------------------------------------------------------------------------------
+
+/// 2026 Medicare Part B standard monthly premium: $202.90.
+pub const MEDICARE_PART_B_STANDARD_2026_CENTS: i64 = 20_290
+
+/// 2026 Medicare Part D base beneficiary premium: $38.99 per month.
+pub const MEDICARE_PART_D_BASE_2026_CENTS: i64 = 3_899
+
+/// 2026 Medicare Part B annual deductible: $283.
+pub const MEDICARE_PART_B_DEDUCTIBLE_2026_CENTS: i64 = 28_300
+
+/// Part B standard monthly premium, indexed (nearest cent).
+pub fn medicare_part_b_standard_cents(inflation_index: f64) -> i64 {
+    scale_cents(MEDICARE_PART_B_STANDARD_2026_CENTS, inflation_index)
+}
+
+/// Part D base beneficiary monthly premium, indexed (nearest cent).
+pub fn medicare_part_d_base_cents(inflation_index: f64) -> i64 {
+    scale_cents(MEDICARE_PART_D_BASE_2026_CENTS, inflation_index)
+}
+
+priv fn part_b_irmaa_table() -> [i64; 6] {
+    [0, 8_120, 20_290, 32_460, 44_630, 48_700]
+}
+
+priv fn part_d_irmaa_table() -> [i64; 6] {
+    [0, 1_450, 3_750, 6_040, 8_330, 9_100]
+}
+
+/// IRMAA bracket index 0..5 for 2026 MAGI thresholds (based on the 2-year lookback).
+priv fn irmaa_tier(magi_cents: i64, status: planner.core.FilingStatus, idx: f64) -> u64 {
+    let base: [i64; 5] = match status {
+        .MarriedFilingJointly => [21_800_000, 27_400_000, 34_200_000, 41_000_000, 75_000_000],
+        .Single | .HeadOfHousehold => [10_900_000, 13_700_000, 17_100_000, 20_500_000, 50_000_000],
+    }
+    let t0 = index_cents(base[0], idx)
+    let t1 = index_cents(base[1], idx)
+    let t2 = index_cents(base[2], idx)
+    let t3 = index_cents(base[3], idx)
+    let t4 = index_cents(base[4], idx)
+    let tier: u64 = 0
+    if magi_cents > t0 { tier = 1 }
+    if magi_cents > t1 { tier = 2 }
+    if magi_cents > t2 { tier = 3 }
+    if magi_cents > t3 { tier = 4 }
+    if magi_cents >= t4 { tier = 5 }
+    tier
+}
+
+/// Monthly Medicare Part B income-related monthly adjustment amount (IRMAA surcharge, cents),
+/// keyed on MAGI from 2 years prior and filing status (2026 CMS brackets; Single/HOH use the
+/// individual thresholds, MFJ the joint thresholds).
+pub fn irmaa_part_b_cents(magi_two_years_prior_cents: i64, filing_status: planner.core.FilingStatus, inflation_index: f64) -> i64 {
+    let t = part_b_irmaa_table()
+    let tier = irmaa_tier(magi_two_years_prior_cents, filing_status, inflation_index)
+    scale_cents(t[tier], inflation_index)
+}
+
+/// Monthly Medicare Part D income-related monthly adjustment amount (IRMAA surcharge, cents),
+/// keyed on MAGI from 2 years prior and filing status (2026 CMS brackets).
+pub fn irmaa_part_d_cents(magi_two_years_prior_cents: i64, filing_status: planner.core.FilingStatus, inflation_index: f64) -> i64 {
+    let t = part_d_irmaa_table()
+    let tier = irmaa_tier(magi_two_years_prior_cents, filing_status, inflation_index)
+    scale_cents(t[tier], inflation_index)
+}
+
+/// Total monthly Medicare Part B premium (standard premium + IRMAA surcharge), cents.
+pub fn medicare_part_b_premium_cents(magi_two_years_prior_cents: i64, filing_status: planner.core.FilingStatus, inflation_index: f64) -> i64 {
+    medicare_part_b_standard_cents(inflation_index) + irmaa_part_b_cents(magi_two_years_prior_cents, filing_status, inflation_index)
+}
+
+/// Monthly Medicare Part D premium estimate: base beneficiary premium + IRMAA surcharge
+/// (actual plan premiums vary; the base beneficiary premium is the CMS national benchmark).
+pub fn medicare_part_d_premium_cents(magi_two_years_prior_cents: i64, filing_status: planner.core.FilingStatus, inflation_index: f64) -> i64 {
+    medicare_part_d_base_cents(inflation_index) + irmaa_part_d_cents(magi_two_years_prior_cents, filing_status, inflation_index)
+}
+
+// ---------------------------------------------------------------------------------------
 // Numeric helpers
 // ---------------------------------------------------------------------------------------
 
@@ -601,6 +821,12 @@ priv fn index_cents(base_cents: i64, inflation_index: f64) -> i64 {
     let idx = if inflation_index > 0.0 { inflation_index } else { 1.0 }
     let dollars = (base_cents.to_f64() * idx / 100.0 + 0.5).floor()
     dollars.to_i64() * 100
+}
+
+/// Index a cents amount by inflation_index, rounded to the nearest cent (ties away).
+priv fn scale_cents(base_cents: i64, inflation_index: f64) -> i64 {
+    let idx = if inflation_index > 0.0 { inflation_index } else { 1.0 }
+    round_cents(base_cents.to_f64() * idx)
 }
 
 priv fn pos(x: i64) -> i64 {
