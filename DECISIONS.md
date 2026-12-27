@@ -27,7 +27,7 @@ Status key: **Confirmed** reflects the project brief; **Open** requires an expli
 
 ## D-004 — Country/tax scope
 
-- **Status:** Confirmed — US federal first in M0; Canada federal/province module in M4.
+- **Status:** Confirmed — US federal first in M0; Canada federal/province rules are the M4 scope. Core CA tables and first engine integration have landed; release acceptance remains subject to M4-specific output, country-context and QA checks.
 - **Decision:** Engine dispatches on Plan.country and calls planner.us or planner.ca pure functions directly. Country packages provide law-specific facts/results; engine normalizes results to planner.core DTOs. No tax strategy/service layer object is needed for this runtime country enum; Blood layers are for substitutable capabilities such as storage/host I/O. M0 scopes out state taxes; the flat placeholder is later and must be clearly disclosed.
 - **Open scope note:** M0 delivery text groups FR-070–072, but FR-072 describes Canada withdrawal order while M0 narrative is US-only. Keep Canada withdrawal rules in M4 and fix the requirement range or document the exception.
 
@@ -61,7 +61,7 @@ Status key: **Confirmed** reflects the project brief; **Open** requires an expli
 
 ## D-010 — P1 vs V2 scope triage
 
-- **Status:** Recommended; mirrors the existing feature priorities and delivery slices.
-- **V2/P2 defer:** FR-029 glide path, FR-034 advanced pension/annuity tax treatments (survivor fractions, annuity exclusion ratio, Simplified Method), FR-043 detailed budgeting, FR-045 Medicare/IRMAA/ACA/LTC healthcare costs. Keep their inputs/outputs out of the M0/M1 core unless a dependency is needed for an independently accepted P1 feature. Simple ordinary pension streams, if included, are FR-031 scope—not the advanced FR-034 planner.
-- **Keep in M1/P1:** FR-124 Conservative/Expected/Optimistic return scenarios. It is a deterministic, view-only shift of each return with a floor at -99%, is listed as P1 in docs/features.md and M1 §4, and is small compared with an editable volatility/correlation model. If delivery capacity forces it into V2, reclassify FR-124 and update §4/use cases; do not silently drop a P1 requirement.
+- **Status:** Recommended; mirrors the existing feature priorities and delivery slices. Some P2 helpers have landed early; that does not make the entire feature P1 or an M1 acceptance gate.
+- **V2/P2 defer:** full FR-029 tax-aware glide-path rebalancing (a linear bond-allocation preview/toggle is only partial); FR-034 advanced pension/annuity treatments (survivor fractions, exclusion ratio, Simplified Method); FR-043 detailed budgeting/categories; and full FR-045 healthcare cost planning (long-term care and complete Medicare/IRMAA/ACA planning). Opt-in Medicare/IRMAA and ACA-credit helpers already in the engine remain partial P2 capability, not a full healthcare feature. Plain pension stream handling is separate FR-031 scope.
+- **Keep in M1/P1:** FR-124 Conservative/Expected/Optimistic return scenarios. The engine/UI view-only scenario switch is implemented; its label/spread must be present in result/CSV metadata per FR-124. It is listed P1 in features.md and M1 §4. If delivery capacity forces it to V2, reclassify FR-124 and update §4/use cases; do not silently drop a P1 requirement.
 - **Explicitly later:** FR-126 editable volatility/correlation and Boldin-scale health/tax/estate breadth remain P2/P3.
