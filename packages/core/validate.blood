@@ -30,6 +30,18 @@ pub fn validate(plan: Plan) -> Vec<Issue> {
     if primary.salary_cents < 0 {
         issues.push(issue("members[0].salary_cents", "Salary cannot be negative"))
     }
+    if primary.cpp_amount_at_65_cents < 0 {
+        issues.push(issue("members[0].cpp_amount_at_65_cents", "CPP amount cannot be negative"))
+    }
+    if primary.cpp_start_age < 60 || primary.cpp_start_age > 70 {
+        issues.push(issue("members[0].cpp_start_age", "CPP start age must be between 60 and 70"))
+    }
+    if primary.oas_amount_at_65_cents < 0 {
+        issues.push(issue("members[0].oas_amount_at_65_cents", "OAS amount cannot be negative"))
+    }
+    if primary.oas_start_age < 65 || primary.oas_start_age > 70 {
+        issues.push(issue("members[0].oas_start_age", "OAS start age must be between 65 and 70"))
+    }
     if plan.start_month < 1 || plan.start_month > 12 {
         issues.push(issue("start_month", "Start month must be 1..12"))
     }
