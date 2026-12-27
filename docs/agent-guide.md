@@ -771,17 +771,19 @@ The trait/function names are the engine owner's decision; watch `planner.engine`
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace. Current suites: `packages/core/core_tests.blood` (7), `packages/us/us_tests.blood`
-  (30), `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` +
-  `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`, `packages/ui/ui_tests.blood`
-  (19), `packages/qa/qa_tests.blood` (fixture + invariant tests).
+  the whole workspace (201 passed at `358ebce`). Current suites: `packages/core/core_tests.blood`
+  (7), `packages/us/us_tests.blood` (30), `packages/ca/ca_tests.blood` (24),
+  `packages/engine/engine_tests.blood` + `packages/engine/mc_tests.blood`,
+  `packages/cli/cli_tests.blood` (33), `packages/ui/ui_tests.blood` (28 headless),
+  `packages/qa/qa_tests.blood` (fixtures + invariants + oracles, incl. Canada rule oracles).
 - **Independent QA fixtures** live in `fixtures/<name>/` (QA-owned): `plan.json` (a `Plan`) and
   `expected.json` — a `planner.qa.Expected` shape with the hand arithmetic in `arithmetic`, a
   `tolerance_cents`, per-year expectations (`rows`, `years[]`) and metric expectations. Existing
   fixtures (`planner.qa.fixture_names()`): `zero-return-savings-drawdown`,
   `single-401k-contribution-growth`, `retirement-spend-down-order`, `rmd`, `rmd-with-returns`,
   `capital-gains-basis`, `employer-match`, `shortfall-bankruptcy`, `cash-vs-taxable-order`,
-  `unpaid-tax-residual`, plus `ss-taxation/cases.json`. Row-level invariants (no negative
+  `unpaid-tax-residual`, plus `ss-taxation/cases.json` (US Social Security oracles) and
+  `ca-tax/cases.json` (Canada rule oracles, commit `358ebce`). Row-level invariants (no negative
   balances, conservation, determinism, seeded Monte Carlo repeatability, settlement convergence)
   live in `packages/qa/lib.blood` / `qa_tests.blood`. QA's verification record is
   [`docs/qa/feature-status.md`](qa/feature-status.md).
