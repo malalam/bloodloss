@@ -757,25 +757,10 @@ test "disabled items are skipped" {
 // Contract guards (design review 001)
 // ---------------------------------------------------------------------------------------------
 
-// M0 rules are US-only: a Canada plan is visibly rejected, never simulated with US rules.
-test "canada plan is rejected" {
-    let plan = planner.core.Plan {
-        country: .Ca, start_year: 2026, start_month: 1,
-        members: [senior(67)],
-        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 1_000_000 }],
-        market: zero_market(),
-    }
-    assert planner.engine.unsupported_reason(plan) is .Some(_)
-    let proj = planner.engine.project_fixed(plan)
-    assert proj.rows.len() == 0
-    assert proj.context.rules_id == "unsupported-country:ca"
-    let d = planner.engine.project_fixed_detailed(plan)
-    assert d.projection.rows.len() == 0 && d.settlements.len() == 0
-    let m = planner.engine.analyze(plan, proj)
-    assert !m.success
-    let s = planner.engine.project_many(plan, 5, 1)
-    assert s.runs == 0 && s.provider == "rejected:unsupported-country:ca"
-    // US plans are supported in the fixed, stochastic and Monte Carlo stochastic modes.
+// Simulation-mode dispatch and rejections (design review 001): unsupported modes are rejected
+// visibly, never simulated silently; project_single follows plan.simulation.mode. Canada is
+// supported (see the "canada ..." tests below).
+test "mode dispatch and unsupported modes are rejected" {
     let us = planner.core.Plan { start_year: 2026, start_month: 1, members: [senior(66)], market: zero_market() }
     assert planner.engine.unsupported_reason(us) is .None
     // Historical backtest modes have no provider in this build and are rejected visibly.
@@ -832,21 +817,20 @@ test "short rate path is a typed error" {
         planner.engine.EngineError.UnsupportedMode => planner.core.Projection { context: planner.core.RunContext { rules_id: "wrong-error" } },
     }
     assert got.context.rules_id == "caught-short-path"
-    // Canada at the same seam is UnsupportedCountry.
-    let ca = planner.core.Plan { country: .Ca, start_year: 2026, start_month: 1, members: [senior(67)], market: zero_market() }
-    let caught = planner.engine.project_with_rates(ca, planner.engine.fixed_rate_path(ca, 24)) catch {
-        planner.engine.EngineError.UnsupportedCountry => planner.core.Projection { context: planner.core.RunContext { rules_id: "caught-country" } },
-        planner.engine.EngineError.UnsupportedMode => planner.core.Projection { context: planner.core.RunContext { rules_id: "wrong-error" } },
-        planner.engine.EngineError.ShortRatePath { .. } => planner.core.Projection { context: planner.core.RunContext { rules_id: "wrong-error" } },
-    }
-    assert caught.context.rules_id == "caught-country"
-    // A full-length path runs normally.
+    // A full-length path runs normally (US and Canada alike).
     let ok = planner.engine.project_with_rates(plan, planner.engine.fixed_rate_path(plan, months)) catch {
         planner.engine.EngineError.UnsupportedCountry => planner.core.Projection {},
         planner.engine.EngineError.UnsupportedMode => planner.core.Projection {},
         planner.engine.EngineError.ShortRatePath { .. } => planner.core.Projection {},
     }
     assert ok.rows.len() == 2
+    let ca = planner.core.Plan { country: .Ca, start_year: 2026, start_month: 1, members: [senior(67)], market: zero_market() }
+    let ca_ok = planner.engine.project_with_rates(ca, planner.engine.fixed_rate_path(ca, 24)) catch {
+        planner.engine.EngineError.UnsupportedCountry => planner.core.Projection {},
+        planner.engine.EngineError.UnsupportedMode => planner.core.Projection {},
+        planner.engine.EngineError.ShortRatePath { .. } => planner.core.Projection {},
+    }
+    assert ca_ok.rows.len() == 2 && ca_ok.context.rules_id == "ca-2026.v1"
 }
 
 // Settlement notes (FR-101): one per tax year; a year whose tax is funded by withdrawals
@@ -1037,4 +1021,250 @@ test "employer match annual cap" {
     let a = proj.rows[0].accounts[0]
     assert a.contributions_cents == 100_000
     assert a.employer_cents == 50_000
+}
+
+// =============================================================================================
+// Canada (M4): planner.ca rules through the same monthly loop.
+// =============================================================================================
+
+fn ca_member(birth_year: i32, life_expectancy: u8) -> planner.core.Member {
+    planner.core.Member { birth_year: birth_year, birth_month: 1, retirement_age: 65, life_expectancy: life_expectancy, province: .Ontario }
+}
+
+// Savings-only drawdown in Ontario: $100,000 savings, zero returns/inflation, $20,000/yr for
+// 5 years (ages 65..69). No interest -> no income -> zero tax; balances 80k/60k/40k/20k/0;
+// success true. The run is labelled with the Canadian ruleset id.
+test "canada savings-only drawdown" {
+    let plan = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [ca_member(1961, 70)],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 2_000_000 },
+        market: zero_market(),
+    }
+    assert planner.engine.unsupported_reason(plan) is .None
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.context.rules_id == "ca-2026.v1"
+    assert proj.rows.len() == 5
+    assert proj.rows[0].withdrawals_cents == 2_000_000
+    assert proj.rows[0].total_balance_cents == 8_000_000
+    assert proj.rows[4].total_balance_cents == 0
+    assert proj.rows[4].withdrawals_cents == 2_000_000
+    assert proj.rows[0].taxes.total_tax_cents == 0
+    assert proj.rows[0].shortfall_cents == 0
+    let m = planner.engine.analyze(plan, proj)
+    assert m.success
+    assert m.lifetime_withdrawals_cents == 10_000_000
+    assert m.retirement_spending_cents == 10_000_000
+    assert m.bankruptcy_age == 0
+}
+
+// RRSP withdrawal with federal + provincial tax (Ontario, 2026).
+//   One row (2026, age 65): RRSP $200,000, TFSA $100,000, spending $60,000/yr (5,000/month).
+//   FR-072: fill the first federal bracket (14%, top $58,523 = 5,852,300c) from the RRSP as
+//   needed: months 1..11 withdraw 5,500,000 from the RRSP; month 12 needs 500,000 with only
+//   352,300 of bracket room left -> RRSP 352,300 + TFSA 147,700. Total RRSP 5,852,300.
+//   Tax on 5,852,300 of registered withdrawals (Ontario, single, default BPA, 2026):
+//     federal 588,994 + provincial 308,938 = 897,932; the first federal bracket is used up,
+//     so bracket-fill room is 0 and the tax is paid from the TFSA (no new income): TFSA
+//     withdrawals 147,700 + 897,932 = 1,045,632. Balances: RRSP 14,147,700; TFSA 8,954,368.
+test "canada rrsp bracket fill and federal plus provincial tax" {
+    let plan = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [ca_member(1961, 66)],
+        accounts: [
+            planner.core.Account { id: "rrsp", name: "RRSP", kind: .Rrsp, balance_cents: 20_000_000 },
+            planner.core.Account { id: "tfsa", name: "TFSA", kind: .Tfsa, balance_cents: 10_000_000 },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 6_000_000 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 1
+    let row = proj.rows[0]
+    assert row.accounts[0].withdrawals_cents == 5_852_300
+    assert row.accounts[1].withdrawals_cents == 1_045_632
+    assert row.accounts[0].balance_cents == 14_147_700
+    assert row.accounts[1].balance_cents == 8_954_368
+    assert row.withdrawals_cents == 6_897_932
+    assert row.expenses_cents == 6_000_000
+    assert row.shortfall_cents == 0
+    assert row.taxes.gross_income_cents == 5_852_300
+    assert row.taxes.agi_cents == 5_852_300
+    assert row.taxes.taxable_income_cents == 5_852_300
+    assert row.taxes.federal_tax_cents == 588_994
+    assert row.taxes.state_tax_cents == 308_938
+    assert row.taxes.total_tax_cents == 897_932
+    assert row.taxes.payroll_tax_cents == 0
+    assert row.taxes.penalties_cents == 0
+    assert row.taxes.capital_gains_tax_cents == 0
+    assert row.taxes.niit_cents == 0
+}
+
+// TFSA withdrawals are tax-free at any age: TFSA $50,000, spending $10,000/yr, no other
+// income -> withdrawals 1,000,000/yr, tax 0.
+test "canada tfsa withdrawals are tax-free" {
+    let plan = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [ca_member(1961, 68)],
+        accounts: [planner.core.Account { id: "tfsa", name: "TFSA", kind: .Tfsa, balance_cents: 5_000_000 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 1_000_000 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 3
+    assert proj.rows[0].accounts[0].withdrawals_cents == 1_000_000
+    assert proj.rows[0].taxes.total_tax_cents == 0
+    assert proj.rows[0].shortfall_cents == 0
+    assert proj.rows[2].total_balance_cents == 2_000_000
+}
+
+// CPP claiming-age adjustment (ESDC: -0.6%/month before 65, +0.7%/month after).
+//   Claim at 60: 1.0 - 0.006 x 60 = 0.64 -> 0.64 x 1,809,180 = 1,157,875.2 -> 1,157,875/yr;
+//     member age 65 in 2026 has already started -> 2026 income 1,157,875, below the federal
+//     and Ontario basic personal amounts -> tax 0.
+//   Claim at 70: 1.0 + 0.007 x 60 = 1.42 -> 1.42 x 1,809,180 = 2,569,035.6 -> 2,569,036/yr;
+//     member age 70 in 2026 starts in 2026 -> income 2,569,036.
+test "canada cpp claiming age adjustment" {
+    let early = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 66, cpp_amount_at_65_cents: 1_809_180, cpp_start_age: 60 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let pe = planner.engine.project_fixed(early)
+    assert pe.rows[0].income_cents == 1_157_875
+    assert pe.rows[0].taxes.total_tax_cents == 0
+    let late = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1956, birth_month: 1, retirement_age: 65, life_expectancy: 71, cpp_amount_at_65_cents: 1_809_180, cpp_start_age: 70 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let pl = planner.engine.project_fixed(late)
+    assert pl.rows[0].income_cents == 2_569_036
+}
+
+// OAS deferred to 70 (+0.6%/month deferral -> 1.36 x 915,000 = 1,244,400/yr) and the 10%
+// senior increase from age 75 (1,244,400 x 1.10 = 1,368,840/yr). Member born 1961-01,
+// lives to 76 -> rows 2026..2036 (ages 65..75). No OAS before age 70.
+test "canada oas deferral and age 75 increase" {
+    let plan = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 76, oas_amount_at_65_cents: 915_000, oas_start_age: 70 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 11
+    assert proj.rows[4].year == 2030 && proj.rows[4].age == 69 && proj.rows[4].income_cents == 0
+    assert proj.rows[5].year == 2031 && proj.rows[5].age == 70 && proj.rows[5].income_cents == 1_244_400
+    assert proj.rows[9].year == 2035 && proj.rows[9].income_cents == 1_244_400
+    assert proj.rows[10].year == 2036 && proj.rows[10].age == 75 && proj.rows[10].income_cents == 1_368_840
+}
+
+// OAS recovery tax (clawback): other ordinary income 12,000,000 + OAS 915,000 (Ontario, single).
+//   Net income 12,915,000; threshold 9,345,400 -> excess 3,569,600 x 15% = 535,440 (below the
+//   OAS received, so not capped). Federal 2,103,425 + provincial 1,154,050 + clawback 535,440
+//   = total 3,792,915. Year 1 has no prior-year income (planner.ca falls back to the current
+//   year); year 2 passes year 1's net income (12,915,000) -> same clawback.
+test "canada oas recovery tax" {
+    let plan = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 67, oas_amount_at_65_cents: 915_000, oas_start_age: 65 }],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 12_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 2
+    let r0 = proj.rows[0]
+    assert r0.income_cents == 12_915_000
+    assert r0.taxes.federal_tax_cents == 2_103_425
+    assert r0.taxes.state_tax_cents == 1_154_050
+    assert r0.taxes.total_tax_cents == 3_792_915
+    assert r0.taxes.total_tax_cents == r0.taxes.federal_tax_cents + r0.taxes.state_tax_cents + 535_440
+    assert r0.total_balance_cents == 12_915_000 - 3_792_915
+    assert proj.rows[1].taxes.total_tax_cents == 3_792_915
+    assert proj.rows[0].shortfall_cents == 0
+}
+
+// Prescribed minimum withdrawals (CRA prescribed factors, Income Tax Regulations s.7308).
+//   Age 72 in 2026 (born 1954-01): RRIF, LIF and RRSP (first minimum at 72) each 10,000,000
+//   -> factor 5.40% -> 540,000 each; TFSA owes none. Zero returns -> balances 9,460,000.
+//   Age 70 (born 1956-01): RRSP owes none (below 72); RRIF and LIRA (in payout at any age)
+//   -> factor 1/(90-70) = 5.00% -> 500,000 each.
+test "canada rrif and rrsp minimum withdrawals" {
+    let plan72 = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [ca_member(1954, 73)],
+        accounts: [
+            planner.core.Account { id: "rrif", name: "RRIF", kind: .Rrif, balance_cents: 10_000_000 },
+            planner.core.Account { id: "rrsp", name: "RRSP", kind: .Rrsp, balance_cents: 10_000_000 },
+            planner.core.Account { id: "lif", name: "LIF", kind: .Lif, balance_cents: 10_000_000 },
+            planner.core.Account { id: "tfsa", name: "TFSA", kind: .Tfsa, balance_cents: 10_000_000 },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let p72 = planner.engine.project_fixed(plan72)
+    assert p72.rows.len() == 1
+    let r = p72.rows[0]
+    assert r.accounts[0].withdrawals_cents == 540_000 && r.accounts[0].balance_cents == 9_460_000
+    assert r.accounts[1].withdrawals_cents == 540_000 && r.accounts[1].balance_cents == 9_460_000
+    assert r.accounts[2].withdrawals_cents == 540_000 && r.accounts[2].balance_cents == 9_460_000
+    assert r.accounts[3].withdrawals_cents == 0 && r.accounts[3].balance_cents == 10_000_000
+    assert r.taxes.penalties_cents == 0
+    assert r.shortfall_cents == 0
+    // The three minimums (1,620,000) are registered withdrawals (ordinary income) and land in
+    // the auto Extra savings bucket after the (small) tax is paid from the reserve.
+    assert r.accounts.len() == 5 && r.accounts[4].account == 4
+    assert r.accounts[4].balance_cents == 1_620_000 - r.taxes.total_tax_cents
+
+    let plan70 = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [ca_member(1956, 71)],
+        accounts: [
+            planner.core.Account { id: "rrsp", name: "RRSP", kind: .Rrsp, balance_cents: 10_000_000 },
+            planner.core.Account { id: "rrif", name: "RRIF", kind: .Rrif, balance_cents: 10_000_000 },
+            planner.core.Account { id: "lira", name: "LIRA", kind: .Lira, balance_cents: 10_000_000 },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let p70 = planner.engine.project_fixed(plan70)
+    assert p70.rows[0].accounts[0].withdrawals_cents == 0
+    assert p70.rows[0].accounts[1].withdrawals_cents == 500_000
+    assert p70.rows[0].accounts[2].withdrawals_cents == 500_000
+}
+
+// Canada contribution limits with the Unlimited rule: December 2026 only, salary $120,000/yr
+// (1,000,000 paid in December), age 36, no expenses. Annualised wages = 1,000,000 x 12/12 =
+// 1,000,000 -> RRSP room = min($33,810 limit, 18% x 1,000,000 = 180,000) = 180,000; then the
+// TFSA takes its $7,000 (700,000) limit; the remaining 120,000 is held in the tax reserve.
+// Wages 1,000,000 - RRSP deduction 180,000 = 820,000 -> below the personal amounts -> tax 0;
+// the leftover 120,000 is spent under the Spend rule.
+test "canada contribution limits rrsp eighteen percent and tfsa" {
+    let plan = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 12,
+        members: [planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: 37, salary_cents: 12_000_000, province: .Ontario }],
+        accounts: [
+            planner.core.Account { id: "rrsp", name: "RRSP", kind: .Rrsp },
+            planner.core.Account { id: "tfsa", name: "TFSA", kind: .Tfsa },
+        ],
+        contribution_rules: [
+            planner.core.ContributionRule { id: "r1", account_id: "rrsp", rank: 1, amount: .Unlimited },
+            planner.core.ContributionRule { id: "r2", account_id: "tfsa", rank: 2, amount: .Unlimited },
+        ],
+        leftover: .Spend,
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let r = proj.rows[0]
+    assert r.accounts[0].contributions_cents == 180_000
+    assert r.accounts[1].contributions_cents == 700_000
+    assert r.expenses_cents == 120_000
+    assert r.taxes.total_tax_cents == 0
+    assert r.withdrawals_cents == 0
+    assert r.shortfall_cents == 0
 }

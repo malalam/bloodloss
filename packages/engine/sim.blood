@@ -52,6 +52,9 @@ struct Ytd {
     spending_target: i64 = 0,
     shortfall: i64 = 0,
     withdrawals_total: i64 = 0,
+    /// Canada: CPP and OAS benefits received this year (jurisdiction benefits, 100% taxable).
+    cpp: i64 = 0,
+    oas: i64 = 0,
 }
 
 /// Resolved timeline of the plan in absolute months (year * 12 + month - 1).
@@ -95,6 +98,9 @@ struct Sim {
     rules_ytd: Vec<i64>,
     employer_ytd: Vec<i64>,
     carry_loss: i64,
+    /// Prior tax year's net income (US: AGI), fed to Canada's OAS recovery tax as prior-year
+    /// income; None before the first settled year (planner.ca then uses the current year).
+    prev_year_net_income: Option<i64>,
     shortfall_carry: i64,
     /// Current-year tax reserve: the year's post-contribution surplus (what would go to the
     /// leftover rule) is held here instead of being routed immediately, and pays the year's
@@ -289,6 +295,7 @@ fn sim_init(plan: planner.core.Plan) -> Sim {
         rules_ytd: rules_ytd,
         employer_ytd: employer_ytd,
         carry_loss: 0,
+        prev_year_net_income: .None,
         shortfall_carry: 0,
         tax_reserve: 0,
         bankrupt: false,
@@ -305,9 +312,9 @@ fn sim_init(plan: planner.core.Plan) -> Sim {
 // Tax facts
 // ---------------------------------------------------------------------------------------------
 
-/// TaxFacts for the tax year in progress from the year-to-date accumulators.
+/// planner.us facts for the tax year in progress from the year-to-date accumulators.
 /// `inflation_index` indexes the planner.us tables from RULES_YEAR by the plan's inflation.
-fn build_facts(st: Sim, plan: planner.core.Plan, year: i32) -> planner.us.TaxFacts {
+fn build_us_facts(st: Sim, plan: planner.core.Plan, year: i32) -> planner.us.TaxFacts {
     let exp_years = (year - planner.us.RULES_YEAR).to_f64()
     planner.us.TaxFacts {
         year: year,
@@ -342,6 +349,9 @@ fn build_facts(st: Sim, plan: planner.core.Plan, year: i32) -> planner.us.TaxFac
 ///  - HSA: tax-free from 65 (qualified medical assumption, M0); under 65 ordinary income +
 ///    penalty rate;
 ///  - Cash (Savings): nothing (interest is taxed as it accrues).
+/// Canada: registered accounts (Pretax) are ordinary income with no penalty; TFSA (Roth) is
+/// always tax-free; non-registered (Taxable) realizes pro-rata capital gains (50% included
+/// by planner.ca); savings interest is taxed as it accrues. No early-withdrawal penalties.
 fn take(mut st: Sim, plan: planner.core.Plan, slot: u64, want: i64, age: u8) -> i64 {
     if want <= 0 { return 0 }
     if !slot_enabled(plan, slot) { return 0 }
@@ -351,9 +361,13 @@ fn take(mut st: Sim, plan: planner.core.Plan, slot: u64, want: i64, age: u8) -> 
     let tr = slot_treatment(plan, slot)
     let kind = slot_kind(plan, slot)
     if tr == planner.core.TaxTreatment.Pretax {
+        // US: pre-tax withdrawals are ordinary income + early-withdrawal penalty.
+        // CA: registered withdrawals (RRSP/RRIF/LIRA/LIF) are ordinary income, no penalty.
         st.ytd.tax_deferred_withdrawals += amount
-        let rate = planner.us.early_penalty_rate(kind, age)
-        if rate > 0.0 { st.ytd.early_penalty += round_cents(amount.to_f64() * rate) }
+        if plan.country == planner.core.Country.Us {
+            let rate = planner.us.early_penalty_rate(kind, age)
+            if rate > 0.0 { st.ytd.early_penalty += round_cents(amount.to_f64() * rate) }
+        }
     } else if tr == planner.core.TaxTreatment.Taxable {
         // Pro-rata cost basis: the basis slice is amount x (basis / balance). When the holding
         // is underwater (basis > balance) the slice exceeds the amount and the difference is a
@@ -366,14 +380,18 @@ fn take(mut st: Sim, plan: planner.core.Plan, slot: u64, want: i64, age: u8) -> 
         st.ytd.realized_ltcg += gains
         st.slot_ytd[slot].realized_gains += gains
     } else if tr == planner.core.TaxTreatment.Roth {
-        let basis = st.slots[slot].basis
-        let from_basis = imin(imax(basis, 0), amount)
-        st.slots[slot].basis = basis - from_basis
-        let earnings = amount - from_basis
-        if earnings > 0 && age < 60 {
-            st.ytd.other_ordinary += earnings
-            let rate = planner.us.early_penalty_rate(kind, age)
-            if rate > 0.0 { st.ytd.early_penalty += round_cents(earnings.to_f64() * rate) }
+        if plan.country == planner.core.Country.Ca {
+            // TFSA: every withdrawal is tax-free at any age (no basis/earnings split, no penalty).
+        } else {
+            let basis = st.slots[slot].basis
+            let from_basis = imin(imax(basis, 0), amount)
+            st.slots[slot].basis = basis - from_basis
+            let earnings = amount - from_basis
+            if earnings > 0 && age < 60 {
+                st.ytd.other_ordinary += earnings
+                let rate = planner.us.early_penalty_rate(kind, age)
+                if rate > 0.0 { st.ytd.early_penalty += round_cents(earnings.to_f64() * rate) }
+            }
         }
     } else if tr == planner.core.TaxTreatment.Hsa {
         if age < 65 {
@@ -457,17 +475,9 @@ fn take_everything(mut st: Sim, plan: planner.core.Plan, want: i64, age: u8) -> 
 // Bracket fill (FR-071: fill the low bracket — pre-tax up to the top of the 12% bracket)
 // ---------------------------------------------------------------------------------------------
 
-/// True when adding `add` cents of pre-tax withdrawal keeps the top ordinary marginal rate at or
-/// below 12%, as reported by planner.us.settle for the year-to-date facts.
-fn bracket_ok(plan: planner.core.Plan, facts0: planner.us.TaxFacts, add: i64) -> bool {
-    let _ = plan
-    let f = planner.us.TaxFacts { tax_deferred_withdrawals_cents: facts0.tax_deferred_withdrawals_cents + add, ..facts0 }
-    let r = planner.us.settle(f)
-    r.marginal_rate <= 0.12 + 0.000000001
-}
-
-/// The largest pre-tax withdrawal (<= cap) that does not push ordinary income above the top of
-/// the 12% bracket. Solved by bisection on planner.us.settle, $1 resolution.
+/// The largest pre-tax / registered withdrawal (<= cap) that stays inside the low bracket the
+/// withdrawal order fills: US = top of the 12% ordinary bracket, CA = top of the first federal
+/// bracket (14%). Solved by bisection on the country's settle function, cent resolution.
 fn bracket_fill_room(st: Sim, plan: planner.core.Plan, year: i32, cap: i64) -> i64 {
     let avail: i64 = 0
     for i in 0..st.slots.len() {
@@ -477,12 +487,11 @@ fn bracket_fill_room(st: Sim, plan: planner.core.Plan, year: i32, cap: i64) -> i
     }
     let hi = imin(cap, avail)
     if hi <= 0 { return 0 }
-    let facts = build_facts(st, plan, year)
-    if bracket_ok(plan, facts, hi) { return hi }
+    if bracket_ok(st, plan, year, hi) { return hi }
     let room = loop (n: u64 = 0, lo: i64 = 0, h: i64 = hi) {
-        if n >= 60 || h - lo <= 100 { break lo }
+        if n >= 60 || h - lo <= 1 { break lo }
         let mid = lo + (h - lo + 1) / 2
-        if bracket_ok(plan, facts, mid) { continue(n + 1, mid, h) } else { continue(n + 1, lo, mid - 1) }
+        if bracket_ok(st, plan, year, mid) { continue(n + 1, mid, h) } else { continue(n + 1, lo, mid - 1) }
     }
     room
 }
@@ -508,6 +517,20 @@ fn bracket_fill_room(st: Sim, plan: planner.core.Plan, year: i32, cap: i64) -> i
 fn fund_need(mut st: Sim, plan: planner.core.Plan, need: i64, age: u8, retired: bool, year: i32) -> i64 {
     if need <= 0 { return 0 }
     let raised: i64 = 0
+    if plan.country == planner.core.Country.Ca {
+        // Canada (FR-072): RRIF/LIF minimums were taken at the start of the tax year; then
+        // fill the first federal bracket (14%) with registered withdrawals (never more than the
+        // need) -> TFSA -> non-registered and cash -> remaining registered -> anything left.
+        // No early-withdrawal penalties anywhere, so the same order serves every deficit.
+        let room = bracket_fill_room(st, plan, year, need)
+        if room > 0 { raised += take_group(mut st, plan, planner.core.TaxTreatment.Pretax, room, age) }
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Roth, need - raised, age) }
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Cash, need - raised, age) }
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Taxable, need - raised, age) }
+        if raised < need { raised += take_group(mut st, plan, planner.core.TaxTreatment.Pretax, need - raised, age) }
+        if raised < need { raised += take_everything(mut st, plan, need - raised, age) }
+        return raised
+    }
     match order_for(age, retired) {
         .Retirement => {
             let room = bracket_fill_room(st, plan, year, need)
@@ -649,15 +672,33 @@ fn step_amount(plan: planner.core.Plan, ret_age: u8, age: u8) -> i64 {
 // Contribution waterfall
 // ---------------------------------------------------------------------------------------------
 
-/// Statutory contribution-limit group for a kind: 1 = 402(g) elective deferrals
-/// (401(k)/403(b) and their Roth variants share one limit), 2 = IRA (traditional + Roth share),
-/// 3 = HSA, 0 = no statutory limit.
-fn limit_group(kind: planner.core.AccountKind) -> u8 {
-    match kind {
-        .Traditional401k | .Traditional403b | .Roth401k | .Roth403b => 1,
-        .TraditionalIra | .RothIra => 2,
-        .Hsa => 3,
-        _ => 0,
+/// Statutory contribution-limit group for a kind (0 = no statutory limit):
+///   US: 1 = 402(g) elective deferrals (401(k)/403(b) and their Roth variants share one limit),
+///       2 = IRA (traditional + Roth share), 3 = HSA.
+///   CA: 1 = RRSP deduction room (RRSP + Employer RRSP share the dollar limit, also capped at
+///       18% of earned income), 2 = TFSA, 3 = FHSA.
+fn limit_group(country: planner.core.Country, kind: planner.core.AccountKind) -> u8 {
+    match country {
+        .Us => match kind {
+            .Traditional401k | .Traditional403b | .Roth401k | .Roth403b => 1,
+            .TraditionalIra | .RothIra => 2,
+            .Hsa => 3,
+            _ => 0,
+        },
+        .Ca => match kind {
+            .Rrsp | .EmployerRrsp => 1,
+            .Tfsa => 2,
+            .Fhsa => 3,
+            _ => 0,
+        },
+    }
+}
+
+/// Annual statutory contribution limit for a kind in the plan's country.
+fn contribution_limit_for(plan: planner.core.Plan, kind: planner.core.AccountKind, age: u8, year: i32, tax_infl: f64) -> i64 {
+    match plan.country {
+        .Us => planner.us.contribution_limit(kind, age, year, tax_infl),
+        .Ca => planner.ca.contribution_limit(kind, age, year, tax_infl),
     }
 }
 
@@ -668,7 +709,7 @@ fn run_contributions(mut st: Sim, plan: planner.core.Plan, cash: i64, age: u8, y
     if st.retired { return cash }
     let remaining = cash
     let cpi = st.cpi
-    let tax_infl = std.f64.pow(1.0 + plan.market.inflation, (year - planner.us.RULES_YEAR).to_f64())
+    let tax_infl = std.f64.pow(1.0 + plan.market.inflation, (year - rules_year(plan)).to_f64())
     let salary_m = monthly_salary(st, plan, year, month)
     for k in 0..st.rule_order.len() {
         let ri = st.rule_order[k]
@@ -689,18 +730,28 @@ fn run_contributions(mut st: Sim, plan: planner.core.Plan, cash: i64, age: u8, y
             .DollarAmount { cents } => { desired = monthly_slice(round_cents(cents.to_f64() * cpi), (month - 1).to_u64()) }
             .PercentRemaining { percent } => { desired = round_cents(remaining.to_f64() * fclamp(percent, 0.0, 100.0) / 100.0) }
             .Unlimited => {
-                let grp = limit_group(kind)
+                let grp = limit_group(plan.country, kind)
                 if grp == 0 {
                     // No statutory limit for this kind (taxable, cash, ...): bounded only by the
                     // remaining surplus, max_balance and the linked income below.
                     desired = remaining
                 } else {
-                    // Shared-limit group: 402(g) deferrals (401k/403b + Roth variants), IRA, HSA.
-                    let lim = planner.us.contribution_limit(kind, age, year, tax_infl)
+                    // Shared-limit group (US: 402(g) deferrals, IRA, HSA; CA: RRSP, TFSA, FHSA).
+                    let lim_v = contribution_limit_for(plan, kind, age, year, tax_infl)
                     let used: i64 = 0
                     for a in 0..plan.accounts.len() {
                         if plan.accounts[a].disabled { continue }
-                        if limit_group(plan.accounts[a].kind) == grp { used += st.slot_ytd[a].contributions }
+                        if limit_group(plan.country, plan.accounts[a].kind) == grp { used += st.slot_ytd[a].contributions }
+                    }
+                    // Canada: the RRSP deduction room is also capped at 18% of earned income —
+                    // approximated by the year-to-date wages annualised from the months elapsed.
+                    let lim = if plan.country == planner.core.Country.Ca && grp == 1 {
+                        let months_in = (month.to_i64()).to_f64()
+                        let annual_wages = if months_in > 0.0 { st.ytd.wages.to_f64() * 12.0 / months_in } else { 0.0 }
+                        let cap18 = round_cents(0.18 * annual_wages)
+                        imin(lim_v, cap18)
+                    } else {
+                        lim_v
                     }
                     desired = imax(0, lim - used)
                 }
@@ -792,7 +843,7 @@ fn apply_leftover(mut st: Sim, plan: planner.core.Plan, amount: i64) {
 // Annual tax settlement and row capture
 // ---------------------------------------------------------------------------------------------
 
-/// Settle the tax year: call planner.us.settle; pay what is owed from the year's tax reserve
+/// Settle the tax year: call the plan country's settle (planner.us or planner.ca); pay what is owed from the year's tax reserve
 /// first, then withdraw from the portfolio in order (each withdrawal can add taxable income, so
 /// iterate up to 10 passes, $1 tolerance). Refunds and over-withdrawals join the reserve; the
 /// remaining reserve (plus any refund) is routed through the leftover rule; unpaid tax beyond
@@ -802,9 +853,9 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, 
     // 1. Iterative settlement. The year's tax reserve pays first; only what it cannot cover
     // is withdrawn from the portfolio (in the documented order) — and each withdrawal can add
     // taxable income, so the settlement repeats: at most 10 passes, $1 tolerance.
-    let res0 = planner.us.settle(build_facts(st, plan, year))
-    let done = loop (pass: u64 = 0, raised: i64 = 0, reserve_left: i64 = st.tax_reserve, res: planner.us.TaxResult = res0) {
-        let due = res.net_tax_due_cents
+    let res0 = settle_tax(st, plan, year)
+    let done = loop (pass: u64 = 0, raised: i64 = 0, reserve_left: i64 = st.tax_reserve, res: TaxOutcome = res0) {
+        let due = res.net_due
         if pass >= 10 || due <= raised + 100 { break (res, raised, reserve_left, pass) }
         let need = due - raised
         let from_reserve = imin(reserve_left, need)
@@ -815,13 +866,13 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, 
             if got <= 0 { break (res, raised, reserve_left, pass) }
             raised += got
         }
-        let r2 = planner.us.settle(build_facts(st, plan, year))
+        let r2 = settle_tax(st, plan, year)
         continue(pass + 1, raised, reserve_left, r2)
     }
     let res = done.0
     let raised = done.1
     let reserve_left = done.2
-    let due = res.net_tax_due_cents
+    let due = res.net_due
     // Convergence note (FR-101): passes executed, and tax still unpaid beyond the $1 tolerance
     // after the pass limit or when nothing was left to pay it with.
     let unpaid_total = imax(0, due - raised)
@@ -841,7 +892,8 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, 
     }
     apply_leftover(mut st, plan, leftover_cash)
     st.tax_reserve = 0
-    st.carry_loss = res.capital_loss_carryover_out_cents
+    st.carry_loss = res.carry_out
+    st.prev_year_net_income = .Some(res.net_income)
 
     // 2. Phase and account rows.
     let tb = st.tb
@@ -873,20 +925,20 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, 
     }
 
     let ty = planner.core.TaxYear {
-        gross_income_cents: res.gross_income_cents,
-        agi_cents: res.agi_cents,
-        taxable_income_cents: res.taxable_income_cents,
-        federal_tax_cents: res.federal_income_tax_cents,
-        capital_gains_tax_cents: res.capital_gains_tax_cents,
-        niit_cents: res.niit_cents,
-        state_tax_cents: res.state_tax_cents,
-        payroll_tax_cents: res.payroll_tax_cents,
-        penalties_cents: res.early_penalty_cents,
-        total_tax_cents: res.total_tax_cents,
-        effective_rate: res.effective_rate,
-        marginal_rate: res.marginal_rate,
-        ss_taxable_cents: res.taxable_social_security_cents,
-        withholding_cents: res.withholding_cents,
+        gross_income_cents: res.gross,
+        agi_cents: res.agi,
+        taxable_income_cents: res.taxable,
+        federal_tax_cents: res.federal,
+        capital_gains_tax_cents: res.cap_gains_tax,
+        niit_cents: res.niit,
+        state_tax_cents: res.state,
+        payroll_tax_cents: res.payroll,
+        penalties_cents: res.penalty,
+        total_tax_cents: res.total,
+        effective_rate: res.eff,
+        marginal_rate: res.marg,
+        ss_taxable_cents: res.ss_taxable,
+        withholding_cents: res.withholding,
     }
 
     st.rows.push(planner.core.YearRow {
@@ -951,21 +1003,17 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
         st.cpi_ret = st.year_start_cpi
     }
 
-    // 3. RMDs — first simulated month of the tax year, from every pre-tax account.
+    // 3. Mandatory minimum withdrawals — first simulated month of the tax year: US RMDs from
+    // every pre-tax account; Canadian RRIF/LIRA/LIF prescribed minimums (any age) and
+    // RRSP/Employer RRSP/FHSA minimums from age 72. Proceeds go to cash; they are ordinary
+    // income (and never avoidable by a withdrawal start age).
     if first_of_year {
-        let rmd_age = planner.us.rmd_start_age(tb.birth_year)
-        if age_year >= rmd_age {
-            let div = planner.us.rmd_divisor(age_year)
-            if div > 0.0 {
-                for i in 0..st.slots.len() {
-                    if !slot_enabled(plan, i) { continue }
-                    if slot_treatment(plan, i) != planner.core.TaxTreatment.Pretax { continue }
-                    let bal = st.slots[i].balance
-                    if bal <= 0 { continue }
-                    let rmd = round_cents(bal.to_f64() / div)
-                    cash += take(mut st, plan, i, rmd, age)
-                }
-            }
+        for i in 0..st.slots.len() {
+            if !slot_enabled(plan, i) { continue }
+            let bal = st.slots[i].balance
+            if bal <= 0 { continue }
+            let minimum = mandatory_minimum(plan, i, bal, age_year, tb.birth_year)
+            if minimum > 0 { cash += take(mut st, plan, i, minimum, age) }
         }
     }
 
@@ -1004,6 +1052,33 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
         }
         let wh = plan.incomes[i].withholding_rate
         if wh > 0.0 { st.ytd.withholding += round_cents(amt.to_f64() * wh) }
+    }
+
+    // Canada: jurisdiction-calculated retirement benefits (FR-035) — CPP and OAS from the
+    // member's amounts at 65 and claiming ages, 100% taxable, indexed from the plan start
+    // (today's dollars x year CPI factor), paid monthly from the month the member reaches the
+    // claiming age, lifelong. planner.ca applies the early/late adjustments (-0.6%/+0.7% per
+    // month for CPP; +0.6% per month deferral and +10% from 75 for OAS); `age_year` (age
+    // attained in the year) sets the whole calendar year's annual amount.
+    if plan.country == planner.core.Country.Ca && plan.members.len() > 0 {
+        let cpp65 = plan.members[0].cpp_amount_at_65_cents
+        let cpp_age = plan.members[0].cpp_start_age
+        if cpp65 > 0 && age >= cpp_age {
+            let annual = round_cents(planner.ca.cpp_benefit_cents(cpp65, cpp_age).to_f64() * st.cpi)
+            let amt = monthly_slice(annual, (month - 1).to_u64())
+            cash += amt
+            st.ytd.income_total += amt
+            st.ytd.cpp += amt
+        }
+        let oas65 = plan.members[0].oas_amount_at_65_cents
+        let oas_age = plan.members[0].oas_start_age
+        if oas65 > 0 && age >= oas_age {
+            let annual = round_cents(planner.ca.oas_benefit_cents(oas65, oas_age, age_year).to_f64() * st.cpi)
+            let amt = monthly_slice(annual, (month - 1).to_u64())
+            cash += amt
+            st.ytd.income_total += amt
+            st.ytd.oas += amt
+        }
     }
 
     // 6. Expenses: expense entities, plus the retirement spending target.
@@ -1086,12 +1161,9 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
 // ---------------------------------------------------------------------------------------------
 
 /// Why a plan cannot be projected by the current rules, or None when it can.
-/// M0/M1 implement the United States only; Canada is rejected until M4.
+/// Both countries are implemented (US: planner.us, CA: planner.ca); only simulation modes
+/// without a provider are unsupported.
 pub fn unsupported_reason(plan: planner.core.Plan) -> Option<str> {
-    match plan.country {
-        .Ca => return .Some("Canada rules are not implemented yet (M4)"),
-        .Us => { }
-    }
     unsupported_mode(plan)
 }
 
@@ -1107,10 +1179,6 @@ pub fn unsupported_mode(plan: planner.core.Plan) -> Option<str> {
 
 /// Short tag naming why a plan is rejected, used as `RunContext.rules_id` of a rejected run.
 pub fn rejection_tag(plan: planner.core.Plan) -> str {
-    match plan.country {
-        .Ca => return "unsupported-country:ca",
-        .Us => { }
-    }
     match plan.simulation.mode {
         .FixedReturns | .StochasticReturns | .MonteCarloStochastic => "rejected",
         .HistoricalReturns | .MonteCarloHistorical => "unsupported-simulation-mode:historical",
@@ -1136,12 +1204,11 @@ pub fn rejected_projection(plan: planner.core.Plan, why: str) -> planner.core.Pr
 
 /// Run the monthly projection over a prepared path of monthly return assumptions.
 /// Pure: no clock, no I/O, no randomness (deterministic for the same plan and path).
-/// Fails with `UnsupportedCountry` for plans the rules cannot model yet, and with
+/// Fails with `UnsupportedMode` for simulation modes without a provider (historical) and with
 /// `ShortRatePath` when `rates` has fewer entries than the plan simulates — never returns a
 /// plausible-looking empty run for either.
 pub fn project_with_rates(plan: planner.core.Plan, rates: Vec<MonthReturns>) -> planner.core.Projection fails { EngineError } {
     let tb = timebase_of(plan)
-    if plan.country == .Ca { fail .UnsupportedCountry }
     if unsupported_mode(plan) is .Some(_) { fail .UnsupportedMode }
     if rates.len() < tb.n_months { fail .ShortRatePath { need: tb.n_months, got: rates.len() } }
     let d = run_projection(plan, rates, tb)
@@ -1152,7 +1219,6 @@ pub fn project_with_rates(plan: planner.core.Plan, rates: Vec<MonthReturns>) -> 
 /// and any unpaid residual beyond the $1 tolerance) for FR-101 reporting.
 pub fn project_with_rates_detailed(plan: planner.core.Plan, rates: Vec<MonthReturns>) -> DetailedProjection fails { EngineError } {
     let tb = timebase_of(plan)
-    if plan.country == .Ca { fail .UnsupportedCountry }
     if unsupported_mode(plan) is .Some(_) { fail .UnsupportedMode }
     if rates.len() < tb.n_months { fail .ShortRatePath { need: tb.n_months, got: rates.len() } }
     run_projection(plan, rates, tb)
@@ -1179,7 +1245,7 @@ pub fn run_projection(plan: planner.core.Plan, rates: Vec<MonthReturns>, tb: Tim
 fn run_context(plan: planner.core.Plan, tb: Timebase, end_year: i32) -> planner.core.RunContext {
     let rules_id = match plan.country {
         .Us => planner.us.rules_id(),
-        .Ca => "",
+        .Ca => planner.ca.rules_id(),
     }
     planner.core.RunContext {
         start_year: plan.start_year,

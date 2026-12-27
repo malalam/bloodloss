@@ -118,6 +118,14 @@ pub struct EmployerFormula {
     pub annual_cap_cents: Option<i64> = .None,
 }
 
+/// Canadian province or territory of residence (the engine maps it to planner.ca.Province).
+@derive(Copy, Eq, Show, std.Json)
+pub enum Province {
+    Alberta, BritishColumbia, Manitoba, NewBrunswick, NewfoundlandAndLabrador,
+    NorthwestTerritories, NovaScotia, Nunavut, Ontario, PrinceEdwardIsland, Quebec,
+    Saskatchewan, Yukon,
+}
+
 /// A member of the household. `members[0]` is the primary member, whose age labels the arrows.
 @derive(Show, std.Json)
 pub struct Member {
@@ -131,6 +139,17 @@ pub struct Member {
     pub salary_cents: i64 = 0,
     /// Real annual raise (on top of inflation).
     pub salary_growth_rate: f64 = 0.0,
+    /// Canada: province or territory of residence on December 31 (provincial tax). Ignored for US.
+    pub province: Province = .Ontario,
+    /// Canada: annual CPP retirement pension at age 65 in today's dollars; 0 = none.
+    /// The engine applies the claiming-age adjustment (60..=70: -0.6%/+0.7% per month).
+    pub cpp_amount_at_65_cents: i64 = 0,
+    pub cpp_start_age: u8 = 65,
+    /// Canada: annual OAS pension at age 65 in today's dollars; 0 = none.
+    /// Claiming age 65..=70 (+0.6% per month deferred; +10% from age 75); 100% taxable, with
+    /// the OAS recovery tax settled by planner.ca.
+    pub oas_amount_at_65_cents: i64 = 0,
+    pub oas_start_age: u8 = 65,
 }
 
 @derive(Show, std.Json)

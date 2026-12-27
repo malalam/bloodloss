@@ -1,0 +1,187 @@
+/// Country dispatch: the United States (planner.us) and Canada (planner.ca) share the monthly
+/// loop; the country-specific parts live here — the tax-facts builders, the normalised tax
+/// outcome of one settled year, the bracket-fill predicate, mandatory minimum withdrawals
+/// (US RMDs, Canadian RRIF/LIRA/LIF/RRSP minimums) and the province mapping.
+namespace planner.engine
+
+/// Country-neutral view of one settled tax year, filled from planner.us or planner.ca.
+@derive(Copy, Show)
+struct TaxOutcome {
+    gross: i64 = 0,
+    /// US: adjusted gross income; CA: net income (T1 line 236).
+    agi: i64 = 0,
+    taxable: i64 = 0,
+    federal: i64 = 0,
+    /// US preferential-rate tax on capital gains / qualified dividends; CA 0 (the 50%
+    /// inclusion is already inside ordinary taxable income).
+    cap_gains_tax: i64 = 0,
+    niit: i64 = 0,
+    /// US flat state placeholder; CA provincial/territorial tax (incl. ON surtax/health premium).
+    state: i64 = 0,
+    payroll: i64 = 0,
+    penalty: i64 = 0,
+    total: i64 = 0,
+    eff: f64 = 0.0,
+    marg: f64 = 0.0,
+    /// US taxable Social Security; CA 0.
+    ss_taxable: i64 = 0,
+    withholding: i64 = 0,
+    net_due: i64 = 0,
+    carry_out: i64 = 0,
+    /// Net income for next year's CA OAS recovery tax (US: equal to agi).
+    net_income: i64 = 0,
+}
+
+/// The province of residence of the primary member (planner.core.Province -> planner.ca.Province).
+fn ca_province(plan: planner.core.Plan) -> planner.ca.Province {
+    let p: planner.core.Province = if plan.members.len() > 0 { plan.members[0].province } else { .Ontario }
+    match p {
+        .Alberta => .Alberta,
+        .BritishColumbia => .BritishColumbia,
+        .Manitoba => .Manitoba,
+        .NewBrunswick => .NewBrunswick,
+        .NewfoundlandAndLabrador => .NewfoundlandAndLabrador,
+        .NorthwestTerritories => .NorthwestTerritories,
+        .NovaScotia => .NovaScotia,
+        .Nunavut => .Nunavut,
+        .Ontario => .Ontario,
+        .PrinceEdwardIsland => .PrinceEdwardIsland,
+        .Quebec => .Quebec,
+        .Saskatchewan => .Saskatchewan,
+        .Yukon => .Yukon,
+    }
+}
+
+/// planner.ca facts for the tax year in progress, from the year-to-date accumulators.
+///  - Registered withdrawals (RRSP/RRIF/LIRA/LIF) are the engine's pre-tax withdrawals.
+///  - Interest and investment income = interest + the stock yield (Canada taxes dividends as
+///    ordinary income in this model; the dividend tax credit is not modelled, per planner.ca).
+///  - "Taxed as a couple" (FR-116 even split) = filing_status MarriedFilingJointly.
+///  - prior_year_income_cents feeds the OAS recovery tax (None in the first simulated year ->
+///    planner.ca falls back to the current year's net income).
+fn build_ca_facts(st: Sim, plan: planner.core.Plan, year: i32) -> planner.ca.TaxFacts {
+    let exp_years = (year - planner.ca.RULES_YEAR).to_f64()
+    planner.ca.TaxFacts {
+        year: year,
+        province: ca_province(plan),
+        couple_split: plan.tax.filing_status == planner.core.FilingStatus.MarriedFilingJointly,
+        wages_cents: st.ytd.wages,
+        pre_tax_deferrals_cents: st.ytd.pre_tax_deferrals,
+        withholding_cents: st.ytd.withholding,
+        rrsp_withdrawals_cents: st.ytd.tax_deferred_withdrawals,
+        other_ordinary_income_cents: st.ytd.other_ordinary,
+        interest_cents: st.ytd.interest + st.ytd.qual_div,
+        realized_capital_gains_cents: st.ytd.realized_ltcg,
+        capital_loss_carryover_in_cents: st.carry_loss,
+        cpp_cents: st.ytd.cpp,
+        oas_cents: st.ytd.oas,
+        prior_year_income_cents: st.prev_year_net_income,
+        inflation_index: std.f64.pow(1.0 + plan.market.inflation, exp_years),
+    }
+}
+
+/// Settle the tax year in progress with the plan's country rules, normalised to TaxOutcome.
+fn settle_tax(st: Sim, plan: planner.core.Plan, year: i32) -> TaxOutcome {
+    match plan.country {
+        .Us => {
+            let r = planner.us.settle(build_us_facts(st, plan, year))
+            TaxOutcome {
+                gross: r.gross_income_cents,
+                agi: r.agi_cents,
+                taxable: r.taxable_income_cents,
+                federal: r.federal_income_tax_cents,
+                cap_gains_tax: r.capital_gains_tax_cents,
+                niit: r.niit_cents,
+                state: r.state_tax_cents,
+                payroll: r.payroll_tax_cents,
+                penalty: r.early_penalty_cents,
+                total: r.total_tax_cents,
+                eff: r.effective_rate,
+                marg: r.marginal_rate,
+                ss_taxable: r.taxable_social_security_cents,
+                withholding: r.withholding_cents,
+                net_due: r.net_tax_due_cents,
+                carry_out: r.capital_loss_carryover_out_cents,
+                net_income: r.agi_cents,
+            }
+        }
+        .Ca => {
+            let r = planner.ca.settle(build_ca_facts(st, plan, year))
+            TaxOutcome {
+                gross: r.gross_income_cents,
+                agi: r.net_income_cents,
+                taxable: r.taxable_income_cents,
+                federal: r.federal_tax_cents,
+                cap_gains_tax: 0,
+                niit: 0,
+                state: r.provincial_tax_cents,
+                payroll: 0,
+                penalty: 0,
+                total: r.total_tax_cents,
+                eff: r.effective_rate,
+                marg: r.marginal_rate,
+                ss_taxable: 0,
+                withholding: r.withholding_cents,
+                net_due: r.net_tax_due_cents,
+                carry_out: r.capital_loss_carryover_out_cents,
+                net_income: r.net_income_cents,
+            }
+        }
+    }
+}
+
+/// True when adding `add` cents of pre-tax / registered withdrawal keeps the marginal rate
+/// inside the low bracket the withdrawal order fills (never more than the remaining need):
+///   US: top ordinary marginal rate <= 12% (planner.us.settle marginal_rate)
+///   CA: top FEDERAL bracket <= 14% (the first federal bracket). planner.ca's marginal_rate is
+///       the combined federal + provincial rate (always above 14% once provincial tax applies),
+///       so the federal bracket rate of the settled taxable income is used.
+fn bracket_ok(st: Sim, plan: planner.core.Plan, year: i32, add: i64) -> bool {
+    match plan.country {
+        .Us => {
+            let facts0 = build_us_facts(st, plan, year)
+            let f = planner.us.TaxFacts { tax_deferred_withdrawals_cents: facts0.tax_deferred_withdrawals_cents + add, ..facts0 }
+            planner.us.settle(f).marginal_rate <= 0.12 + 0.000000001
+        }
+        .Ca => {
+            let facts0 = build_ca_facts(st, plan, year)
+            let f = planner.ca.TaxFacts { rrsp_withdrawals_cents: facts0.rrsp_withdrawals_cents + add, ..facts0 }
+            let r = planner.ca.settle(f)
+            planner.ca.federal_bracket_rate(r.taxable_income_cents, facts0.inflation_index) <= 0.14 + 0.000000001
+        }
+    }
+}
+
+/// Mandatory minimum withdrawal for one account slot in the first simulated month of a tax
+/// year (0 when none is due):
+///   US: pre-tax accounts from planner.us.rmd_start_age(birth_year); amount = balance / rmd_divisor(age)
+///   CA: RRIF/LIRA/LIF already in payout at any age; RRSP/Employer RRSP/FHSA from age 72
+///       (plans convert at 71, first minimum at 72); amount = balance x rrif_minimum_factor(age).
+/// `age_year` is the age attained during the tax year (the prescribed factors use the age at
+/// the beginning of the year).
+fn mandatory_minimum(plan: planner.core.Plan, slot: u64, balance: i64, age_year: u8, birth_year: i32) -> i64 {
+    if balance <= 0 { return 0 }
+    match plan.country {
+        .Us => {
+            if slot_treatment(plan, slot) != planner.core.TaxTreatment.Pretax { return 0 }
+            if age_year < planner.us.rmd_start_age(birth_year) { return 0 }
+            let div = planner.us.rmd_divisor(age_year)
+            if div <= 0.0 { return 0 }
+            round_cents(balance.to_f64() / div)
+        }
+        .Ca => {
+            match slot_kind(plan, slot) {
+                .Rrif | .Lira | .Lif => planner.ca.rrif_minimum_cents(balance, age_year),
+                .Rrsp | .EmployerRrsp | .Fhsa => {
+                    if age_year < planner.ca.rmd_start_age(birth_year) { 0 } else { planner.ca.rmd_cents(balance, age_year) }
+                }
+                _ => 0,
+            }
+        }
+    }
+}
+
+/// Tax-table year of the plan's country (the year at which indexed tables are 1.0).
+fn rules_year(plan: planner.core.Plan) -> i32 {
+    match plan.country { .Us => planner.us.RULES_YEAR, .Ca => planner.ca.RULES_YEAR }
+}
