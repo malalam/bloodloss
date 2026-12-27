@@ -1,13 +1,34 @@
 # Project docs index
 
+**BloodLoss** — a local-first retirement planner written in Blood. All docs here are owned by the
+documenter; `ARCHITECTURE.md`, `DECISIONS.md` belong to the architect and `docs/research/` is the
+reference inventory. Start at the root [`README.md`](../README.md) if you are new.
+
+## Guides
+
+| File | What it is | Audience |
+|---|---|---|
+| [`../README.md`](../README.md) | What BloodLoss is, install, quick start, layout, status, disclaimer, licence | everyone |
+| [`agent-guide.md`](agent-guide.md) | Machine-facing guide: build/test commands, Plan JSON encoding rules, annotated example, field-by-field reference (units, defaults, validation), result shapes, calling the engine from Blood, CLI, determinism/seeds/`rules_id`, extending, fixtures, common errors | agents, developers |
+| [`user-guide.md`](user-guide.md) | Every screen, control and flow of the app; getting started, input sections, results tabs, charts, tables, JSON save/load, theme, browser differences, limitations | users |
+| [`methodology.md`](methodology.md) | Exactly how every number is calculated: conventions, monthly ledger and annual settlement, returns/inflation, contributions and employer match, income, spending and gross-up, withdrawal order (US/CA), RMDs, cost basis, taxes (US federal, Canada), settlement convergence, metrics, Monte Carlo/historical; sources per table and status of each section | users, reviewers, QA |
+| [`features-status.md`](features-status.md) | FR-001…FR-187 → implemented where (file/function) → verified by (test/fixture) → status; kept in sync with QA's `docs/qa/feature-status.md` | team, QA |
+| [`development.md`](development.md) | Toolchain, building (native/web), testing, Blood gotchas, troubleshooting | developers |
+| [`faq.md`](faq.md) | Short answers about scope, accuracy, privacy, licensing | everyone |
+| [`working-agreement.md`](working-agreement.md) | Team/agent working agreement: package ownership, toolchain, git protocol, non-negotiables | team |
+
+## Specification & design
+
 | File | What it is |
 |---|---|
-| `../ARCHITECTURE.md` | Implementation architecture proposal (Rust core + Wasm + TS/React UI), module boundaries, API, testing/parity plan, milestones (from the `architect` session). |
-| `../DECISIONS.md` | Open decisions D‑001…D‑009 with recommendations; blocking items D‑001 (language), D‑002 (licence/provenance), D‑003 (household/couple scope), D‑004 (country/tax scope). D‑009 records Boldin as a north-star benchmark only. |
-| `features.md` | **Master specification**: unified, deduplicated requirement list FR‑001…FR‑187 with priorities (P0–P3), coverage against both references and the Boldin benchmark, conflict resolutions (C‑1…C‑12), delivery slices (M0–M4). |
-| `use-cases.md` | Personas P1–P8 and 20 use cases UC‑01…UC‑20, each mapped to FRs with acceptance signals. |
-| `research/ignidash-features.md` | Exhaustive behavior inventory of `schelskedevco/ignidash` (843 lines, IGN‑001…166). |
-| `research/mjcrepeau-retirement-planner-features.md` | Exhaustive behavior inventory of `mjcrepeau/retirement-planner` (830 lines, MJC‑001…159). |
-| `research/boldin-features.md` | Commercial benchmark notes on Boldin (BOLD‑001…028) + gap table vs the two references. |
+| [`features.md`](features.md) | **Master specification**: unified, deduplicated requirement list FR‑001…FR‑187 with priorities (P0–P3), coverage against both references and the Boldin benchmark, conflict resolutions (C‑1…C‑12), delivery slices (M0–M4). |
+| [`use-cases.md`](use-cases.md) | Personas P1–P8 and 20 use cases UC‑01…UC‑20, each mapped to FRs with acceptance signals. |
+| [`../ARCHITECTURE.md`](../ARCHITECTURE.md) | Implementation architecture (from the architect session; the language decision is now **Blood** — the Rust/Wasm/TS wording in this file is historical, pending the architect's update). Module boundaries, engine API, testing/parity plan, milestones. |
+| [`../DECISIONS.md`](../DECISIONS.md) | Decision record D‑001…D‑009 with recommendations; D‑001 language is decided as Blood (the file text still shows the earlier Rust proposal, pending the architect's update); D‑002 licence/provenance, D‑003 household scope, D‑004 tax scope remain the open gates. |
+| [`research/ignidash-features.md`](research/ignidash-features.md) | Behaviour inventory of `schelskedevco/ignidash` (IGN‑001…166) — reference only, never copied. |
+| [`research/mjcrepeau-retirement-planner-features.md`](research/mjcrepeau-retirement-planner-features.md) | Behaviour inventory of `mjcrepeau/retirement-planner` (MJC‑001…159) — reference only. |
+| [`research/boldin-features.md`](research/boldin-features.md) | Commercial benchmark notes on Boldin (BOLD‑001…028) + gap table. |
 
-How to read: start with `features.md` §2–§4, then `DECISIONS.md` for open questions to answer before coding, then `ARCHITECTURE.md` for how the engine is structured.
+How to read: users start with `../README.md` then `user-guide.md`; agents start with
+`agent-guide.md`; to check a number start with `methodology.md`; to know whether something works
+read `features-status.md`; to build or fix code read `development.md` and `working-agreement.md`.
