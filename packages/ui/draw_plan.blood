@@ -506,6 +506,26 @@ fn market_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
 
 // ---- tax & simulation -------------------------------------------------------------------------
 
+const SIM_TAB_LABELS: [str; 3] = ["Fixed returns", "Stochastic", "Monte Carlo"]
+
+fn sim_tab_index(m: planner.core.SimulationMode) -> u64 {
+    match m {
+        .FixedReturns => 0u64
+        .StochasticReturns => 1u64
+        .MonteCarloStochastic => 2u64
+        _ => 3u64
+    }
+}
+
+/// Option index string for the simulation mode tabs: fixed = 0, stochastic = 1, Monte Carlo = 3.
+fn sim_tab_option(ix: u64) -> str {
+    match ix {
+        0u64 => "0".clone()
+        1u64 => "1".clone()
+        _ => "3".clone()
+    }
+}
+
 fn tax_sim_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
     let fkey = "tax.filing"
     v.col("taxsim", ui.Box { style: st_card(mut v, dark), gap: 8.0 }) { mut v =>
@@ -513,9 +533,17 @@ fn tax_sim_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) 
             choice_select(mut v, "filing", "Filing status", "Choose filing status", FILING_LABELS, .Some(filing_index(s.plan.tax.filing_status)), s.open_sel == fkey, Msg.SelectToggle(fkey.clone()), dark, tk, |ix| Msg.Set(fkey.clone(), std.text.show(ix)))
             field_box(mut v, "state_rate", "Flat state tax rate %", text_of(s, "tax.state_rate", pct_field_text(s.plan.tax.state_tax_rate)), error_of(s, "tax.state_rate"), dark, |move t| Msg.Set("tax.state_rate".clone(), move t))
         }
-        v.col("sim_note", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-            v.label_styled("Simulation mode", st_field_label(mut v, dark))
-            v.label_styled("Fixed returns — this screen projects the deterministic fixed-return path. Historical backtest modes are not available in this build.", st_muted(mut v, dark))
+        v.row("r2", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
+            choice_tabs(mut v, "sim_mode", "Simulation mode", SIM_TAB_LABELS, sim_tab_index(s.plan.simulation.mode), dark, tk, |ix| Msg.Set("sim.mode".clone(), sim_tab_option(ix)))
+            match s.plan.simulation.mode {
+                .FixedReturns => v.label_styled("One deterministic path from the market assumptions", st_muted(mut v, dark)),
+                .StochasticReturns => field_box(mut v, "seed", "Random seed", text_of(s, "sim.seed", "${s.plan.simulation.seed}"), error_of(s, "sim.seed"), dark, |move t| Msg.Set("sim.seed".clone(), move t)),
+                .MonteCarloStochastic => {
+                    field_box(mut v, "sims", "Runs", text_of(s, "sim.sims", "${s.plan.simulation.sims}"), error_of(s, "sim.sims"), dark, |move t| Msg.Set("sim.sims".clone(), move t))
+                    field_box(mut v, "seed", "Random seed", text_of(s, "sim.seed", "${s.plan.simulation.seed}"), error_of(s, "sim.seed"), dark, |move t| Msg.Set("sim.seed".clone(), move t))
+                }
+                .HistoricalReturns | .MonteCarloHistorical => v.label_styled("Historical backtest data is not bundled in this build", st_warn(mut v, dark)),
+            }
         }
     }
 }

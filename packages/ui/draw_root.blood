@@ -88,7 +88,13 @@ fn draw_topbar(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
 fn draw_footer(s: State, mut v: ui.View<Msg>, dark: bool) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let country = match s.plan.country { .Us => "United States", .Ca => "Canada" }
-    let line = "Planning estimates only — not tax, legal or investment advice.  Currency ${sym}  ·  ${country}  ·  Start ${s.plan.start_year}-${s.plan.start_month}  ·  Fixed returns"
+    let mode = match s.plan.simulation.mode {
+        .FixedReturns => "Fixed returns"
+        .StochasticReturns => "Stochastic (seed ${s.plan.simulation.seed})"
+        .MonteCarloStochastic => "Monte Carlo (${s.plan.simulation.sims} runs, seed ${s.plan.simulation.seed})"
+        .HistoricalReturns | .MonteCarloHistorical => "Historical backtest (unavailable)"
+    }
+    let line = "Planning estimates only — not tax, legal or investment advice.  Currency ${sym}  ·  ${country}  ·  Start ${s.plan.start_year}-${s.plan.start_month}  ·  ${mode}"
     v.row("footer", ui.Box { h: .Hug, pad: ui.Insets.xy(14.0, 6.0) }) { mut v =>
         v.label_styled(line, st_muted(mut v, dark))
     }
@@ -109,6 +115,13 @@ fn draw_plan_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme,
 }
 
 fn draw_summary_column(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
+    if s.mc is .Some(mc) {
+        draw_mc_cards(s, mc, mut v, dark)
+        draw_plan_issues(s, mut v, dark)
+        draw_mc_fan(s, mc, mut v, dark, summary_chart_width(vp))
+        v.label_styled("Open the Results tab for the Monte Carlo yearly table.", st_muted(mut v, dark))
+        return
+    }
     draw_metric_cards(s, mut v, dark)
     draw_plan_issues(s, mut v, dark)
     if !s.has_projection {

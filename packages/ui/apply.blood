@@ -379,7 +379,7 @@ fn apply_sim(mut s: State, key: str, parts: Vec<str>, text: str) {
             .Some(n) => { s.plan.simulation.seed = n; clear_error(mut s, key) }
             .None => put_error(mut s, key, "Enter a whole number")
         }
-        "sims" => match int_or_err(mut s, key, text, 1, 100_000) {
+        "sims" => match int_or_err(mut s, key, text, 1, 2000) {
             .Some(n) => s.plan.simulation.sims = n.to_u32()
             .None => {}
         }

@@ -373,3 +373,53 @@ test "a plan asking for historical returns is rejected visibly and recovers" {
     assert s.blocked == ""
     assert s.has_projection
 }
+
+test "simulation mode routes to the matching engine entry point" {
+    let s = demo_state()
+    apply(mut s, .Set("sim.sims".clone(), "20".clone()))
+    assert s.plan.simulation.sims == 20u32
+    // stochastic: one seeded trial
+    apply(mut s, .Set("sim.mode".clone(), "1".clone()))
+    assert s.plan.simulation.mode is .StochasticReturns
+    assert s.mc is .None
+    assert s.has_projection
+    let p = planner.engine.project_stochastic(s.plan, s.plan.simulation.seed, 0u32)
+    assert s.projection.rows.len() == p.rows.len()
+    assert s.metrics == planner.engine.analyze(s.plan, s.projection)
+    // Monte Carlo
+    apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    assert s.plan.simulation.mode is .MonteCarloStochastic
+    match s.mc {
+        .Some(mc) => assert mc.runs == 20u32
+        .None => assert false
+    }
+    assert s.projection.rows.len() == 0u64
+    assert s.has_projection
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(fan) = scene.rect_of(ui.key("root").child("main").child("body").child("split").child("summary").child("mc_fan")) else { assert false; return }
+    assert fan.w > 50.0
+    s.tab = .Results
+    let scene2 = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene2.prefer(.Instant)
+    let _ = scene2.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(tbl) = scene2.rect_of(ui.key("root").child("main").child("body").child("results").child("mc_table")) else { assert false; return }
+    assert tbl.w > 100.0
+    // back to fixed
+    apply(mut s, .Set("sim.mode".clone(), "0".clone()))
+    assert s.mc is .None
+    assert s.has_projection
+    assert s.projection.rows.len() > 0u64
+}
+
+test "simulation run count is capped at 2000" {
+    let s = demo_state()
+    apply(mut s, .Set("sim.sims".clone(), "5000".clone()))
+    assert error_of(s, "sim.sims") != ""
+    assert s.plan.simulation.sims == 500u32
+    apply(mut s, .Set("sim.sims".clone(), "100".clone()))
+    assert s.plan.simulation.sims == 100u32
+    assert error_of(s, "sim.sims") == ""
+}

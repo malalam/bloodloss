@@ -30,6 +30,8 @@ pub struct State {
     pub issues: Vec<planner.core.Issue> = []
     /// Why the engine cannot project this plan (planner.engine.unsupported_reason), "" when it can.
     pub blocked: str = ""
+    /// Monte Carlo summary when the plan's simulation mode is MonteCarloStochastic.
+    pub mc: Option<planner.engine.MultiSummary> = .None
     pub has_projection: bool = false
     /// A decoded plan waiting for the user to confirm the import preview.
     pub pending: Option<planner.core.Plan> = .None
@@ -83,23 +85,56 @@ pub fn initial_state() -> State {
 }
 
 /// Recompute the projection, headline metrics and plan check after any plan change. The
-/// projection and metrics come from `planner.engine`; the UI never computes financial figures.
+/// projection, metrics and Monte Carlo summary come from `planner.engine`; the UI computes
+/// no financial figures. The simulation mode is routed explicitly:
+///   FixedReturns         -> project_fixed + analyze (single row table)
+///   StochasticReturns    -> project_stochastic(seed, trial 0) + analyze (one seeded trial)
+///   MonteCarloStochastic -> project_many(sims, seed) -> MultiSummary (bands, probabilities)
+///   anything unsupported -> state.blocked (no rows, no metrics, no table)
 pub fn recompute(mut s: State) {
     s.issues = planner.core.validate(s.plan)
     match planner.engine.unsupported_reason(s.plan) {
         .Some(why) => {
-            // Rejected plan: no rows, no metrics. The screens show `blocked` instead of a table.
             s.blocked = why
             s.projection = planner.core.Projection {}
             s.metrics = planner.core.Metrics {}
+            s.mc = .None
             s.has_projection = false
         }
         .None => {
             s.blocked = ""
-            let p = planner.engine.project_fixed(s.plan)
-            s.has_projection = p.rows.len() > 0
-            s.projection = move p
-            s.metrics = planner.engine.analyze(s.plan, s.projection)
+            match s.plan.simulation.mode {
+                .FixedReturns => {
+                    s.mc = .None
+                    let p = planner.engine.project_fixed(s.plan)
+                    s.has_projection = p.rows.len() > 0
+                    s.projection = move p
+                    s.metrics = planner.engine.analyze(s.plan, s.projection)
+                }
+                .StochasticReturns => {
+                    s.mc = .None
+                    let p = planner.engine.project_stochastic(s.plan, s.plan.simulation.seed, 0u32)
+                    s.has_projection = p.rows.len() > 0
+                    s.projection = move p
+                    s.metrics = planner.engine.analyze(s.plan, s.projection)
+                }
+                .MonteCarloStochastic => {
+                    s.projection = planner.core.Projection {}
+                    s.metrics = planner.core.Metrics {}
+                    let sims = s.plan.simulation.sims
+                    let runs = if sims < 1u32 { 1u32 } else if sims > 2000u32 { 2000u32 } else { sims }
+                    let sum = planner.engine.project_many(s.plan, runs, s.plan.simulation.seed)
+                    s.has_projection = sum.years.len() > 0
+                    s.mc = .Some(sum)
+                }
+                .HistoricalReturns | .MonteCarloHistorical => {
+                    s.mc = .None
+                    s.projection = planner.core.Projection {}
+                    s.metrics = planner.core.Metrics {}
+                    s.has_projection = false
+                    s.blocked = "historical return data is not bundled in this build"
+                }
+            }
         }
     }
 }
