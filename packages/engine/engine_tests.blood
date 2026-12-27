@@ -1749,3 +1749,48 @@ test "age 65 boundary canada age credits" {
     assert r65.rows[0].taxes.total_tax_cents == 138_516
     assert r65.rows[0].taxes.oas_clawback_cents == 0
 }
+
+// FR-029 glide path: 401(k) 100,000,000 at 0% bonds gliding linearly to 100% bonds at age 65
+// (start age 60): age 60 -> 7.00%, 61 -> 20% bonds (6.40%), 62 -> 40% (5.80%), 63 -> 60%
+// (5.20%), 64 -> 80% (4.60%), 65 -> 100% (4.00%). Blended annual rates: 0.7 x 7 + 0.3 x 4 etc.
+//   g1 = 7,000,000           b1 = 107,000,000
+//   g2 = 6.4% x b1 = 6,848,000      b2 = 113,848,000
+//   g3 = 5.8% x b2 = 6,603,184      b3 = 120,451,184
+//   g4 = 5.2% x b3 = 6,263,462      b4 = 126,714,646
+//   g5 = 4.6% x b4 = 5,828,874      b5 = 132,543,520
+//   g6 = 4.0% x b5 = 5,301,741      b6 = 137,845,261
+test "glide path interpolates bond allocation to the target age" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1966, birth_month: 1, retirement_age: 65, life_expectancy: 66 }],
+        accounts: [planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 100_000_000, percent_bonds: 0.0 }],
+        glide_path: .Some(planner.core.GlidePath { target_bond_percent: 100.0, end_age: 65 }),
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: planner.core.MarketAssumptions { stock_return: 0.07, stock_yield: 0.0, bond_return: 0.04, bond_yield: 0.0, cash_return: 0.0, inflation: 0.0 },
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 6
+    assert proj.rows[0].age == 60 && proj.rows[5].age == 65
+    assert absdiff(proj.rows[0].accounts[0].growth_cents, 7_000_000) <= 100
+    assert absdiff(proj.rows[1].accounts[0].growth_cents, 6_848_000) <= 200
+    assert absdiff(proj.rows[2].accounts[0].growth_cents, 6_603_184) <= 300
+    assert absdiff(proj.rows[3].accounts[0].growth_cents, 6_263_462) <= 400
+    assert absdiff(proj.rows[4].accounts[0].growth_cents, 5_828_874) <= 500
+    assert absdiff(proj.rows[5].accounts[0].growth_cents, 5_301_741) <= 600
+    assert absdiff(proj.rows[5].total_balance_cents, 137_845_261) <= 2000
+    assert proj.rows[5].accounts[0].growth_cents < proj.rows[0].accounts[0].growth_cents
+}
+
+// A glide path whose end age is at or before the start age applies the target immediately.
+test "glide path end age at start age applies the target at once" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1966, birth_month: 1, retirement_age: 65, life_expectancy: 62 }],
+        accounts: [planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 100_000_000, percent_bonds: 0.0 }],
+        glide_path: .Some(planner.core.GlidePath { target_bond_percent: 100.0, end_age: 60 }),
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: planner.core.MarketAssumptions { stock_return: 0.07, stock_yield: 0.0, bond_return: 0.04, bond_yield: 0.0, cash_return: 0.0, inflation: 0.0 },
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert absdiff(proj.rows[0].accounts[0].growth_cents, 4_000_000) <= 20
+}

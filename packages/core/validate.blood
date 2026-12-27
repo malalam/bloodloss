@@ -69,6 +69,15 @@ pub fn validate(plan: Plan) -> Vec<Issue> {
             issues.push(issue("account ${a.id}", "Contribution end age must be between 18 and 110"))
         }
     }
+    // glide path (FR-029): bond target 0..=100 percent, end age in range.
+    if plan.glide_path is .Some(g) {
+        if g.target_bond_percent < 0.0 || g.target_bond_percent > 100.0 {
+            issues.push(issue("glide_path", "Glide path target bond allocation must be between 0 and 100"))
+        }
+        if g.end_age < 18 || g.end_age > 110 {
+            issues.push(issue("glide_path", "Glide path end age must be between 18 and 110"))
+        }
+    }
     // withdrawal strategy (FR-073): a custom order must name existing account ids, no duplicates.
     match plan.withdrawal_strategy {
         .Custom { order } => {

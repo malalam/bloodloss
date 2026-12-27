@@ -671,7 +671,25 @@ fn fund_need(mut st: Sim, plan: planner.core.Plan, need: i64, age: u8, retired: 
 /// interest as ordinary interest / non-qualified dividends. The yield is a share of the total
 /// return (price return = total return minus yield), never additional growth. Splitting
 /// qualified vs non-qualified equity yield needs a new MarketAssumptions field (lead's call).
-fn apply_returns(mut st: Sim, plan: planner.core.Plan, rs: MonthReturns, in_accum: bool) {
+/// Effective bond fraction (0..1) of a non-cash account for the primary's age attained in the
+/// tax year: the account's own `percent_bonds`, or — with a glide path (FR-029) — linearly
+/// interpolated from `percent_bonds` at the plan's start age to `target_bond_percent` at
+/// `end_age` (clamped; the target holds from `end_age` on; an `end_age` at or before the
+/// start age applies the target from the first year).
+fn effective_bond_fraction(plan: planner.core.Plan, start_age: u8, acct_percent_bonds: f64, age_year: u8) -> f64 {
+    match plan.glide_path {
+        .None => fclamp(acct_percent_bonds / 100.0, 0.0, 1.0),
+        .Some(g) => {
+            let s = start_age.to_f64()
+            let e = g.end_age.to_f64()
+            let t = if e <= s { 1.0 } else { fclamp((age_year.to_f64() - s) / (e - s), 0.0, 1.0) }
+            let pct = acct_percent_bonds + t * (g.target_bond_percent - acct_percent_bonds)
+            fclamp(pct / 100.0, 0.0, 1.0)
+        }
+    }
+}
+
+fn apply_returns(mut st: Sim, plan: planner.core.Plan, rs: MonthReturns, in_accum: bool, age_year: u8) {
     let cash_m = to_monthly(rs.cash_return)
     let stock_ym = to_monthly(rs.stock_yield)
     let bond_ym = to_monthly(rs.bond_yield)
@@ -687,7 +705,7 @@ fn apply_returns(mut st: Sim, plan: planner.core.Plan, rs: MonthReturns, in_accu
             let pb: f64 = 0.0
             let ovr: Option<f64> = .None
             if i < plan.accounts.len() {
-                pb = fclamp(plan.accounts[i].percent_bonds / 100.0, 0.0, 1.0)
+                pb = effective_bond_fraction(plan, st.tb.start_age, plan.accounts[i].percent_bonds, age_year)
                 if in_accum { ovr = plan.accounts[i].expected_return }
             }
             let sw = 1.0 - pb
@@ -1182,7 +1200,7 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
     }
 
     // 4. Market returns and yields.
-    apply_returns(mut st, plan, rs, !st.retired)
+    apply_returns(mut st, plan, rs, !st.retired, age_year)
 
     // 5. Income: salary while working, then income streams.
     let sal = monthly_salary(st, plan, year, month)

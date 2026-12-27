@@ -126,3 +126,23 @@ test "validate withdrawal strategy and contribution end age" {
     }
     assert planner.core.validate(ok).len() == 0
 }
+
+test "validate glide path ranges" {
+    let m = planner.core.Member { birth_year: 1966, birth_month: 1, retirement_age: 65, life_expectancy: 90 }
+    let bad = planner.core.Plan {
+        members: [m],
+        accounts: [planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k }],
+        glide_path: .Some(planner.core.GlidePath { target_bond_percent: 120.0, end_age: 10 }),
+    }
+    let issues = planner.core.validate(bad)
+    let fields = ""
+    for i in issues { fields.push("${i.field};") }
+    assert fields.contains("glide_path")
+    assert issues.len() >= 2
+    let ok = planner.core.Plan {
+        members: [planner.core.Member { birth_year: 1966, birth_month: 1, retirement_age: 65, life_expectancy: 90 }],
+        accounts: [planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k }],
+        glide_path: .Some(planner.core.GlidePath { target_bond_percent: 60.0, end_age: 65 }),
+    }
+    assert planner.core.validate(ok).len() == 0
+}

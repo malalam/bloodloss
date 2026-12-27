@@ -90,6 +90,17 @@ pub enum SimulationMode {
     MonteCarloHistorical,
 }
 
+/// Glide path (FR-029): every non-cash account's bond allocation moves linearly from its own
+/// `percent_bonds` at the plan's start age to `target_bond_percent` at `end_age`, then holds
+/// the target. Cash (Savings) accounts ignore it.
+@derive(Copy, Eq, Show, std.Json)
+pub struct GlidePath {
+    /// Target bond allocation in percent (0..=100) reached at `end_age` and held afterwards.
+    pub target_bond_percent: f64 = 0.0,
+    /// Primary member's age at which the target allocation is reached.
+    pub end_age: u8 = 65,
+}
+
 /// How the engine draws money from the portfolio to fund a need (FR-073). RMD / RRIF minimum
 /// withdrawals are always taken first, whatever the strategy.
 @derive(Show, std.Json)
@@ -344,6 +355,9 @@ pub struct Plan {
     pub debts: Vec<Debt> = [],
     pub physical_assets: Vec<PhysicalAsset> = [],
     pub contribution_rules: Vec<ContributionRule> = [],
+    /// Optional bond-allocation glide path (FR-029); None = each account holds its
+    /// `percent_bonds` for the whole projection.
+    pub glide_path: Option<GlidePath> = .None,
     /// Drawdown order for discretionary needs (FR-073). Default = the country's tax-aware
     /// order; see WithdrawalStrategy for the alternatives.
     pub withdrawal_strategy: WithdrawalStrategy = .Default,
