@@ -322,6 +322,10 @@ fn build_us_facts(st: Sim, plan: planner.core.Plan, year: i32) -> planner.us.Tax
     planner.us.TaxFacts {
         year: year,
         filing_status: plan.tax.filing_status,
+        // Age-65+ additional standard deduction: the primary member is 65+ in the tax year;
+        // a spouse is not modelled yet (spouse_65_plus stays false).
+        filer_65_plus: primary_age_year(plan, year) >= 65,
+        spouse_65_plus: false,
         wages_cents: st.ytd.wages,
         pre_tax_deferrals_cents: st.ytd.pre_tax_deferrals,
         withholding_cents: st.ytd.withholding,
@@ -491,8 +495,9 @@ fn bracket_fill_room(st: Sim, plan: planner.core.Plan, year: i32, cap: i64) -> i
     let hi = imin(cap, avail)
     if hi <= 0 { return 0 }
     if bracket_ok(st, plan, year, hi) { return hi }
+    // Invariant: lo is known ok (0 is always ok), h is the highest untested candidate.
     let room = loop (n: u64 = 0, lo: i64 = 0, h: i64 = hi) {
-        if n >= 60 || h - lo <= 1 { break lo }
+        if n >= 60 || h <= lo { break lo }
         let mid = lo + (h - lo + 1) / 2
         if bracket_ok(st, plan, year, mid) { continue(n + 1, mid, h) } else { continue(n + 1, lo, mid - 1) }
     }
@@ -1084,6 +1089,7 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, 
         marginal_rate: res.marg,
         ss_taxable_cents: res.ss_taxable,
         withholding_cents: res.withholding,
+        oas_clawback_cents: res.oas_clawback,
     }
 
     st.rows.push(planner.core.YearRow {

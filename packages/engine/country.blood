@@ -30,6 +30,18 @@ struct TaxOutcome {
     carry_out: i64 = 0,
     /// Net income for next year's CA OAS recovery tax (US: equal to agi).
     net_income: i64 = 0,
+    /// Canada: OAS recovery tax included in `total` (US: 0).
+    oas_clawback: i64 = 0,
+}
+
+/// Primary member's age attained in the tax year (year - birth year); 0 when there is no
+/// member. Drives the age-65+ tax credits (filer_65_plus) in both countries.
+fn primary_age_year(plan: planner.core.Plan, year: i32) -> u8 {
+    if plan.members.len() == 0 { return 0 }
+    let diff = year - plan.members[0].birth_year
+    if diff <= 0 { return 0 }
+    if diff > 120 { return 120 }
+    diff.to_u8()
 }
 
 /// The province of residence of the primary member (planner.core.Province -> planner.ca.Province).
@@ -65,6 +77,8 @@ fn build_ca_facts(st: Sim, plan: planner.core.Plan, year: i32) -> planner.ca.Tax
         year: year,
         province: ca_province(plan),
         couple_split: plan.tax.filing_status == planner.core.FilingStatus.MarriedFilingJointly,
+        filer_65_plus: primary_age_year(plan, year) >= 65,
+        spouse_65_plus: false,
         wages_cents: st.ytd.wages,
         pre_tax_deferrals_cents: st.ytd.pre_tax_deferrals,
         withholding_cents: st.ytd.withholding,
@@ -109,6 +123,7 @@ fn settle_tax(st: Sim, plan: planner.core.Plan, year: i32) -> TaxOutcome {
                 net_due: r.net_tax_due_cents,
                 carry_out: r.capital_loss_carryover_out_cents,
                 net_income: r.agi_cents,
+                oas_clawback: 0,
             }
         }
         .Ca => {
@@ -131,6 +146,7 @@ fn settle_tax(st: Sim, plan: planner.core.Plan, year: i32) -> TaxOutcome {
                 net_due: r.net_tax_due_cents,
                 carry_out: r.capital_loss_carryover_out_cents,
                 net_income: r.net_income_cents,
+                oas_clawback: r.oas_clawback_cents,
             }
         }
     }
