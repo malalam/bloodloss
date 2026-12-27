@@ -1068,11 +1068,12 @@ unpaid-tax-residual, plus ss-taxation cases) and row-level invariants in
 Carlo repeatability, settlement convergence, dividend-character and short-return-path oracles).
 QA's own verification record is [`docs/qa/feature-status.md`](qa/feature-status.md) (owner:
 thing4) — it says whether a requirement was independently verified; this page says how the
-calculation works. QA verification snapshot (`docs/qa/feature-status.md`, on engine `16da60e`, 2026-12-27):
-`blood check` ok; `blood test` at that snapshot 190 passed; after UI `5d9d5ac` (settlement notes
-in the UI, Monte Carlo all-simulations table + trial drill-down) `blood test` → 193 picked: **193
-passed, 0 failed, 0 skipped**. 10 fixtures all green; no open code defects (D1–D5, D7 resolved;
-D6 info note: `withdrawal_start_age` not enforced). Performance measured by QA: one fixed projection of the
+calculation works. QA verification snapshot (`docs/qa/feature-status.md`, refreshed at `5d9d5ac`, 2026-12-27):
+`blood check` ok; `blood test` → 193 picked: **193 passed, 0 failed, 0 skipped** (cli 33, qa 25,
+ui 28 headless); 10 fixtures all green; no open code defects (D1–D5, D7 resolved; D6 info note:
+`withdrawal_start_age` not enforced). Native build `bloodloss-native` 2,333,709 bytes launches;
+web build `apps/web/surface.wasm` 1,615,885 bytes serves and loads in headless Chrome with no JS
+error (a headless WebGPU screenshot is not verifiable — needs a real GPU browser window). Performance measured by QA: one fixed projection of the
 56-year demo plan 0.12 s wall; 500 Monte Carlo runs 0.79 s wall (both incl. process start;
 Monte Carlo is sequential — no worker pool/cancellation, FR-125). `docs/qa/feature-status.md` is
 the authoritative verification record.
