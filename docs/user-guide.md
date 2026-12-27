@@ -2,10 +2,10 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `d89a4c1` (engine 0.2.0 + Canada + scenarios + age-65+ credits + explainability):
-the shared screens (`packages/ui`), the native desktop entry (`apps/native`) and the browser
-build (`apps/web`, Wasm) are on `main`; `blood check` passes; `blood test` → 308 picked, 308
-passed, 0 failed, 0 skipped; the UI headless suite has 38 tests.
+Status at commit `e1d7e94` (engine 0.2.0 + Canada + scenarios + age-65+ credits + explainability +
+plans/templates): the shared screens (`packages/ui`), the native desktop entry (`apps/native`) and
+the browser build (`apps/web`, Wasm) are on `main`; `blood check` passes; `blood test` → 311
+picked, 311 passed, 0 failed, 0 skipped; the UI headless suite has 41 tests.
 
 **Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
 and flows below are unchanged; the look is:
@@ -80,7 +80,7 @@ memory for the session only** — there is no file save/load and no persistence 
 |---|---|
 | **Top bar** | **BloodLoss** title · **Plan name** field (edits `plan.name` live) · the four tabs **Plan · Results · Methodology · Help** · the status line (last action's feedback) · **"N to fix"** badge (inline field validation errors) · **"N plan check"** badge (`planner.core.validate` issues) · **Light/Dark** theme toggle (shows the theme it switches to) · **Load demo** · **Save** · **Load** · **Reset** |
 | **Body** | The active tab, or the **import preview dialog** ("Load this plan?") while a loaded file waits for confirmation |
-| **Footer** | "Planning estimates only — not tax, legal or investment advice." plus the currency symbol (nominal dollars), country, start year-month, the return-mode stamp (`Fixed returns`, `Stochastic (seed S)` or `Monte Carlo (N runs, seed S)`), the return scenario (`Return scenario: <name>`) and the rules id (`us-federal-2026.v1` / `ca-2026.v1`) |
+| **Footer** | "Planning estimates only — not tax, legal or investment advice.  Nominal dollars ($)  ·  United States  ·  Start 2026-1  ·  <Fixed returns | Stochastic (seed S) | Monte Carlo (N runs, seed S)>  ·  Scenario <Conservative | Expected | Optimistic>  ·  Rules <rules_id>" (rules id `us-federal-2026.v1` or `ca-2026.v1`) |
 
 The dark theme is the default; **Light/Dark** switches the palette for the session.
 
@@ -212,8 +212,9 @@ yield %**, **Cash return %**, **Inflation %** (defaults 7 / 1.5 / 4 / 3.5 / 3 / 
 exceed total returns. The section header shows the current assumptions (e.g. "stocks 7% · bonds
 4% · inflation 2.5%").
 
-**Bond glide path** (FR-029): toggle **Bond glide path (shift to the target allocation by an
-age)**; when on, **Target bonds % at end age** and **Reach target at age** appear. Across years
+**Bond glide path** (FR-029): switch **Bond glide path (shift to the target allocation by an
+age)**; when on, **Target bonds % at end age** (default 60) and **Reach target at age** (default
+65) appear and write `Plan.glide_path`. Across years
 each account's bond share is interpolated linearly from its own Bonds % at the plan start age to
 the target at that age, then held (Savings accounts ignore it).
 
@@ -267,9 +268,15 @@ The same notes appear for the drilled-down trial path in Monte Carlo mode (§4.5
 
 ### 4.2 Headline cards
 
-Each card is **clickable**: it opens a formula / step-by-step derivation dialog for that figure;
-the **Methodology** tab adds "How each headline is derived" plus the build constants (engine
-version, US and Canada rules ids, scenario spread).
+A muted hint **"Click a card for its formula and derivation"** sits above the cards; clicking a
+card opens a centered dialog (title, big value, "Formula: …", bullet derivation steps, context
+line "Return scenario: … · <mode> · rules <id>") explaining 8 figures — single-run: Portfolio at
+retirement, Lasts to, Retirement spending, Lifetime taxes; Monte Carlo: Probability of success,
+Chance of bankruptcy, Median final balance, Mean lifetime taxes (Close button / Escape). The
+**Methodology** tab adds **"How each headline is derived"** (portfolio at retirement, success /
+runs short, retirement spending, lifetime taxes, Monte Carlo definitions) and **"Build
+constants"** ("Engine <ver> · US rules us-federal-2026.v1 · CA rules ca-2026.v1 · default return
+scenario spread ±2.0 pts") before "This run".
 
 | Card | Value | Sub-line |
 |---|---|---|
@@ -368,15 +375,16 @@ taxes.
   claiming the cross-platform requirement done. The shipped scope is **native-desktop persistence
   only** (atomic single-slot JSON file + schema checks + import preview); FR-150 is not marked
   complete.
-- **Load demo** loads `planner.core.demo_us()`; **Reset** returns to the empty single-member
-  "My plan" (the minimal plan) and keeps the country and theme (the return scenario resets to
-  Expected).
-- **Plans and templates (Plan tab, Profile & timeline section)**: **New from template** —
-  **Standard** (`demo_us`), **Early retirement** (`demo_early_retirement`), **Minimal**
-  (`minimal_plan`); **Clone plan** duplicates the current plan; **Saved plans — N (this
-  session)** lists the plans opened/created this session with rename, open and delete
-  (session-scoped — not persisted across restarts).
-- **Dialogs**: Escape closes the import preview and explainability dialogs.
+- **Load demo** loads `planner.core.demo_us()`; **Reset** starts the Minimal plan named "My
+  plan", keeps the chosen country and theme, resets the return scenario to Expected and switches
+  to the Plan tab (status "Started a new plan (country and theme kept)").
+- **Plans and templates (Plan tab, top of the inputs column)**: **New from template** buttons —
+  **Standard** (`demo_us`), **Early retirement** (`demo_early_retirement`: Amount-mode spending
+  with a step at 75), **Minimal** (`minimal_plan`); a right-aligned ghost **Clone plan** button
+  saves a copy named "<name> (copy)". When copies exist a card **Saved plans — N (this session)**
+  lists them with a **Plan name** field (rename), **Open** (swaps the active plan) and a quiet
+  red **Delete**. Copies live for the session only (not persisted).
+- **Dialogs**: Escape or Close dismisses the explainability and import-preview dialogs.
 - The saved JSON is the `Plan` document described in [`agent-guide.md`](agent-guide.md) §2 — it
   can be produced by `planner.cli` (`example`) and edited by hand.
 

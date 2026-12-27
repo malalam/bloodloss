@@ -11,13 +11,12 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[implemented]** = code exists and is covered by passing tests (the test file is named);
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
-> Last review: commit `c830eac` (`us-federal-2026.v1`, `ca-2026.v1`; engine `bcc843b` Roth
-> conversions + review-002 wiring, `87c30fd` limit breaches + US SS benefits, `015dbdb` ACA
-> helpers; QA re-derived CA/tax-reserve fixtures). `blood check` ok; `blood test` → **308 picked:
-> 308 passed, 0 failed, 0 skipped**.
+> Last review: commit `209e4ca` (QA `e1d7e94`) on engine `bcc843b` / `87c30fd`,
+> `us-federal-2026.v1`, `ca-2026.v1`. `blood check` ok; `blood test` → **311 picked: 311 passed,
+> 0 failed, 0 skipped** (qa 60, cli 33, ui 41).
 > Implemented: `planner.core` (Province + Canada member fields incl. `ss_*`, `GlidePath`,
 > `WithdrawalStrategy`, `RothConversion`/`ConversionAmount`, `Account.contribution_end_age` /
-> `employer_contributions_roth`, `TaxSettings.prior_year_income_cents` / `income_splitting`,
+> `employer_contributions_roth`, `TaxSettings.prior_year_income_cents`/`income_splitting`,
 > YearRow `savings_rate`/`withdrawal_rate`/`cpp_cents`/`oas_cents`/`roth_conversion_cents`/
 > `limit_breaches`, `RunContext.province`), `planner.us` (federal + age-65+ add-on, NIIT, Roth
 > conversion field, US SS benefit formulas, IRMAA + ACA helpers), `planner.ca`, `planner.engine`
@@ -677,8 +676,10 @@ withdrawals (ordinary income, no penalty).
 
 ### 8.4 Early-withdrawal penalties **[implemented]**
 
-`planner.us.early_penalty_rate(kind, age)`: 10% for Traditional/Roth 401(k)/403(b)/IRA at
-integer age < 60; 20% for HSA at age < 65; 0 otherwise and 0 for all Canadian kinds. The engine
+Country-dispatched: US — `planner.us.early_penalty_rate(kind, age)`: 10% for
+Traditional/Roth 401(k)/403(b)/IRA at integer age < 60; 20% for HSA at age < 65; 0 otherwise.
+Canada — always 0 (no early-withdrawal penalty). The engine applies the US rate to US
+withdrawals including tax-funded withdrawals; it
 applies the rate when a withdrawal happens (§8.2; for Roth to earnings only) and adds it to
 `TaxFacts.early_penalty_cents`, which `settle` carries into `total_tax_cents`;
 `TaxYear.penalties_cents` records it. Rule of 55 / 72(t) SEPP / qualified HSA exceptions: not
@@ -940,8 +941,10 @@ See §8.4. `early_penalty_rate(kind, age)` — 10% Traditional/Roth 401(k)/403(b
   `FillBracket { rate }` (as much as keeps the year's top ordinary marginal rate at or below
   `rate` — US marginal bracket rate — capped by the source balance). At the **year-end
   settlement, before the final tax passes**, the engine moves the amount pre-tax → Roth; it is
-  ordinary income (`TaxFacts.roth_conversion_cents` → AGI, provisional income, NIIT MAGI), **no
-  FICA**, **no early penalty**, **not NII**. `YearRow.roth_conversion_cents` records it (also
+  ordinary income (`TaxFacts.roth_conversion_cents` → AGI, provisional income, NIIT MAGI; counted
+  in `gross_income_cents` like a distribution and taxed by the flat state placeholder), **no
+  FICA**, **no early penalty at any age** (IRC 408A(d)(3)), **not NII**; `FillBracket` fills to
+  the top of the given US bracket rate, solved to the cent. `YearRow.roth_conversion_cents` records it (also
   included in the source account's withdrawals and the destination account's contributions, so
   conservation holds). The 5-year rule is simplified: the converted amount becomes Roth
   contribution basis immediately. Canadian plans ignore these rules (no RRSP→TFSA transfers).
@@ -963,34 +966,30 @@ See §8.4. `early_penalty_rate(kind, age)` — 10% Traditional/Roth 401(k)/403(b
   `spousal_benefit_factor/cents`, `survivor_benefit_factor/cents`, `BenefitKind` +
   `benefit_cents`. Simplifications: claim age taken as the month of that birthday; birth-month /
   Jan-1 rule not modelled; disability/child/family-maximum and dual-entitlement offsets not
-  modelled. Sources: SSA "Early or delayed retirement", "Benefits By Year Of Birth". No UI field
-  for these member fields yet. No UI field
-  for these member fields yet. No UI field
-  for these member fields yet.
-- **US ACA premium tax credit (FR-104/045, P2 helpers, `015dbdb`, not wired)**: 2025 HHS
-  poverty lines for 2026 coverage (`FPL_2025_FIRST_2026_CENTS` $15,650,
-  `FPL_2025_ADDITIONAL_2026_CENTS` $5,500; `fpl_100_cents(family_size, idx)`,
-  `fpl_percent(income, family_size, idx)`) and the Rev. Proc. 2025-25 applicable percentage table
-  (`aca_applicable_percentage(fpl_pct)`: 2.10% below 133% FPL, linear to 3.14% at 133→150, 4.19%
-  at 150→200, 6.60% at 200→250, 8.44% at 250→300, 9.96% top band),
-  `aca_required_contribution_cents(household_income, family_size, idx)`,
-  `aca_premium_tax_credit_cents(household_income, family_size, benchmark_premium_cents, idx)`.
-- **US ACA premium tax credit (FR-104/045, P2 helpers, `015dbdb`, not wired)**: 2025 HHS
-  poverty lines for 2026 coverage (`FPL_2025_FIRST_2026_CENTS` $15,650,
-  `FPL_2025_ADDITIONAL_2026_CENTS` $5,500; `fpl_100_cents(family_size, idx)`,
-  `fpl_percent(income, family_size, idx)`) and the Rev. Proc. 2025-25 applicable percentage table
-  (`aca_applicable_percentage(fpl_pct)`: 2.10% below 133% FPL, linear to 3.14% at 133→150, 4.19%
-  at 150→200, 6.60% at 200→250, 8.44% at 250→300, 9.96% top band),
-  `aca_required_contribution_cents(household_income, family_size, idx)`,
-  `aca_premium_tax_credit_cents(household_income, family_size, benchmark_premium_cents, idx)`.
-- **US ACA premium tax credit (FR-104/045, P2 helpers, `015dbdb`, not wired)**: 2025 HHS
-  poverty lines for 2026 coverage (`FPL_2025_FIRST_2026_CENTS` $15,650,
-  `FPL_2025_ADDITIONAL_2026_CENTS` $5,500; `fpl_100_cents(family_size, idx)`,
-  `fpl_percent(income, family_size, idx)`) and the Rev. Proc. 2025-25 applicable percentage table
-  (`aca_applicable_percentage(fpl_pct)`: 2.10% below 133% FPL, linear to 3.14% at 133→150, 4.19%
-  at 150→200, 6.60% at 200→250, 8.44% at 250→300, 9.96% top band),
-  `aca_required_contribution_cents(household_income, family_size, idx)`,
-  `aca_premium_tax_credit_cents(household_income, family_size, benchmark_premium_cents, idx)`.
+  modelled. Sources: SSA "Early or delayed retirement", "Benefits By Year Of Birth". The engine pays
+  `planner.us.benefit_cents(kind, amount_at_fra, claim_age, birth_year) × that year's CPI factor`
+  monthly (annual-exact slices) from the month the member reaches `ss_claim_age`, lifelong, into
+  the Social Security tax facts (Pub 915 provisional-income taxation); `Spouse` is the gross
+  spousal amount (no dual-entitlement offset modelled); `IncomeKind.SocialSecurity` streams
+  remain for direct entries. No UI field for these member fields yet.
+- **US ACA premium tax credit (FR-104/045, P2 helpers, `015dbdb`, not wired)**: coverage year
+  2026. **Poverty line**: HHS 2025 guidelines (48 contiguous states + DC) — $15,650 for a family
+  of 1 + $5,500 per additional person (`FPL_2025_FIRST_2026_CENTS`,
+  `FPL_2025_ADDITIONAL_2026_CENTS`; the 2025 guidelines apply to the 2026 coverage year per
+  26 CFR 1.36B-1(h), guidelines in effect on the first day of the preceding open-enrollment
+  period); Alaska/Hawaii FPL not modelled (TODO). Functions `fpl_100_cents`, `fpl_percent`.
+  **Applicable percentage** (IRS Rev. Proc. 2025-25 §3.01; the ARPA/IRA enhanced schedule expired
+  after 2025, so 2026 uses the pre-ARPA indexed table with the 400% FPL cliff): <133% FPL 2.10%
+  flat; 133%→<150% 3.14%→4.19%; 150%→<200% 4.19%→6.60%; 200%→<250% 6.60%→8.44%;
+  250%→<300% 8.44%→9.96%; 300%→400% 9.96% flat; linear interpolation inside each band
+  (IRC 36B(b)(3)(A)(i)) — `aca_applicable_percentage(fpl_pct)`. **Credit** = annual benchmark
+  (second-lowest-cost silver) premium − applicable percentage × household income, floored at 0
+  (`aca_required_contribution_cents`, `aca_premium_tax_credit_cents(household_income,
+  family_size, benchmark_premium_cents, idx)`); zero below 100% FPL (Medicaid assumed) and above
+  400% FPL. Household income = MAGI (AGI + tax-exempt interest + non-taxable Social Security +
+  foreign income exclusion), supplied by the engine (not wired). **Not modelled**: Alaska/Hawaii
+  FPL, employer-coverage affordability test (9.96% share), MFS ineligibility, below-100% PTC
+  exceptions, dependents' coverage, reconciliation/repayment caps, partial-year coverage.
 - **US Medicare IRMAA (FR-104, P2 helpers, `7ca789b`, not wired)**: 2026 CMS figures — Part B
   standard monthly premium $202.90, Part D base $38.99, Part B annual deductible $283. IRMAA
   brackets keyed on MAGI from 2 years prior: Single/HOH 109,000 / 137,000 / 171,000 / 205,000 /
@@ -1192,8 +1191,10 @@ provincial tax. Accuracy review `81db749`: federal BPAF verified via T4127; Mani
   variants; `planner.ca` now uses `planner.core.Province` directly, duplicate enum removed
   `fa9c77b`; `RunContext.province` reports the province used, null for US plans). "Taxed as a
   couple" (even-split approximation, FR-116) = `tax.income_splitting` (`91dd617`, default false)
-  — wired in `bcc843b` (the engine previously derived it from `filing_status ==
-  MarriedFilingJointly`).
+  — wired in `bcc843b`: `filing_status == MarriedFilingJointly` no longer implies the Canadian
+  split (US MFJ still drives US brackets). One province per Canadian tax unit (the primary
+  member's, shared across the couple split until a full two-person model exists); `planner.ca`
+  uses `planner.core.Province` directly (single enum, `fa9c77b`).
 - **Tax facts** (`build_ca_facts`): wages (gross), pre-tax deferrals, withholding, registered
   withdrawals (RRSP/RRIF/LIRA/LIF/HFSA-type `Pretax` withdrawals) → `rrsp_withdrawals_cents`,
   other ordinary income, **interest = accrued interest + the stock yield** (dividends are taxed
