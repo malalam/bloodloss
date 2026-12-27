@@ -23,11 +23,9 @@ pub fn validate(plan: Plan) -> Vec<Issue> {
     if primary.life_expectancy <= start_age {
         issues.push(issue("members[0].life_expectancy", "Life expectancy must be greater than current age"))
     }
-    if primary.retirement_age < start_age {
-        issues.push(issue("members[0].retirement_age", "Retirement age must be at least the current age"))
-    }
-    if primary.retirement_age >= primary.life_expectancy && primary.life_expectancy > start_age {
-        issues.push(issue("members[0].retirement_age", "Retirement age must be below life expectancy"))
+    // A retirement age at or below the current age means "already retired": allowed (FR-012).
+    if primary.retirement_age > primary.life_expectancy {
+        issues.push(issue("members[0].retirement_age", "Retirement age must not be beyond life expectancy"))
     }
     if primary.salary_cents < 0 {
         issues.push(issue("members[0].salary_cents", "Salary cannot be negative"))
@@ -64,16 +62,10 @@ pub fn validate(plan: Plan) -> Vec<Issue> {
         if s.withholding_rate < 0.0 || s.withholding_rate > 0.5 {
             issues.push(issue("income ${s.id}", "Withholding must be between 0% and 50%"))
         }
-        if s.frequency != .OneTime && s.end is .None {
-            issues.push(issue("income ${s.id}", "Recurring income needs an end time point"))
-        }
     }
     // expenses
     for e in plan.expenses {
         if e.amount_cents < 0 { issues.push(issue("expense ${e.id}", "Amount cannot be negative")) }
-        if e.frequency != .OneTime && e.end is .None {
-            issues.push(issue("expense ${e.id}", "Recurring expense needs an end time point"))
-        }
     }
     // debts
     for d in plan.debts {

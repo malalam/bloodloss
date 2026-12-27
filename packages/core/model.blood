@@ -101,16 +101,18 @@ pub enum ContributionAmount {
     Unlimited,
 }
 
-/// One step of an employer match: the employer adds `rate` of the employee contribution
-/// on contributions up to `up_to_salary_percent` of salary (cumulative tier bound).
+/// One step of an employer match: the employer adds `rate` (decimal: 1.0 = 100%) of the employee
+/// contribution on contributions up to `up_to_salary_percent` of salary, in percent points
+/// (3.0 = 3%; cumulative tier bound across tiers).
 @derive(Copy, Eq, Show, std.Json)
 pub struct MatchTier { pub rate: f64, pub up_to_salary_percent: f64 }
 
 @derive(Show, std.Json)
 pub struct EmployerFormula {
-    /// Non-elective ("safe harbor") share of salary paid whether or not the employee contributes.
+    /// Non-elective ("safe harbor") share of salary paid whether or not the employee contributes,
+    /// in percent points (3.0 = 3% of salary).
     pub flat_salary_percent: f64 = 0.0,
-    /// Tiered match on employee contributions.
+    /// Tiered match on employee contributions (percent points).
     pub match_tiers: Vec<MatchTier> = [],
     /// Optional dollar cap on the match portion per year.
     pub annual_cap_cents: Option<i64> = .None,
@@ -161,7 +163,8 @@ pub struct IncomeStream {
     pub amount_cents: i64,
     pub frequency: Frequency = .Yearly,
     pub start: TimePoint = .Retirement,
-    /// When the stream stops (last payment is before this time point). `None` = lifelong.
+    /// When the stream stops (last payment is before this time point). `None` = lifelong
+    /// (for every frequency, including recurring ones).
     pub end: Option<TimePoint> = .None,
     /// True: `amount_cents` is in today's dollars and rises with inflation.
     /// False: a fixed nominal payment that never changes.
@@ -180,6 +183,7 @@ pub struct Expense {
     pub amount_cents: i64,
     pub frequency: Frequency = .Yearly,
     pub start: TimePoint = .Start,
+    /// `None` = recurring for life (or a single payment for OneTime).
     pub end: Option<TimePoint> = .None,
     pub inflation_adjusted: bool = true,
     pub growth_rate: f64 = 0.0,
