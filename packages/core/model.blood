@@ -328,6 +328,9 @@ pub struct TaxSettings {
     /// Canada: prior-year net income for the first simulated year's OAS recovery tax.
     /// `None` lets the engine fall back to the first year's own net income.
     pub prior_year_income_cents: Option<i64> = .None,
+    /// Canada only: "taxed as a couple" even income split (twice the tax on half the household
+    /// income). Ignored for the US. Default false = single.
+    pub income_splitting: bool = false,
 }
 
 @derive(Copy, Eq, Show, std.Json)

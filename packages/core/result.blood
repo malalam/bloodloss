@@ -75,6 +75,10 @@ pub struct YearRow {
     pub total_balance_cents: i64 = 0,
     pub accounts: Vec<AccountYear> = [],
     pub income_cents: i64 = 0,
+    /// Canada: CPP benefit received this year, included in `income_cents`.
+    pub cpp_cents: i64 = 0,
+    /// Canada: OAS benefit received this year (before recovery tax), included in `income_cents`.
+    pub oas_cents: i64 = 0,
     pub expenses_cents: i64 = 0,
     pub contributions_cents: i64 = 0,
     pub withdrawals_cents: i64 = 0,
@@ -105,6 +109,8 @@ pub struct RunContext {
     pub retirement_age: u8 = 0,
     pub end_age: u8 = 0,
     pub rules_id: str = "",
+    /// Canada: province of residence used for the projection (None for US plans).
+    pub province: Option<Province> = .None,
 }
 
 @derive(Show, std.Json)
