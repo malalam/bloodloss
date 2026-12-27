@@ -2,11 +2,10 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `6cbfdfb` (engine 0.2.0 + Canada + scenarios + age-65+ credits + explainability):
+Status at commit `d89a4c1` (engine 0.2.0 + Canada + scenarios + age-65+ credits + explainability):
 the shared screens (`packages/ui`), the native desktop entry (`apps/native`) and the browser
-build (`apps/web`, Wasm) are on `main`; `blood check` passes; `blood test` → 281 picked, 276
-passed, 4 failed (QA fixtures predating engine `c1d45a1` — thing2/thing4 resolving), 1 refused
-(QA FR-124 test argument count), 0 skipped; the UI headless suite has 36 tests.
+build (`apps/web`, Wasm) are on `main`; `blood check` passes; `blood test` → 308 picked, 308
+passed, 0 failed, 0 skipped; the UI headless suite has 38 tests.
 
 **Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
 and flows below are unchanged; the look is:
@@ -213,6 +212,11 @@ yield %**, **Cash return %**, **Inflation %** (defaults 7 / 1.5 / 4 / 3.5 / 3 / 
 exceed total returns. The section header shows the current assumptions (e.g. "stocks 7% · bonds
 4% · inflation 2.5%").
 
+**Bond glide path** (FR-029): toggle **Bond glide path (shift to the target allocation by an
+age)**; when on, **Target bonds % at end age** and **Reach target at age** appear. Across years
+each account's bond share is interpolated linearly from its own Bonds % at the plan start age to
+the target at that age, then held (Savings accounts ignore it).
+
 ### 3.8 Tax & simulation
 
 **Filing status** (Single / Married filing jointly / Head of household), **Flat state tax rate
@@ -365,7 +369,14 @@ taxes.
   only** (atomic single-slot JSON file + schema checks + import preview); FR-150 is not marked
   complete.
 - **Load demo** loads `planner.core.demo_us()`; **Reset** returns to the empty single-member
-  "My plan" (the minimal plan).
+  "My plan" (the minimal plan) and keeps the country and theme (the return scenario resets to
+  Expected).
+- **Plans and templates (Plan tab, Profile & timeline section)**: **New from template** —
+  **Standard** (`demo_us`), **Early retirement** (`demo_early_retirement`), **Minimal**
+  (`minimal_plan`); **Clone plan** duplicates the current plan; **Saved plans — N (this
+  session)** lists the plans opened/created this session with rename, open and delete
+  (session-scoped — not persisted across restarts).
+- **Dialogs**: Escape closes the import preview and explainability dialogs.
 - The saved JSON is the `Plan` document described in [`agent-guide.md`](agent-guide.md) §2 — it
   can be produced by `planner.cli` (`example`) and edited by hand.
 
