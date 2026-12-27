@@ -76,9 +76,27 @@ scripts/build-native.sh     # builds ./bloodloss-native (apps/native, ui.app.run
 ```
 
 (or from `apps/native`: `blood pkg lock && blood build -o ../../bloodloss-native`).
-The demo plan loads on start; **Save** writes `~/bloodloss-plan.json`, **Load** reads it back.
-*Status: the app builds and the UI headless tests run (`blood test packages/ui`); Windows native
-is experimental in Blood. See [`docs/user-guide.md`](docs/user-guide.md).*
+
+- **Start**: the app opens with the minimal plan; **New from template → Standard** loads the demo
+  plan (`demo_us`), plus *Early retirement* / *Minimal*; **Clone plan** and a session saved-plans
+  list (rename / open / delete) are in the same row.
+- **Look**: default palette **Red** (classic crimson), with a **5-palette switcher** in the top
+  bar — Red, Violet, Blue, Emerald, Amber — plus Light/Dark; theme and palette are remembered
+  across restarts.
+- **Temporary session**: the working plan, theme, palette and an unsaved flag are auto-saved to
+  `~/bloodloss-session.json` (`$BLOODLOSS_SESSION` overrides the path) after every action and
+  restored on the next launch when there were unsaved edits ("Restored your unsaved session —
+  Save to keep it as ~/bloodloss-plan.json"). A crash or force-quit never loses edits.
+- **Files**: explicit **Save** writes the plan to `$BLOODLOSS_PLAN` or `~/bloodloss-plan.json`
+  (atomic, clears the session draft); **Load** reads it back through the import-preview dialog;
+  **Save report** writes a self-contained printable HTML report to `~/bloodloss-report.html`
+  (`$BLOODLOSS_REPORT`).
+- **Unsaved changes**: closing the window or Cmd+Q with unsaved edits shows **"You have unsaved
+  changes"** with **Save and close** / **Discard and close** / **Cancel** (Escape = Cancel); a
+  clean plan closes immediately.
+
+*Status: the app builds and the UI headless tests run (`blood test packages/ui`, 56 tests);
+Windows native is experimental in Blood. See [`docs/user-guide.md`](docs/user-guide.md).*
 
 ### Browser build (Wasm)
 
@@ -87,7 +105,10 @@ scripts/build-web.sh        # builds apps/web/surface.wasm (bloodloss.web -> was
 scripts/serve-web.sh        # serves apps/web at http://localhost:8080/ (port optional)
 ```
 
-Same screens and engine in the browser; the plan stays in memory (Save/Load are native-only). It ships as an installable **PWA** (`manifest.webmanifest`, icons 192/512, `sw.js` offline shell cache — needs https or localhost).
+Same screens and engine in the browser; the plan stays in memory (Save/Load are native-only,
+no desktop session/prompt, theme/palette not persisted across reloads). It ships as an installable
+**PWA** (`manifest.webmanifest`, icons 192/512, `sw.js` offline shell cache — needs https or
+localhost) with the Red-default shell: `theme-color` `#EF4444`, manifest/page background `#141012`.
 *Status: `apps/web` (host JS, index.html, surface.blood) is on `main`.*
 
 ### Run the CLI
@@ -156,9 +177,9 @@ browser (Wasm); light/dark theme.
 | `packages/engine` | `planner.engine` | Engine 0.3.0: US + Canada, FixedAge + sticky SwrTarget trigger, monthly loop, withdrawals and withdrawal strategies, RMD/RRIF minimums, tax reserve and settlement, Roth conversions, glide path, SS claiming, limit breaches, opt-in Medicare/ACA, fixed + stochastic providers, Philox4x32-10 RNG, `project_many` Monte Carlo summary, return scenarios, `analyze` | **Works** — 91 tests (incl. Canada, MC, strategies, conversions, health costs, country-dispatched penalties); historical backtest rejected (no dataset); physical assets and multi-member not simulated |
 | `packages/us` | `planner.us` | US federal rules and versioned tables (`settle`, `rmd_*`, `contribution_limit`, `early_penalty_rate`, SS claiming `benefit_cents`, IRMAA premiums, ACA premium tax credit) | **works** (48 tests) |
 | `packages/ca` | `planner.ca` | Canada 2026 federal/provincial rules, age amounts, CPP/OAS, RRIF minimums, limits (`ca-2026.v1`) | **works and wired into the engine and UI** (31 tests; country/province selector, CPP/OAS fields, even-split toggle; 8 CA engine tests, 8 QA oracles) |
-| `packages/ui` | `planner.ui` | Shared screens (`draw(s, v)` / `on(s, msg, cmds)`), state, PlanStore/import preview, results cards/charts/table, Report tab, Plan management + templates | **works** — 52 headless tests; violet palette, macOS title-bar inset, PWA shell |
+| `packages/ui` | `planner.ui` | Shared screens (`draw(s, v)` / `on(s, msg, cmds)`), state, PlanStore/import preview, results cards/charts/table, Report tab, Plan management + templates, palette switcher | **works** — 56 headless tests; Red default palette + 5-palette switcher, macOS title-bar inset, PWA shell |
 | `packages/cli` | `planner.cli` | CLI: plan JSON in, projection/CSV/Monte Carlo out | **works** (`validate`, `run`, `example`, `export-csv`, `mc`) |
-| `apps/native` | `bloodloss.app` | Native desktop entry (`ui.app.run`), Save/Load `~/bloodloss-plan.json`, Save report `~/bloodloss-report.html` | **works** (macOS; Windows experimental in Blood) |
+| `apps/native` | `bloodloss.app` | Native desktop entry (`ui.app.run`): Save/Load `~/bloodloss-plan.json` / `$BLOODLOSS_PLAN`, Save report `~/bloodloss-report.html` / `$BLOODLOSS_REPORT`, temporary session `~/bloodloss-session.json` / `$BLOODLOSS_SESSION`, unsaved-changes prompt on close/quit | **works** (macOS; Windows experimental in Blood) |
 | `apps/web` | `bloodloss.web` | Wasm exports (`surface.blood`) + `index.html` + JS host (`js/`) + `ui.wgsl` + PWA (`manifest.webmanifest`, `sw.js`, icons) | **works** (in-memory plan; no browser persistence) |
 | `scripts/` | — | `build-native.sh`, `build-web.sh`, `serve-web.sh` | **on main** |
 | `fixtures/`, `packages/qa` | `planner.qa` | Independent oracle fixtures (`fixtures/<name>/{plan,expected}.json`), invariants (conservation, determinism, seeded MC repeatability, settlement convergence), oracles | **80 tests passing** — 18 plan fixtures + CA/US/SS/IRMAA/ACA oracles; verdicts in `docs/qa/feature-status.md` |
@@ -194,7 +215,7 @@ browser (Wasm); light/dark theme.
 | US federal 2026 tax rules (brackets, standard deduction + age 65+, LTCG stacking, NIIT, Social Security taxation + claim-age benefit formulas, capital losses, FICA, flat state placeholder, RMDs, contribution limits, early penalties, IRMAA premiums, ACA credit) | **Works** — 48 tests in `packages/us` |
 | Projection engine 0.3.0 — US + Canada, tax reserve pays the year's tax first, FixedAge + sticky SwrTarget trigger, withdrawal strategies, RMDs/RRIF minimums, Roth conversions, glide path, SS claiming, limit breaches, opt-in Medicare/IRMAA + ACA credit, return scenarios, Roth employer sub-account, contribution end age, savings/withdrawal rates, fixed/stochastic/Monte Carlo, Philox RNG, settlement notes, metrics | **Works** — 91 engine tests; physical assets, withdrawal-start-age enforcement and multi-member households not implemented |
 | CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`, `mc`) | **Works** — `packages/cli` tests; `mc` prints the Monte Carlo summary or `--json` |
-| UI: screens, native app, browser build | **Works** (52 headless tests) — violet palette, macOS title-bar inset, Fixed / Stochastic / Monte Carlo modes, MC cards + fan chart + bands table, all-trial table + drill-down, tax settlement notes, explain dialogs on key figures, Results chrome + Report tab + Save report HTML, Plan check + warning callouts, templates, clone, session saved-plans, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
+| UI: screens, native app, browser build | **Works** (56 headless tests) — Red default palette + 5-palette switcher (Red/Violet/Blue/Emerald/Amber), macOS title-bar inset, temporary session autosave + "You have unsaved changes" Save/Discard/Cancel prompt, Fixed / Stochastic / Monte Carlo modes, MC cards + fan chart + bands table, all-trial table + drill-down, tax settlement notes, explain dialogs on key figures, Results chrome + Report tab + Save report HTML, Plan check + warning callouts, templates, clone, session saved-plans, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
 | QA fixtures + invariants | **80 tests** — 18 plan fixtures + rule-only US / Canada / SS / IRMAA / ACA oracles + invariants (`docs/qa/feature-status.md`; snapshot at `9dadb62` (`3805ac9`): 33 ✅ verified / 64 ◐ partial / 2 ⏸ deferred / 21 ⬜ not started, 0 ✖; 356 workspace tests pass at `9dadb62`) |
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Works in `planner.ca`, the engine and the UI** — CA facts/settle, FR-072 order, RRIF/RRSP minimums, CPP/OAS + clawback, age credits, limits, even-split couple; `rules_id` `ca-2026.v1`; UI country/province selector, CPP/OAS member fields, income-split toggle |
