@@ -13,7 +13,9 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
 > Last review: commit `98bb41a` (engine: opt-in Medicare/IRMAA + ACA credit, MultiSummary
 > country/province) on QA `e1d7e94`; `us-federal-2026.v1`, `ca-2026.v1`. `blood check` ok;
-> `blood test` → **340 picked: 340 passed, 0 failed, 0 skipped** at `f77bfc2` (QA snapshot `7b62fc3`: qa 75, ui 47). Engine version **0.3.0**.
+> `blood test` → **349 picked: 349 passed, 0 failed, 0 skipped** at `ea2a2fa` (qa 79, cli 34, ui 52).
+> Engine version **0.3.0**. CSV export labels are country-aware (Canada `Net Income (cents)` /
+> `Provincial Tax (cents)`).
 > Implemented: `planner.core` (Province + Canada member fields incl. `ss_*`, `GlidePath`,
 > `WithdrawalStrategy`, `RothConversion`, `Account.contribution_end_age` /
 > `employer_contributions_roth`, `TaxSettings.prior_year_income_cents` / `income_splitting` /
@@ -1430,9 +1432,9 @@ Verification (FR-183, QA-owned): independent hand-checked fixtures in `fixtures/
 (`plan.json` + `expected.json` with the hand arithmetic: zero-return-savings-drawdown,
 single-401k-contribution-growth, retirement-spend-down-order, rmd, rmd-with-returns,
 capital-gains-basis, employer-match, shortfall-bankruptcy, cash-vs-taxable-order,
-unpaid-tax-residual, the six Canada acceptance fixtures ca-savings-drawdown, ca-rrif-minimums,
-ca-cpp-oas, ca-tfsa-order, ca-contribution-limits, ca-retirement, plus the rule-only cases
-`ss-taxation` (US) and `ca-tax` (Canada)) and row-level invariants in
+unpaid-tax-residual, the seven Canada acceptance fixtures ca-savings-drawdown, ca-rrif-minimums,
+ca-cpp-oas, ca-tfsa-order, ca-contribution-limits, ca-retirement, ca-oas-clawback, plus the
+rule-only cases `ss-taxation` (US) and `ca-tax` (Canada)) and row-level invariants in
 `packages/qa/qa_tests.blood` (no negative balances, conservation, determinism, seeded Monte
 Carlo repeatability, settlement convergence, dividend-character and short-return-path oracles).
 QA's own verification record is [`docs/qa/feature-status.md`](qa/feature-status.md) (owner:

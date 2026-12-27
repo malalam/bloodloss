@@ -800,8 +800,9 @@ rates and the inflation factor are decimals to 10 places. Deterministic (no time
 Columns (31): `Year`, `Age`, `Phase`, `Total Balance (cents)`, `Total Balance (real cents)`
 (deflated by the row's inflation index), `Inflation Factor`, `Income (cents)`,
 `Expenses (cents)`, `Contributions (cents)`, `Withdrawals (cents)`, `Tax Gross Income (cents)`,
-`Tax AGI (cents)`, `Tax Taxable Income (cents)`, `Federal Tax (cents)`,
-`Capital Gains Tax (cents)`, `NIIT (cents)`, `State Tax (cents)`, `Payroll Tax (cents)`,
+`Tax AGI (cents)` (**`Net Income (cents)`** for Canada — T1 line 236), `Tax Taxable Income (cents)`,
+`Federal Tax (cents)`, `Capital Gains Tax (cents)`, `NIIT (cents)`, `State Tax (cents)`
+(**`Provincial Tax (cents)`** for Canada), `Payroll Tax (cents)`,
 `Penalties (cents)`, `Total Tax (cents)`, `Tax Effective Rate`, `Tax Marginal Rate`,
 `Social Security Taxable (cents)`, `Withholding (cents)`, `Shortfall (cents)`,
 `Spending Target (cents)`, `Stock Return`, `Bond Return`, `Cash Return`, `Inflation`,
@@ -888,7 +889,7 @@ commit `325d810`) and `planner.core.minimal_plan()`; `planner.core.templates()` 
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace (344 picked, **344 passed, 0 failed, 0 skipped** at `a42d771`, ui 52).
+  the whole workspace (349 picked, **349 passed, 0 failed, 0 skipped** at `ea2a2fa`, ui 52).
   `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
   `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests
   and return-scenario tests) + `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`,
@@ -901,7 +902,8 @@ commit `325d810`) and `planner.core.minimal_plan()`; `planner.core.templates()` 
   `single-401k-contribution-growth`, `retirement-spend-down-order`, `rmd`, `rmd-with-returns`,
   `capital-gains-basis`, `employer-match`, `shortfall-bankruptcy`, `cash-vs-taxable-order`,
   `unpaid-tax-residual`, six Canada acceptance fixtures (`ca-savings-drawdown`,
-  `ca-rrif-minimums`, `ca-cpp-oas`, `ca-tfsa-order`, `ca-contribution-limits`, `ca-retirement`;
+  `ca-rrif-minimums`, `ca-cpp-oas`, `ca-tfsa-order`, `ca-contribution-limits`, `ca-retirement`,
+  `ca-oas-clawback`;
   commits `910d06a` / `2fdd849`), plus the rule-only `ss-taxation/cases.json` (US Social Security
   oracles) and `ca-tax/cases.json` (Canada rule oracles, `358ebce`). Row-level invariants (no negative
   balances, conservation, determinism, seeded Monte Carlo repeatability, settlement convergence)
