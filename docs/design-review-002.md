@@ -1,7 +1,7 @@
 # Design review 002 — Canada integration, couple scope and UI chrome
 
 Date: 2026-12-27
-Reviewed code snapshot: 44a0a1f (Blood 0.0.25)
+Reviewed code snapshot: 3fe90f5 (Blood 0.0.25)
 Scope: review requested by lead. Recommendations are design findings; implementation remains with the owning agents.
 
 ## Executive recommendation
@@ -55,7 +55,7 @@ The engine still primarily simulates members[0] and owner indexes are not interp
 | FR-034 advanced pension/annuity tax treatments | P2 | Defer survivor fractions, annuity exclusion ratio and Simplified Method to V2. A plain pension stream, if in scope, is FR-031—not the advanced FR-034 planner. |
 | FR-043 detailed budgeting/categories | P2 | Defer to V2. |
 | FR-045 healthcare costs | P2 | Full healthcare (LTC and comprehensive Medicare/IRMAA/ACA planning) remains V2. Opt-in Medicare/IRMAA and ACA-credit helpers have landed as partial P2 capability; do not claim the full FR-045 planner. |
-| FR-124 return scenarios | P1 | Keep in M1. Conservative/Expected/Optimistic shifts are implemented and have UI controls; retain the selected scenario/spread in result and export metadata per FR-124. Reclassify only by an explicit owner update to §4/use cases. |
+| FR-124 return scenarios | P1 | Keep in M1. Conservative/Expected/Optimistic shifts and UI controls are implemented; RunContext/CSV metadata still needs the selected scenario/spread per FR-124. Reclassify only by an explicit owner update to §4/use cases. |
 
 ## 5. Top-bar inset and palette-token review
 
@@ -74,4 +74,4 @@ The shared planner.ui draw/update architecture is correct. The UI uses a central
 
 ## Verification
 
-On snapshot 44a0a1f, blood check and blood test pass (343/343, no failures or skips). Re-run after later engine/UI changes; the earlier 6f26 CA-only stale test failure is no longer present.
+On snapshot 3fe90f5, blood check and blood test pass (344/344, no failures or skips). Re-run after later engine/UI changes; the earlier 6f26 CA-only stale test failure is no longer present.
