@@ -24,8 +24,8 @@ wasm 1,615,885 B; perf 0.12 s single / 0.79 s 500 MC runs; headless WebGPU scree
 real GPU window — recorded as a QA limitation).
 
 Last updated: commit `a7a0747` (Report tab + self-contained HTML report + native Save report; FR-164
-focus trap/keyboard tests) on `f77bfc2` (QA snapshot `7b62fc3`: 338 passed, qa 75, ui 47); engine
-`98bb41a` (0.3.0). `blood check` ok; **`blood test` 343 picked → 343 passed, 0 failed, 0 skipped**.
+focus trap/keyboard tests) on `f77bfc2` (QA snapshot `7b62fc3`: 344 passed, qa 76, ui 52); engine
+`98bb41a` (0.3.0). `blood check` ok; **`blood test` 344 picked → 344 passed, 0 failed, 0 skipped**.
 QA verdict column merged from [`docs/qa/feature-status.md`](qa/feature-status.md) (`7b62fc3`): **30
 ✅ verified / 65 ◐ partial / 25 ⬜ not started / 0 ✖**; thing4 to refresh for `a7a0747` (FR-153 →
 ✅).

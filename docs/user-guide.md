@@ -4,7 +4,7 @@ How to use the BloodLoss app: every screen, control and flow.
 
 Status at commit `a7a0747` (engine **0.3.0**): the shared screens (`packages/ui`), the native
 desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm, installable PWA) are on
-`main`; `blood check` passes; `blood test` → 343 picked, 343 passed, 0 failed, 0 skipped.
+`main`; `blood check` passes; `blood test` → 344 picked, 344 passed, 0 failed, 0 skipped.
 
 **Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
 and flows below are unchanged; the look is:
