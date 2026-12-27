@@ -182,12 +182,12 @@ browser (Wasm); light/dark theme.
 | US federal 2026 tax rules (brackets, standard deduction, LTCG stacking, NIIT, Social Security, capital losses, FICA, flat state placeholder, RMDs, contribution limits, early penalties) | **Works** — 30 tests in `packages/us` |
 | Projection engine 0.2.0 — fixed returns, stochastic/Monte Carlo, RNG, settlement notes, metrics | **Works** — `engine_tests.blood` + `mc_tests.blood` (incl. Philox raw-word vectors); physical assets, SWR-target trigger, withdrawal-start-age enforcement and multi-member not implemented |
 | CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`, `mc`) | **Works** — `packages/cli` tests; `mc` prints the Monte Carlo summary or `--json` |
-| UI: screens, native app, browser build | **On `main`** — 19 headless UI tests passing; minimal initial plan, Plan check, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
-| QA fixtures + invariants | **On `main`** — 10 fixtures + SS tax cases + invariants/oracles (`docs/qa/feature-status.md`) |
-| Monte Carlo (`project_many`, CLI `mc`) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON; 500 runs ≈ 1 s; not in the UI yet; sequential (no worker pool); fixed vol/correlation constants |
+| UI: screens, native app, browser build | **On `main`** — headless UI tests passing; Fixed / Stochastic / Monte Carlo modes, MC cards + fan chart + yearly bands table, Plan check, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
+| QA fixtures + invariants | **On `main`** — 10 fixtures + SS tax cases + invariants/oracles (`docs/qa/feature-status.md`), all passing at `5f8a113` |
+| Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Rules work in `planner.ca`** (24 tests); the engine still rejects `country = Ca` (`unsupported-country:ca`) until wired (M4) |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood test` on `main` (`a11e32e`) | 183 picked: 179 passed, 4 failed, 0 skipped (2 CLI/QA test expectations + 2 QA fixtures on `retirement_spending_cents` — open) |
+| `blood test` on `main` (`5f8a113`) | 186 picked: 186 passed, 0 failed, 0 skipped |
 
 ## Known limitations
 

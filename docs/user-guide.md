@@ -2,9 +2,9 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `8762017` (engine 0.2.0): the shared screens (`packages/ui`), the native desktop
+Status at commit `5f8a113` (engine 0.2.0): the shared screens (`packages/ui`), the native desktop
 entry (`apps/native`) and the browser build (`apps/web`, Wasm) are on `main`; `blood check`
-passes and `blood test` → 179 passed, 1 skipped, 0 failed. Labels and behaviour below are taken
+passes and `blood test` → 186 passed, 0 failed, 0 skipped. Labels and behaviour below are taken
 from `packages/ui/{draw_root,draw_plan,draw_results,apply,state,store,widgets,enums}.blood`,
 `apps/native/{main,store}.blood` and `apps/web/`. The screens project with
 `planner.engine.project_fixed`, take headline numbers from `planner.engine.analyze` and the check
@@ -56,8 +56,8 @@ memory for the session only** — there is no file save/load and no persistence 
 | Area | What it does |
 |---|---|
 | **Top bar** | **BloodLoss** title · **Plan name** field (edits `plan.name` live) · the four tabs **Plan · Results · Methodology · Help** · the status line (last action's feedback) · **"N to fix"** badge (inline field validation errors) · **"N plan check"** badge (`planner.core.validate` issues) · **Light/Dark** theme toggle (shows the theme it switches to) · **Load demo** · **Save** · **Load** · **Reset** |
-| **Body** | The active tab, or the **import preview dialog** (\"Load this plan?\") while a loaded file waits for confirmation |
-| **Footer** | \"Planning estimates only — not tax, legal or investment advice.\" plus the currency symbol, country, start year-month and the return-mode stamp (\"Fixed returns\") |
+| **Body** | The active tab, or the **import preview dialog** ("Load this plan?") while a loaded file waits for confirmation |
+| **Footer** | "Planning estimates only — not tax, legal or investment advice." plus the currency symbol, country, start year-month and the return-mode stamp ("Fixed returns") |
 
 The dark theme is the default; **Light/Dark** switches the palette for the session.
 
@@ -76,22 +76,22 @@ Two panes on wide windows (≥ 900 pt): the **inputs** column on the left (scrol
 the **summary** column on the right; on narrow windows they stack into one scroll.
 
 At the top of the Plan tab, a **Plan check** panel lists any `planner.core.validate` issues
-(\"Plan check — N issue(s) to review\", one bullet per message); it is hidden when there are none.
+("Plan check — N issue(s) to review", one bullet per message); it is hidden when there are none.
 
 The summary column shows the four headline cards (§4.1), the **Portfolio balance over time** chart
-(total + up to three account stack lines, area, retirement marker) and the hint \"Open the Results
-tab for income, tax and year-by-year detail.\" With no projection (only for blocked plans) a
-\"No projection yet\" card appears.
+(total + up to three account stack lines, area, retirement marker) and the hint "Open the Results
+tab for income, tax and year-by-year detail." With no projection (only for blocked plans) a
+"No projection yet" card appears.
 
 The inputs are eight collapsible sections. Click a header to collapse or expand it; each header
-shows a short summary (e.g. \"Alex · 2026 start · retire at 65\", \"4 accounts\", \"3 rules\"). List
+shows a short summary (e.g. "Alex · 2026 start · retire at 65", "4 accounts", "3 rules"). List
 rows have an **Add …** button, a **Remove** button, and (accounts, income, expenses, debts,
 assets, rules) an **Off** toggle that disables the item without deleting it.
 
 ### 3.1 Profile & timeline
 
-- **Start year** and **Start month (1-12)** — the first simulated month; the plan's \"today\".
-- **Country** — read-only: \"United States — US federal rules only in this build\" (the engine
+- **Start year** and **Start month (1-12)** — the first simulated month; the plan's "today".
+- **Country** — read-only: "United States — US federal rules only in this build" (the engine
   rejects Canada plans until the Canada rules are wired; the UI offers only US).
 - **Leftover** — what to do with unclaimed surplus: **Save** (first Savings account or an
   automatic Extra savings bucket) or **Spend**.
@@ -111,7 +111,7 @@ kinds — US: Savings, Taxable brokerage, Traditional 401(k)/403(b)/IRA, HSA, Ro
 account types must match the country), **Balance $**, **Bonds % (0-100)** (the rest is stocks;
 Savings earns the cash return), **Cost basis $** (taxable; blank = the balance), **Contribution
 basis $** (Roth), **Withdraw age** (blank = default by kind), **Return override %** (blank =
-blended from the market assumptions). *The engine does not enforce \"Withdraw age\" yet.*
+blended from the market assumptions). *The engine does not enforce "Withdraw age" yet.*
 
 ### 3.3 Income streams
 
@@ -160,22 +160,22 @@ Add an account before adding rules.
 
 Nominal annual **Stock total return %**, **Stock yield %**, **Bond total return %**, **Bond
 yield %**, **Cash return %**, **Inflation %** (defaults 7 / 1.5 / 4 / 3.5 / 3 / 2.5). Yields cannot
-exceed total returns. The section header shows the current assumptions (e.g. \"stocks 7% · bonds
-4% · inflation 2.5%\").
+exceed total returns. The section header shows the current assumptions (e.g. "stocks 7% · bonds
+4% · inflation 2.5%").
 
 ### 3.8 Tax & simulation
 
 **Filing status** (Single / Married filing jointly / Head of household), **Flat state tax rate
-%**, and a read-only **Simulation mode** note: \"Fixed returns — this build runs only the
-deterministic fixed-return projection. Monte Carlo and historical backtest modes are not offered
-yet.\" (The plan model keeps `simulation` fields and the engine has seeded stochastic/Monte Carlo
-entry points, but the app does not offer them yet; historical modes are rejected without a
-licensed dataset.)
+%**, and **Simulation mode** tabs: **Fixed returns / Stochastic / Monte Carlo** (written to
+`plan.simulation.mode`). The screen routes by mode: Fixed returns → one deterministic path;
+Stochastic → one seeded trial (trial 0 with the plan's **Random seed**); Monte Carlo →
+`project_many` with the plan's **Runs (Monte Carlo)** and **Random seed**. Historical backtest
+modes are not offered (rejected without a licensed dataset). The footer shows the active mode.
 
 ### 3.9 Field formats
 
-- **Dollar amounts**: `25000`, `25,000` or `25k` (also `1.5m`); blank optional amounts mean \"not
-  set\" (e.g. blank cost basis = the balance, blank withdrawal age = default, blank end = lifelong,
+- **Dollar amounts**: `25000`, `25,000` or `25k` (also `1.5m`); blank optional amounts mean "not
+  set" (e.g. blank cost basis = the balance, blank withdrawal age = default, blank end = lifelong,
   blank sold = never, blank return override = blended).
 - **Percentages** are typed as percent: `4.5` = 4.5%; bond share is 0–100.
 - **Time points**: `Start`, `Retirement`, `LifeExpectancy`, `Age 67`, `Date 2030-01`.
@@ -190,14 +190,14 @@ plan.
 
 | Card | Value | Sub-line |
 |---|---|---|
-| **Portfolio at retirement** | total balance at the start of the retirement year (compact, nominal) | \"at age N · N years away\" |
-| **Lasts to** | \"Age N\" (no shortfall) or \"Runs short\" | \"no shortfall across the plan\" / \"shortfall at age N\" (red) |
-| **Retirement spending** | sum of the retirement-phase spending targets | \"per year in retirement (nominal)\" |
-| **Lifetime taxes** | sum of yearly total tax | \"incl. $N penalties\" |
+| **Portfolio at retirement** | total balance at the start of the retirement year (compact, nominal) | "at age N · N years away" |
+| **Lasts to** | "Age N" (no shortfall) or "Runs short" | "no shortfall across the plan" / "shortfall at age N" (red) |
+| **Retirement spending** | sum of the retirement-phase spending targets | "per year in retirement (nominal)" |
+| **Lifetime taxes** | sum of yearly total tax | "incl. $N penalties" |
 
-With no projection the cards show \"–\".
+With no projection the cards show "–".
 
-### 4.2 Charts
+### 4.2 Charts (Fixed returns / Stochastic modes)
 
 - **Portfolio balance over time** — total + account stack lines, area, retirement marker, with a
   caption of the peak and year/age range.
@@ -206,17 +206,28 @@ With no projection the cards show \"–\".
 
 All amounts are nominal.
 
-### 4.3 Year-by-year projection table
+### 4.3 Monte Carlo results (when Simulation mode is Monte Carlo)
+
+- **Monte Carlo cards**: **Probability of success** (`P%`, "N of N runs met every year's
+  spending"; tone by band: ≥80% good, ≥50% warning, else danger), **Chance of bankruptcy** ("no
+  run ran out of money" or bankruptcy age min–max), **Median final balance** (P10 · P90),
+  **Mean lifetime taxes** (mean portfolio at retirement).
+- **Fan chart** — "Portfolio balance — Monte Carlo bands": P10–P90 band, P10/P90 lines and the
+  P50 median line.
+- **Yearly bands table** — "Monte Carlo — yearly bands (N runs)": Year, Age, Mean balance, P10,
+  P50, P90, Mean taxes, phase shares (Retired/Bankrupt).
+
+### 4.4 Year-by-year projection table
 
 Columns: **Year, Age, Phase, Balance, Income, Expenses, Taxes, Withdrawals, Shortfall** (compact
-money, nominal). Phase reads \"Accumulate\", \"Retired\" or \"Shortfall\" (bankrupt). A footer
+money, nominal). Phase reads "Accumulate", "Retired" or "Shortfall" (bankrupt). A footer
 summarises lifetime contributions, withdrawals, growth and taxes.
 
 ## 5. The Methodology and Help tabs
 
 - **Methodology** — how a projection runs (monthly ledger, annual tax settlement Jan–Dec;
   allocation returns; contribution rules; withdrawals and income; spending modes; US rule tables;
-  fixed returns only), dollars-and-rates conventions, a **\"This run\"** line (years, ages,
+  fixed returns only), dollars-and-rates conventions, a **"This run"** line (years, ages,
   retirement age, rules id, engine version), what is not modelled, and the note that the metrics
   come from `planner.engine.analyze` and the check list from `planner.core.validate`. The full
   reference with sources is [`methodology.md`](methodology.md).
@@ -227,21 +238,21 @@ summarises lifetime contributions, withdrawals, growth and taxes.
 
 - **Desktop app**: **Save** writes the whole plan as pretty-printed JSON **atomically**
   (`std.sys.Fs.write_atomic`) to `$BLOODLOSS_PLAN` if set, otherwise `~/bloodloss-plan.json`; the
-  status line confirms (\"Saved to …\" / \"Could not write …\"). **Load** reads that file and opens
-  the **import preview dialog** (\"Load this plan?\"): a summary of what would load (Name;
-  Country · currency; \"Starts YYYY-M · N member(s) · N account(s) · N income(s) · N expense(s)\";
+  status line confirms ("Saved to …" / "Could not write …"). **Load** reads that file and opens
+  the **import preview dialog** ("Load this plan?"): a summary of what would load (Name;
+  Country · currency; "Starts YYYY-M · N member(s) · N account(s) · N income(s) · N expense(s)";
   debts/assets/rules counts; the primary member's age, retirement age and life expectancy; a
   plan-check note), any migration warnings, and **Replace plan** / **Cancel**. Nothing is
-  replaced until you confirm. The status line then shows \"Loaded \\\"name\\\"\" or the reason the
+  replaced until you confirm. The status line then shows "Loaded <name>" or the reason the
   file was rejected. There is one save slot (no file picker).
 - **Import rules** (`planner.ui.decode_plan`): an empty file, a file larger than **1 MB**, JSON
   that does not match the plan schema, or a newer `schema_version` are rejected with a readable
   reason and the current plan is not replaced; older schema versions are migrated forward and
   reported as warnings in the preview.
-- **Browser build**: Save/Load only show \"Saving is available in the desktop app\" / \"Loading is
-  available in the desktop app\". The plan lives in memory for the session.
+- **Browser build**: Save/Load only show "Saving is available in the desktop app" / "Loading is
+  available in the desktop app". The plan lives in memory for the session.
 - **Load demo** loads `planner.core.demo_us()`; **Reset** returns to the empty single-member
-  \"My plan\" (the minimal plan).
+  "My plan" (the minimal plan).
 - The saved JSON is the `Plan` document described in [`agent-guide.md`](agent-guide.md) §2 — it
   can be produced by `planner.cli` (`example`) and edited by hand.
 
@@ -254,13 +265,13 @@ summarises lifetime contributions, withdrawals, growth and taxes.
 
 ## 8. Known limitations
 
-- **Engine 0.2.0 in this app**: the app shows the fixed-return US federal projection. The engine
-  also has seeded stochastic projections and a Monte Carlo summary (`project_many`), but they are
-  not wired into the app yet (the CLI can run them: `planner.cli mc`); historical modes are
-  rejected.
+- **Engine 0.2.0 in this app**: **Fixed returns** (deterministic), **Stochastic** (one seeded
+  trial) and **Monte Carlo** (probability of success, fan chart, yearly bands) work in the app and
+  the CLI (`planner.cli mc`); historical backtest modes are rejected (no licensed dataset).
 - **Blocked plans**: a Canada plan or a historical simulation mode shows a blocked message
   instead of results (`unsupported_reason`). The Canada rules exist in `planner.ca` but the
-  engine is not wired to them yet.
+  engine is not wired to them yet. A `MonteCarloStochastic` plan in the CLI `run` command is
+  rejected too (use `mc`).
 - **Not modelled by the engine yet**: physical assets, the SWR-target retirement trigger,
   withdrawal-start-age enforcement, multiple members (only the first is simulated), employer
   money for a Roth 401(k) in a separate pre-tax sub-account, contribution-limit warnings for

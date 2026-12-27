@@ -503,7 +503,7 @@ What exists in `planner.engine` today (`packages/engine/` — **implemented, eng
 
 | Function | Status | Contract |
 |---|---|---|
-| `engine_version() -> str` | works | `"0.2.0"` |
+| `engine_version() -> str` | works | `"0.2.0"` (the UI footer/help and the CLI report show it) |
 | `project_fixed(plan) -> planner.core.Projection` | works | deterministic fixed-return monthly projection using `plan.market` (US federal via `planner.us`). **Fixed-provider gate**: only `simulation.mode == FixedReturns` runs; `StochasticReturns` / `MonteCarloStochastic` are rejected as `mode-mismatch:use-stochastic-entry` (use `project_single` / `project_many`). A rejected plan returns an empty projection whose `context.rules_id` is the rejection tag (`"unsupported-country:ca"`, `"unsupported-simulation-mode:historical"`, `"mode-mismatch:use-stochastic-entry"`, `"rejected:short-rate-path"`) |
 | `project_single(plan) -> planner.core.Projection` | works | follows `plan.simulation.mode`: `FixedReturns` → fixed; `StochasticReturns` → one seeded trial (trial 0, `plan.simulation.seed`); `MonteCarloStochastic` → rejected `mode-mismatch:use-project-many`; `HistoricalReturns` → rejected `unsupported-simulation-mode:historical` |
 | `project_fixed_detailed(plan) -> DetailedProjection` | works | the same + `settlements: Vec<SettlementNote>` — one `{ year, passes, residual_cents }` per tax year (FR-101) |
@@ -585,9 +585,11 @@ tree cannot path-depend on a workspace member — Blood requires both in one wor
 
 ## 5. CLI (`planner.cli`)
 
-*Status: **works** (v0.1.0, commits `533c26c` → `db99a8e`) — commands `example`, `validate`,
-`run`, `export-csv`, `mc`, `version`, `help` all work as documented below (`mc` prints a
-Monte Carlo summary or `--json`).
+*Status: **works** (v0.1.0, commits `533c26c` → `8cc02fa`) — commands `example`, `validate`,
+`run`, `export-csv`, `mc`, `version`, `help` all work as documented below. `run` follows the
+plan's `simulation.mode` via `planner.engine.project_single` (so a StochasticReturns plan shows
+one seeded trial; a MonteCarloStochastic plan must go through `mc`). Rejected plans (Canada,
+historical mode, wrong entry point) report their rejection tag and exit 1.
 `run` prints the text report, JSON or CSV from `planner.engine.project_fixed` (now implemented:
 what `run` prints is real) and its metrics come from `planner.engine.analyze` (commit `66044eb`).
 CSV field quoting uses Blood's `csv` package (`csv.write_field`); the package declares caps
@@ -613,7 +615,7 @@ command name is `args[0]`, as shown above.
 |---|---|
 | `example` | Prints a realistic demo plan (`planner.core.demo_us()`) as pretty JSON to stdout. No arguments. |
 | `validate <plan.json>` | Decodes the file, checks `schema_version == 1`, then runs `planner.core.validate`. Valid: prints `valid: <name> — <Country>, N member(s), N account(s), N income(s), N expense(s), N debt(s), N contribution rule(s)` and exits 0. Invalid: prints one `error: <field>: <message>` line per problem plus `<n> problem(s) found; the plan is not valid` to **stderr** and exits 1. A JSON syntax/type error prints `error: not a valid plan JSON: <details>` and exits 1. |
-| `run <plan.json> [--json \| --csv]` | Validates the plan, then runs `planner.engine.project_fixed` and prints, by default, a readable report; `--json` prints the `Projection` as pretty JSON; `--csv` prints the yearly-rows CSV (same format as `export-csv`). Invalid plan → same errors as `validate`, exit 1. |
+| `run <plan.json> [--json \| --csv]` | Validates the plan, then runs `planner.engine.project_single(plan)` (dispatches on `simulation.mode`: FixedReturns → fixed path; StochasticReturns → seeded trial 0; a `MonteCarloStochastic` plan is rejected with `rules_id = "mode-mismatch:use-project-many"` — use `mc`) and prints, by default, a readable report; `--json` prints the `Projection` as pretty JSON; `--csv` prints the yearly-rows CSV (same format as `export-csv`). Invalid plan → same errors as `validate`, exit 1. |
 | `export-csv <plan.json> <out.csv>` | Runs the projection and writes the yearly-rows CSV to `<out.csv>`; prints `wrote <out.csv>`. |
 | `mc <plan.json> [--sims N] [--seed S] [--json]` | Monte Carlo: validates the plan, runs `planner.engine.project_many(plan, sims, seed)` and prints a text summary by default (header `BloodLoss Monte Carlo — <plan>`, `Runs N · seed S · rng <provider> · rng version V`, then Metrics: Probability of success `P% (successes/runs runs)`, Chance of retiring, Chance of bankruptcy, Final balance median / mean / P10..P90, Portfolio at retirement mean, Lifetime taxes mean (penalties), Total shortfall mean, Bankruptcy age min/max/mean, Runs with tax residual, then a Yearly percentiles table: Year, Age, P10, P50, P90 total balance) or the `MultiSummary` as pretty JSON with `--json`. `--sims` must be 1..10000; `--seed` must be > 0; both default to the plan's `simulation.sims` / `simulation.seed`. A rejected plan exits 1 (`error: the plan cannot be simulated: <provider>`). |
 | `version` | Prints `bloodloss planner.cli 0.1.0`. |
