@@ -32,12 +32,13 @@ Status key: **Confirmed** reflects the project brief; **Open** requires an expli
 
 - **Status:** Confirmed — monthly ledger, integer cents, nominal ledger, real display.
 - **Decision:** Use calendar month steps from Plan.start_year/start_month; tax settlement at the calendar-year close. All monetary values are integer cents; all rates are decimal fractions. Rates/returns are annualized assumptions converted to effective monthly rates. Account facts/ledger are nominal; use per-year cumulative inflation index to derive real/today-dollar report figures. Use one explicit ties-away-from-zero cent-posting rule and annual-exact monthly proration for scheduled annual amounts. Validate overflows/rates rather than silently wrapping. Locale formatting remains UI/reporting behavior. The engine holds current-year post-spending surplus (after contribution rules) in an uninvested tax reserve; at year-end it pays taxes from that reserve before portfolio withdrawals and routes residual/refund through the leftover rule.
+- **D5 contribution metric semantics (resolved by the lead/QA):** YearRow.contributions_cents and lifetime_contributions_cents mean employee account-rule contributions + employer contributions + surplus saved via leftover Save, including RMD proceeds routed to Extra savings. This is total account inflow/savings, not “qualified retirement-plan deferrals” for tax-limit purposes. AccountYear.employer_cents remains separately visible; statutory-limit checks use only eligible employee rule contributions. UI labels/methodology should call the aggregate “contributions/saved” or otherwise explain the included surplus/RMD transfers.
 
 ## D-006 — Seeded stochastic RNG
 
 - **Status:** Confirmed and implemented in engine: Philox4x32-10, RNG_VERSION 1.
 - **Decision:** Counter layout is (trial index, calendar-year index, domain, block), keyed by the 64-bit master seed. Each path is independent of task order/scheduling. Raw words have exact test vectors; Box-Muller/lognormal transformed floating values use the documented tolerance. Generator, key/counter packing, draw domains and transform changes increment RNG_VERSION and are recorded in multi-run results. OS randomness is permitted only in the UI/app when obtaining a new seed, which is passed into the run.
-- **Remaining:** Re-enable/update QA's seeded-MC invariant now that project_many and the Philox vectors have landed; ensure UI dispatches the selected mode and reports representative trial IDs for percentile drilldown.
+- **Remaining:** Worker-pool progress/cancellation is not implemented (FR-125/184); historical return mode remains blocked by D-007. UI now dispatches fixed/stochastic/MC and drills selected percentile trial IDs.
 
 ## D-007 — Historical market data
 

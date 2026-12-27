@@ -1,78 +1,73 @@
 # Design review 001 — Blood architecture and M0/M1 contracts
 
 Date: 2026-12-27
-Reviewed snapshot: 84be0d8 / 18f7baf (Blood 0.0.25)
+Reviewed snapshot: a63aad0 (Blood 0.0.25)
 Scope: compare current contracts and implementation against docs/features.md §2/§4 and docs/use-cases.md. Design review only; package changes belong to their owners.
 
 ## Executive summary
 
-- The Blood package direction is appropriate: core → country rules → engine → UI/CLI adapters. Keep direct runtime dispatch on Plan.country and SimulationMode in planner.engine; do not model pure tax law as a service/layer.
-- M0's monthly US fixed-return engine, US federal tax, RMD/convergence, basis-aware withdrawals and shared UI/native/web shells are implemented. The current reviewed workspace passes blood check and blood test (186/186).
-- M1 now includes Philox4x32-10 RNG v1, stochastic single-path, project_many, per-trial metrics and percentile trial IDs. Historical backtest is still correctly blocked until D-007 supplies a licensed dataset.
-- Remaining architecture work: browser persistence is explicitly deferred in the current M0 UI scope but FR-150/UC-15/UC-16 need that exception reflected; planner.reporting remains a proposal; single-run settlement diagnostics are not surfaced in planner.ui; M1 percentile trial IDs are not yet used for UI drilldown; no worker/progress/cancel; single stochastic run provenance is not in RunContext; Canada rules exist but engine rejects CA until M4.
+- Keep planner.core → planner.us/planner.ca → planner.engine → planner.ui/reporting/CLI boundaries. Country policy is pure; platform I/O is outside the engine.
+- M0's monthly US fixed-return engine, federal tax, RMD/convergence, basis-aware withdrawals and shared native/web UI are implemented. The current snapshot passes blood check and blood test (193/193).
+- M1 now includes Philox4x32-10 RNG v1, stochastic single-path, project_many, per-trial metrics/percentiles and UI sort/drilldown. Historical backtest is correctly blocked until D-007 supplies a licensed dataset.
+- Browser persistence is memory-only by explicit M0 implementation scope; D-008/FR-150/UC-15/UC-16 must retain the documented native-only exception or browser-local persistence must be added.
+- Remaining architecture work: planner.reporting remains a proposal; CA rules are implemented but engine integration remains M4; worker progress/cancel is not implemented; single stochastic RunContext should record seed/provider/RNG version; tax table/payroll/penalty scope and member IDs remain contract concerns.
 
-## 1. Layout and runtime dispatch
+## 1. Layout and jurisdiction dispatch
 
-Committed packages now include planner.core, planner.us, planner.ca, planner.engine, planner.ui and planner.cli, plus apps/native and apps/web. Keep the current ownership boundaries:
+Committed packages include planner.core, planner.us, planner.ca, planner.engine, planner.ui and planner.cli, plus apps/native/apps/web.
 
-- planner.core owns the Plan schema, validation, serialization/value types and result DTOs; no engine/tax/UI/host dependency.
-- planner.us and planner.ca own their jurisdiction-specific facts/tables/functions and cite authoritative rule years.
-- planner.engine owns the monthly state transition, returns, withdrawal policy, tax convergence and analysis.
-- planner.ui owns form state and draws; native/web packages are thin Blood host wrappers; CLI owns file/stdin/stdout.
-- Keep an optional pure planner.reporting layer for typed table/chart/explanation projections if UI view code starts duplicating aggregation. It is not in the current package tree.
+- planner.core owns Plan, validation, JSON value types and result DTOs; it must not depend on engine/tax/UI/host packages.
+- planner.us/planner.ca own jurisdiction-specific facts/tables/functions, with primary-source/year citations.
+- planner.engine owns the monthly state transition, provider selection, account/tax state, settlement and analysis.
+- planner.ui owns form state and draws; platform wrappers handle filesystem/browser/clipboard; CLI handles argv/files/stdout.
+- A separate planner.reporting package remains a useful addition if typed chart/table/explanation read models should be shared without placing aggregation in screens.
 
-**Tax dispatch:** use an explicit exhaustive match on the runtime Country enum in the engine, invoking planner.us or planner.ca pure functions and normalizing outputs to planner.core result types. This is a better fit than a service/layer: Blood traits are static/compile-time, while layers are for substitutable capabilities/effects such as native filesystem vs browser-local store vs test memory. M0/M1 currently rejects Country.Ca before any US calculation; Canada rules package data may exist, but routing/integration remains M4.
+Use explicit, exhaustive runtime dispatch on Plan.country inside planner.engine; country tax functions remain pure and normalize outputs to planner.core types. This is preferable to a Blood service/layer: Blood traits are static/compile-time, while layers fit substitutable capabilities such as filesystem/browser storage/test memory. The engine currently rejects CA before calling US rules; planner.ca tables exist, but routing/integration is still M4.
 
-**Simulation dispatch:** current planner.ui State.recompute routes FixedReturns → project_fixed, StochasticReturns → project_stochastic(seed, trial 0), MonteCarloStochastic → project_many, and displays a blocked message for historical modes/CA. project_fixed is fixed-only. This now avoids the earlier risk of silently displaying fixed output for a selected MC mode.
+Simulation routing is now explicit: FixedReturns → project_fixed, StochasticReturns → project_stochastic with seed/trial 0, MonteCarloStochastic → project_many, historical modes/CA → visible blocked state. Direct country/mode calls never silently substitute US/fixed results.
 
-## 2. Plan and result contract
+## 2. Plan/result contract review
 
-The existing planner.core.Plan is a solid single document: schema version, country/start date, members, accounts/bases, incomes, expenses, debts, assets, contributions, market/tax/spending and simulation settings. Core results remain annual and portable; month state stays private in engine.
+The Plan is a solid schema-versioned document with country/start date, members, accounts/bases, incomes, expenses, debts, properties, contributions, market/tax/spending and simulation settings. Core result rows remain annual and portable; month state stays private in engine.
 
-Items to keep visible:
+- Member has no stable ID and Account/Income owner is an array index. Add stable member IDs, or freeze/reject reordering before spouse support. AccountYear.account is u32 while Plan.Account.id is str; prefer stable result account IDs.
+- TimePoint.Retirement/LifeExpectancy is tied to members[0], appropriate for single-member M0 but not a full couple model (D-003).
+- Projection holds rows/context; planner.engine.analyze(plan, projection) returns Metrics separately. UI now uses analyze, so there is one metric implementation; a result wrapper may reduce accidental mismatch but is not a current correctness blocker.
+- RunContext still does not identify provider/mode/seed/RNG version for a single stochastic path. MultiSummary has seed/RNG/provider; single stochastic exports should also record run provenance.
+- YearRow has annual aggregates, inflation index, rates, per-account growth/withdrawals/gains, tax totals and shortfall. Add typed income/expense breakdowns as required for P0/P1 tables/charts.
+- D5 is resolved: YearRow.contributions_cents and lifetime_contributions_cents = employee rule contributions + employer contributions + surplus saved via leftover Save (including RMD proceeds routed to Extra savings). This is total account inflow/savings, not a statutory tax-deductible retirement contribution. Employer is separately shown per AccountYear; IRS limit checks use eligible employee contributions only. UI/methodology should use a label that explains the aggregate.
+- FR-101 SettlementNote contains year, passes and residual; State now receives notes from project_fixed_detailed/project_stochastic_detailed and shows a normal convergence line or a residual warning card. MC summary carries residual counts/max; trial drilldown displays its own notes.
+- Keep chart colors/layout out of core. UI tables/charts consume result data; a reporting layer is still advisable for reusable extractors and derivations.
 
-1. Member has no stable ID and account/income ownership uses array indexes. Reordering members can change identity; add stable IDs or freeze order as a validated invariant before spouse support.
-2. TimePoint retirement/life-expectancy references members[0]. Fine for single-member M0, but not a full couple model; keep D-003/UC-10 honest.
-3. AccountYear.account is u32 while Plan.Account.id is str. Prefer stable account IDs or a result-local ID map before persisted outputs become entrenched.
-4. Projection holds rows/context; planner.engine.analyze(plan, projection) returns Metrics separately. UI now uses analyze, so there is one metric implementation; a result wrapper could make pairing harder to mismatch but is not a current correctness blocker.
-5. YearRow has annual aggregates, inflation index, rates, per-account growth/withdrawals/gains, tax totals and shortfall. Add typed stream/category breakdowns only as needed for P0/P1 tables/charts.
-6. RunContext still does not identify provider/mode/seed/RNG version for a single stochastic path. MultiSummary records seed, rng_version and provider; single stochastic exports should also record run provenance (or a result wrapper should).
-7. DetailedProjection/SettlementNote reports tax settlement passes/residual, and MultiSummary aggregates residual runs, but planner.ui stores only Projection/Metrics/MultiSummary; the ordinary fixed/single-stochastic UI does not currently request or display DetailedProjection settlement notes. FR-101 requires users to see a residual warning when convergence cannot fund the tax.
-8. Browser result tables/charts derive from YearRows. A reporting package is an architectural option for consistent typed views and explanations; keep financial metric calculations in engine.analyze/core rather than screen components.
+## 3. M0 engine/tax semantics
 
-## 3. M0 engine/tax behavior
+- Monthly order follows FR-070: calendar advance/open-year snapshot; retirement transition; first-month RMD; market return/yield and inflation; income; expenses; debts; surplus/contribution or withdrawals; year-end settlement/row capture.
+- RMD uses prior Dec-31 balance before January market return. Tax reserve: post-spending/post-contribution surplus is held outside account balances, earns no return, and pays current-year tax first; only the gap is withdrawn from the portfolio. Refund/remaining reserve routes through Save/Spend.
+- Tax retries use a fixed opening capital-loss carryover snapshot; only converged carryover is applied forward. DetailedProjection reports passes/residual; nonconvergence becomes shortfall and a note.
+- Withdrawal order resolution: Cash/Savings is the first part of the FR-071 taxable step, after Roth and before taxable brokerage (cash basis equals balance/no gain); early-access order uses cash first. This implementation choice is documented in engine code and should be stated in methodology.
+- D5 contribution semantics above also mean RMD proceeds re-saved into Extra savings count as an account inflow and can appear as both a withdrawal and saved contribution; do not describe the metric as statutory retirement-plan deferrals.
+- Stock yield is treated as qualified dividends; bond/cash yield as taxable interest. MarketAssumptions has one stock_yield, so no qualified/non-qualified split exists yet; disclose it or add a field before claiming that split is modeled.
+- FR-033 calls basic FICA P0 but §4 lists it in M1; current US tax function includes payroll/additional Medicare. FR-078's M0 “10%” shorthand omits HSA's distinct 20% pre-65 penalty. Keep the supported scope/disclaimer aligned.
+- Physical assets are not simulated yet. Debt Simple/Compound both accrue monthly on declining balance; SE income tax and Roth employer subaccounts remain disclosed simplifications.
 
-- Monthly order follows FR-070: calendar advance/open-year snapshot; retirement transition; first-month RMD; market return/yield and inflation; income; expenses; debts; surplus/contribution or withdrawals; year-end settlement and row capture.
-- RMD table/start ages, basis-aware account withdrawals, qualified dividend assumption, federal tax and payroll routines have cited rule sources. M0 is still single-member US; state flat estimate/FICA breadth and HSA penalty wording need to match product scope explicitly.
-- Annual tax settlement now holds positive post-spending/post-contribution cash in a current-year uninvested tax reserve. At year end the reserve pays tax first; only the gap is withdrawn from the portfolio, with retries to the documented tolerance/pass limit. project_fixed_detailed returns SettlementNote {year, passes, residual_cents}; carryover is a snapshot input during retries and only converged output carries forward. The ordinary planner.ui path still stores Projection/Metrics rather than DetailedProjection, so the tax-residual warning is not yet surfaced in the single-run UI.
-- Withdrawal order resolution: Cash/Savings is the first part of the FR-071 taxable step, after Roth and before taxable brokerage; its cost basis equals its balance, so no gain/penalty. Early-access order uses cash first. This implementation choice is documented in engine code; methodology/UI should echo it.
-- Stock yield is treated as qualified dividends; bond/cash yield as taxable interest. MarketAssumptions has one stock_yield, so no user-controlled qualified/nonqualified split exists yet. The “all stock yield is qualified” assumption must be stated rather than implying a split.
-- Annual-exact monthly_slice now distributes annual cents without accumulated rounding drift; this resolved the earlier QA cents-oracle failures.
-- Engine has explicit rejection for unsupported country, historical mode and short rate paths. UI shows a blocked message for CA/history; rejection tags must stay visible and must not be mistaken for a zero-balance successful projection.
-- Physical assets are not simulated yet. Debt `Simple` and `Compound` both accrue monthly on the declining balance; SE income tax and Roth employer subaccounts are documented simplifications.
+## 4. M1 analysis and remaining gaps
 
-## 4. M1 stochastic and historical analysis
+- Philox4x32-10 RNG_VERSION 1 is implemented in pure Blood arithmetic. Counter=(trial, calendar-year index, domain, block), key=64-bit seed. Raw vectors are exact; Box-Muller/lognormal floats use tolerance.
+- MultiSummary exposes run denominator, success definition, annual bands, aggregate taxes/withdrawals/spending and per-trial TrialStats with P10/P50/P90 trial indices. UI 5d9d5ac adds sortable All simulations, percentile buttons and trial drilldown by re-running project_stochastic(plan, seed, trial). Good FR-134 coverage.
+- project_many remains sequential: no worker pool/progress/cancellation (FR-125/184 partial).
+- Historical modes remain rejected until D-007 licenses a monthly dataset with stock/bond/cash returns/yields, inflation, source/license/checksum and simulated-to-historical mapping. Never use reference CSVs.
+- CA rules/tables now exist (13 provinces/territories, benefits/minimums and source-year metadata) but engine still rejects CA until M4 integration.
+- UI is a single planner.ui state/draw/update path reused by ui.app.run and ui.web.Surface, with headless scene tests. It starts at core.minimal_plan, uses core.validate and engine.analyze, and exposes fixed/stochastic/MC tabs; native storage is atomic with import preview. Web remains in-memory only by current M0 scope.
 
-- RNG: Philox4x32-10 RNG_VERSION 1 is implemented in pure Blood arithmetic. Counter=(trial, calendar-year index, domain, block), key=64-bit seed. Raw vectors are exact; Box-Muller/lognormal transformed floats use documented tolerance. Single trial, project_many and TrialStats preserve deterministic trial identity.
-- MultiSummary exposes run denominator, success definition, annual bands, aggregate taxes/withdrawals/spending and representative final percentiles with their trial indexes. UI currently displays probability/cards/fan chart/year bands, but does not yet sort TrialStats or drill a selected percentile/trial back into its exact projection (FR-134). Re-run project_stochastic(plan, seed, trial) for a selected path once the UI passes the trial ID.
-- project_many is sequential (no worker-pool progress/cancellation yet), so FR-125/184 remain partial. Keep parallel scheduling outside the pure path identity.
-- Historical modes are explicitly rejected until the data rights gate in D-007 is resolved. No reference CSV is acceptable as a substitute. When selected, the dataset must provide monthly stock/bond/cash returns and yields plus inflation, source/license/checksum and a simulated-to-historical month/year mapping.
+## 5. Decisions and acceptance gaps
 
-## 5. Storage, UI and D-008 scope
-
-- planner.ui now starts from core.minimal_plan, uses core.validate, engine.analyze and explicit mode dispatch. “Load demo” remains optional; this aligns with UC-01. Headless ui.Scene tests exercise screens and state.
-- Native has a PlanStore adapter with atomic JSON write/read, schema version handling and a staged import preview. The web build keeps the plan in memory only; it has no durable browser persistence. This is the current scope reported by the UI owner, but it does not satisfy the unqualified “local persistence” wording in FR-150 and parts of UC-15/UC-16. Decide explicitly: (A) amend the feature/use-case acceptance to native persistence plus web in-memory/import-export for M0, or (B) add browser-local persistence before claiming those requirements done. Privacy/no server is true either way; persistence across reloads is not.
-- Import checks size/schema and previews; ensure core validation and country/account compatibility are part of the committed import path. Native filesystem APIs stay in the app adapter; no IO reaches engine/core.
-- The user guide/features-status should be synced with the latest UI mode work: fixed, stochastic and MC are now exposed in the UI; historical/CA are blocked. Existing docs that still say MC is engine-only or UI fixed-only are stale.
-
-## 6. Open scope decisions
-
-1. Browser persistence: reconcile D-008/current UI-owner scope with FR-150/UC-15/UC-16; do not mark M0 web persistence complete while it is memory-only.
-2. FICA: FR-033 calls basic FICA P0 but §4 places it in M1; current US tax function includes payroll/additional Medicare. Owner must decide the M0 claim/disclaimer and sync it to docs.
-3. Penalties: FR-078's “10%” M0 shorthand omits HSA's distinct 20% pre-65 rule; UI/methodology should state which account penalties are covered.
-4. Canada: planner.ca tables/rules exist, but engine still rejects CA until the M4 integration; do not present this as a working CA planner yet.
-5. Stable member/account IDs, nonconvergence display in ordinary results, MC trial drilldown, parallel progress/cancel and historical licensed data remain follow-up work.
+1. Browser persistence is deferred in the current M0 scope; keep the exception in D-008/FR-150/UC-15/UC-16. If the owner reverses it, add browser-local storage before acceptance.
+2. FICA scope (FR-033 P0 vs M1) and HSA 20% penalty wording need owner/UI documentation alignment.
+3. Stable member/account IDs remain a migration concern before couple support.
+4. Single stochastic RunContext should serialize seed/provider/RNG version; detailed settlement notes are in UI state but not a core Projection/YearRow field.
+5. M2/M3 are unassigned, M4 remains Canada, and Boldin-only breadth remains P2/P3.
+6. Existing feature/status docs should remain in sync with the latest MC UI, native-only persistence exception and Canada-not-yet-integrated state.
 
 ## Verification
 
-On 84be0d8 / 18f7baf, blood check and blood test pass (190/190, no failures or skips). Re-run both after subsequent engine/UI commits. The review does not modify or weaken QA fixtures.
+On snapshot a63aad0, blood check and blood test passed (193/193, no failures or skips). Re-run after later engine/UI changes; do not weaken independently authored QA oracles to quiet regressions.
