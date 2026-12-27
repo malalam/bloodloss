@@ -58,7 +58,7 @@ memory for the session only** — there is no file save/load and no persistence 
 |---|---|
 | **Top bar** | **BloodLoss** title · **Plan name** field (edits `plan.name` live) · the four tabs **Plan · Results · Methodology · Help** · the status line (last action's feedback) · **"N to fix"** badge (inline field validation errors) · **"N plan check"** badge (`planner.core.validate` issues) · **Light/Dark** theme toggle (shows the theme it switches to) · **Load demo** · **Save** · **Load** · **Reset** |
 | **Body** | The active tab, or the **import preview dialog** ("Load this plan?") while a loaded file waits for confirmation |
-| **Footer** | "Planning estimates only — not tax, legal or investment advice." plus the currency symbol, country, start year-month and the return-mode stamp ("Fixed returns") |
+| **Footer** | "Planning estimates only — not tax, legal or investment advice." plus the currency symbol, country, start year-month and the return-mode stamp: `Fixed returns`, `Stochastic (seed S)` or `Monte Carlo (N runs, seed S)` |
 
 The dark theme is the default; **Light/Dark** switches the palette for the session.
 
@@ -184,6 +184,10 @@ modes are not offered (rejected without a licensed dataset). The footer shows th
 
 ## 4. The Results tab
 
+A mode line at the top names the engine entry point that ran: `Mode: fixed returns — one
+deterministic path from the market assumptions`, `Mode: stochastic — seeded trial 0, seed S`,
+`Mode: Monte Carlo — N runs, seed S` (historical → "not available in this build").
+
 Shows the headline cards, Plan check, three charts and the year-by-year table for the current
 plan.
 
@@ -213,10 +217,14 @@ All amounts are nominal.
   spending"; tone by band: ≥80% good, ≥50% warning, else danger), **Chance of bankruptcy** ("no
   run ran out of money" or bankruptcy age min–max), **Median final balance** (P10 · P90),
   **Mean lifetime taxes** (mean portfolio at retirement).
-- **Fan chart** — "Portfolio balance — Monte Carlo bands": P10–P90 band, P10/P90 lines and the
-  P50 median line.
+- **Fan chart** — "Portfolio balance — Monte Carlo bands": P10–P90 band, P10/P90 lines, the P50
+  median line, legend "P10–P90 band" / "P50 median", and a caption `Peak P90 $X · P50 final $X ·
+  N runs, seed S · ages A–B · rules <rules_id>`.
 - **Yearly bands table** — "Monte Carlo — yearly bands (N runs)": Year, Age, Mean balance, P10,
-  P50, P90, Mean taxes, phase shares (Retired/Bankrupt).
+  P50, P90, Mean taxes, phase shares (`Retired` / `Bankrupt` shares of runs that year), with a
+  footnote: "Retired = share of runs in the retirement phase that year; Bankrupt = share that ran
+  out of money that year. Bands are balances across runs. Rules <rules_id> · retirement age N ·
+  seed S".
 
 ### 4.4 Year-by-year projection table
 
