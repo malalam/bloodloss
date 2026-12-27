@@ -275,7 +275,7 @@ equals `account_id`. Disabled rules and rules whose account is missing are skipp
 |---|---|
 | `DollarAmount { cents }` | `round(cents × cpi / 12)` — an annual target in today's dollars, paid monthly and inflated with CPI |
 | `PercentRemaining { percent }` | `round(remaining surplus × percent / 100)` (percent clamped 0..=100) |
-| `Unlimited` | `max(0, planner.us.contribution_limit(kind, age, year, tax_infl) − contributions so far this year)` — *this is the only mode that respects statutory limits* |
+| `Unlimited` | `max(0, planner.us.contribution_limit(kind, age, year, tax_infl) − contributions so far this year in the kind's shared-limit group)`. Groups (`limit_group`): 1 = 402(g) elective deferrals (Traditional/Roth 401(k) and 403(b) share one limit); 2 = IRA (Traditional + Roth share); 3 = HSA. Kinds with no statutory limit (taxable, cash, …) are bounded only by the remaining surplus. *Only this mode respects statutory limits* |
 
 Then capped: by the remaining cash, by `max_balance_cents` (`desired ≤ max(0, cap − balance)`),
 and by `income_id` when set — the rule's cumulative contributions this year may not exceed the
