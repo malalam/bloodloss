@@ -1702,6 +1702,52 @@ test "FR-035/103: spousal and survivor Social Security benefit streams in the en
     assert psu.rows[0].taxes.total_tax_cents == 0
 }
 
+// ───────────────────────────── US statutory limit tables (thing2: IRS Notice 2025-67, Rev. Proc. 2025-19) ─────────────────────────────
+
+test "US limits 2026: 402(g) deferral with catch-ups, IRA, HSA, 415(c) and kinds with no limit" {
+    // 401(k)/403(b) and their Roth variants share the 402(g) limit (24,500) + catch-up:
+    // +8,000 at 50-59 and 64+, +11,250 "super catch-up" at 60-63 (SECURE 2.0 414(v)(2)(E))
+    assert planner.us.contribution_limit(.Traditional401k, 40, 2026, 1.0) == 2_450_000
+    assert planner.us.contribution_limit(.Traditional401k, 49, 2026, 1.0) == 2_450_000
+    assert planner.us.contribution_limit(.Traditional401k, 50, 2026, 1.0) == 3_250_000
+    assert planner.us.contribution_limit(.Traditional401k, 59, 2026, 1.0) == 3_250_000
+    assert planner.us.contribution_limit(.Traditional401k, 60, 2026, 1.0) == 3_575_000
+    assert planner.us.contribution_limit(.Traditional401k, 63, 2026, 1.0) == 3_575_000
+    assert planner.us.contribution_limit(.Traditional401k, 64, 2026, 1.0) == 3_250_000
+    assert planner.us.contribution_limit(.Traditional403b, 50, 2026, 1.0) == 3_250_000
+    assert planner.us.contribution_limit(.Roth401k, 60, 2026, 1.0) == 3_575_000
+    assert planner.us.contribution_limit(.Roth403b, 40, 2026, 1.0) == 2_450_000
+    // indexed 1.1: 24,500 -> 26,950; catch-up 8,000 -> 8,800
+    assert planner.us.contribution_limit(.Traditional401k, 40, 2026, 1.1) == 2_695_000
+    assert planner.us.contribution_limit(.Traditional401k, 50, 2026, 1.1) == 3_575_000
+    // IRA / Roth IRA share 219(b)(5): 7,500 + 1,100 at 50+
+    assert planner.us.contribution_limit(.TraditionalIra, 49, 2026, 1.0) == 750_000
+    assert planner.us.contribution_limit(.TraditionalIra, 50, 2026, 1.0) == 860_000
+    assert planner.us.contribution_limit(.RothIra, 55, 2026, 1.0) == 860_000
+    // HSA self-only 4,400 (+1,000 statutory catch-up at 55, not indexed); family 8,750 (+1,000)
+    assert planner.us.contribution_limit(.Hsa, 54, 2026, 1.0) == 440_000
+    assert planner.us.contribution_limit(.Hsa, 55, 2026, 1.0) == 540_000
+    assert planner.us.contribution_limit(.Hsa, 70, 2026, 1.0) == 540_000
+    assert planner.us.hsa_limit(40, true, 1.0) == 875_000
+    assert planner.us.hsa_limit(55, true, 1.0) == 975_000
+    assert planner.us.hsa_limit(40, false, 1.0) == 440_000
+    // catch-up helper
+    assert planner.us.catch_up_limit(49, 1.0) == 0
+    assert planner.us.catch_up_limit(50, 1.0) == 800_000
+    assert planner.us.catch_up_limit(59, 1.0) == 800_000
+    assert planner.us.catch_up_limit(60, 1.0) == 1_125_000
+    assert planner.us.catch_up_limit(63, 1.0) == 1_125_000
+    assert planner.us.catch_up_limit(64, 1.0) == 800_000
+    // 415(c) total additions 72,000 (catch-ups additional); indexed 1.1 -> 79,200
+    assert planner.us.section_415c_limit(1.0) == 7_200_000
+    assert planner.us.section_415c_limit(1.1) == 7_920_000
+    // kinds with no US statutory limit return 0
+    assert planner.us.contribution_limit(.Savings, 40, 2026, 1.0) == 0
+    assert planner.us.contribution_limit(.TaxableBrokerage, 40, 2026, 1.0) == 0
+    assert planner.us.contribution_limit(.NonRegistered, 40, 2026, 1.0) == 0
+    assert planner.us.contribution_limit(.Rrsp, 40, 2026, 1.0) == 0
+}
+
 // ───────────────────────────── engine acceptance fixtures ─────────────────────────────
 // Every fixture is described in fixtures/<name>/expected.json (plan + hand arithmetic).
 
