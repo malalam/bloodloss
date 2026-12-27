@@ -135,14 +135,14 @@ browser (Wasm); light/dark theme.
 | Path | Package (namespace) | What | Today |
 |---|---|---|---|
 | `packages/core` | `planner.core` | Plan model (`model.blood`), JSON codec, validation (`validate.blood`), demo plans (`demo.blood`), formatting/parsing (`format.blood`), result shapes (`result.blood`) | **works** |
-| `packages/engine` | `planner.engine` | Projection engine: monthly loop, withdrawals, RMDs, settlement, return providers, analysis | stub (`project_fixed` returns an empty projection) |
-| `packages/us` | `planner.us` | US federal rules and versioned tables (`settle`, `rmd_start_age`, `rmd_divisor`, `contribution_limit`, `early_penalty_rate`) | contract + stubs |
+| `packages/engine` | `planner.engine` | Projection engine: monthly loop, withdrawals, RMDs, settlement, fixed return provider, `analyze` metrics | **M0 works** (23 tests); Monte Carlo/historical planned |
+| `packages/us` | `planner.us` | US federal rules and versioned tables (`settle`, `rmd_start_age`, `rmd_divisor`, `contribution_limit`, `early_penalty_rate`) | **works** (30 tests) |
 | `packages/ca` | `planner.ca` | Canada federal/provincial rules, CPP/OAS | placeholder |
-| `packages/ui` | `planner.ui` | Shared screens (`draw(s, v)` / `on(s, msg, cmds)`) | planned |
-| `packages/cli` | `planner.cli` | CLI: plan JSON in, projection/CSV out | planned |
+| `packages/ui` | `planner.ui` | Shared screens (`draw(s, v)` / `on(s, msg, cmds)`) | in progress |
+| `packages/cli` | `planner.cli` | CLI: plan JSON in, projection/CSV out | **works** (`validate`, `run`, `example`, `export-csv`; `mc` exits 3) |
 | `apps/native` | `bloodloss.app` | Native desktop entry (`ui.app.run`) | planned |
 | `apps/web` | `bloodloss.web` | Wasm exports + `index.html` + host JS | planned |
-| `fixtures/`, `tests` | — | Independent oracle fixtures, invariants, parity checks | planned |
+| `fixtures/`, `packages/qa` | `planner.qa` | Independent oracle fixtures (`fixtures/<name>/{plan,expected}.json`), invariants | 7 fixtures + invariant tests (3 fixture mismatches open at `e509bf7`) |
 | `docs/` | — | Specifications, guides, methodology, status | see below |
 | `ARCHITECTURE.md`, `DECISIONS.md` | — | Design record (architect) | current draft |
 

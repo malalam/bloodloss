@@ -722,12 +722,23 @@ The trait/function names are the engine owner's decision; watch `planner.engine`
 ## 8. Fixtures and tests
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
-  `blood test packages/core` runs the package's tests plus their 1-hop callers.
-- Existing tests in `packages/core`: money formatting, dollar parsing, account classification,
-  member age, plan JSON round-trip, demo plan validity + round-trip, validation of bad input.
-- Independent oracle fixtures (`fixtures/`, QA-owned) are **planned**: original scenarios with
-  hand-computed expected values, source citations for tax tables, RNG vectors, property tests.
-  Never copy fixtures, tables, CSVs or test text from the reference repositories.
+  `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
+  the whole workspace. Current suites: `packages/core/core_tests.blood` (7), `packages/us/us_tests.blood`
+  (30), `packages/engine/engine_tests.blood` (23+), `packages/cli/cli_tests.blood` (27),
+  `packages/qa/qa_tests.blood` (fixture + invariant tests).
+- **Independent QA fixtures** live in `fixtures/<name>/` (QA-owned): `plan.json` (a `Plan`) and
+  `expected.json` — a `planner.qa.Expected` shape with the hand arithmetic in `arithmetic`, a
+  `tolerance_cents`, per-year expectations (`rows`, `years[]`) and metric expectations. Existing
+  fixtures: `zero-return-savings-drawdown`, `single-401k-contribution-growth`,
+  `retirement-spend-down-order`, `rmd`, `capital-gains-basis`, `employer-match`,
+  `shortfall-bankruptcy`, plus `ss-taxation/cases.json`. `planner.qa.fixture_names()` lists them.
+  Row-level invariants (no negative balances, conservation, determinism, settlement passes) live in
+  `packages/qa/lib.blood` / `qa_tests.blood`.
+- To check a fixture by hand: feed `fixtures/<name>/plan.json` to
+  `blood run planner.cli.main -- run fixtures/<name>/plan.json --json` and compare with
+  `expected.json`.
+- Never copy fixtures, tables, CSVs or test text from the reference repositories — QA writes
+  them from hand calculations and authoritative sources.
 - Useful test-only helpers (from Blood): `std.test.assert_eq(label, got, want)`,
   `provide { std.sys.MemFs }`, `std.sys.Stdio.Capture` for CLI tests.
 

@@ -780,8 +780,12 @@ month and the same loop runs — deterministic for the same path.
 | Canada | — | CRA and provincial tables; `packages/ca/lib.blood` | planned |
 | Historical market data | — | To be selected; licensed, attributed, checksummed (D-007) | planned |
 
-Verification (FR-183, QA-owned): independently authored hand-checked acceptance fixtures, tax
-bracket-boundary tests pinned to the table year, invariant/property tests (no negative balances,
-conservation, determinism, limits), RNG raw-word vectors, dataset checksums. `blood test` today
-runs 87 tests (core 7, us 30, engine 23, cli 27). See `docs/features-status.md` for the FR-by-FR
-status and `docs/qa/` for QA's independent verification.
+Verification (FR-183, QA-owned): independent hand-checked fixtures in `fixtures/<name>/`
+(`plan.json` + `expected.json` with the hand arithmetic: zero-return-savings-drawdown,
+single-401k-contribution-growth, retirement-spend-down-order, rmd, capital-gains-basis,
+employer-match, shortfall-bankruptcy, plus ss-taxation cases) and row-level invariants in
+`packages/qa/` (`qa_tests.blood`: no negative balances, conservation, determinism, settlement
+passes; Monte Carlo repeatability skipped until the multi-run entry point exists). Unit suites:
+core 7, us 30, engine 23, cli 27. At commit `e509bf7` `blood test` reports 105 passed, 3 failed
+(QA fixtures retirement-spend-down-order, shortfall-bankruptcy, zero-return-savings-drawdown —
+open engine/QA discrepancy), 2 skipped. See `docs/features-status.md` for the FR-by-FR status.
