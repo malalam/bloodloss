@@ -46,6 +46,10 @@ pub struct State {
     pub pending_warnings: Vec<str> = []
     /// Transient status line (saved / loaded / errors).
     pub status: str = ""
+    /// Safe-area insets for the top bar: the native macOS window reserves room for the traffic
+    /// lights (top strip + left inset); the web build leaves both at zero.
+    pub inset_top: f32 = 0.0
+    pub inset_left: f32 = 0.0
 }
 
 @derive(Eq, Show)

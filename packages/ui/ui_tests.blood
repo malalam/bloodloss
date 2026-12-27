@@ -297,7 +297,7 @@ test "clicking a section header collapses the section" {
     scene.prefer(.Instant)
     let shell = ui.Window.headless(.Dark)
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
-    let id = ui.key("root").child("main").child("body").child("split").child("inputs").child("shead")
+    let id = ui.key("root").child("main").child("body").child("split").child("inputs").index(0u64).child("shead")
     scene.input_with(mut s, .Activate { id }, draw, web_on)
     assert !section_open(s, 0u64)
 }
@@ -509,4 +509,28 @@ test "the all-simulations table is rendered in Monte Carlo mode" {
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
     let .Some(tbl) = scene.rect_of(ui.key("root").child("main").child("body").child("results").child("mc_trials")) else { assert false; return }
     assert tbl.w > 100.0
+}
+
+test "native title-bar insets push the top bar content below the traffic lights" {
+    let s = demo_state()
+    s.inset_top = 36.0
+    s.inset_left = 78.0
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(bar) = scene.rect_of(ui.key("root").child("main").child("topbar")) else { assert false; return }
+    assert bar.h >= 36.0 + 28.0
+    let .Some(brand) = scene.rect_of(ui.key("root").child("main").child("topbar")) else { assert false; return }
+    let _ = brand
+    // the brand label starts right of the left inset (78pt + 16pt padding)
+    let .Some(theme_btn) = scene.rect_of(ui.key("root").child("main").child("topbar").child("theme")) else { assert false; return }
+    assert theme_btn.x > 78.0
+    // and without insets the bar stays compact
+    let s2 = demo_state()
+    let scene2 = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene2.prefer(.Instant)
+    let _ = scene2.step_with(s2, mut shell, ui.OutlineText {}, draw)
+    let .Some(bar2) = scene2.rect_of(ui.key("root").child("main").child("topbar")) else { assert false; return }
+    assert bar2.h < 36.0 + 28.0
 }

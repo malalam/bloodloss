@@ -35,7 +35,13 @@ fn on_native(mut s: planner.ui.State, move msg: planner.ui.Msg, mut cmds: ui.Cmd
 
 pub fn main() -> u8 {
     provide { ui.WindowHost, std.sys.Host } {
-        ui.app.run("BloodLoss", 1200.0, 800.0, planner.ui.initial_state(), planner.ui.draw, |mut s, move msg, mut cmds| {
+        let s = planner.ui.initial_state()
+        // macOS: reserve the top strip and left inset for the window traffic lights.
+        if std.os.target_os() == 1u8 {
+            s.inset_top = 36.0
+            s.inset_left = 78.0
+        }
+        ui.app.run("BloodLoss", 1200.0, 800.0, move s, planner.ui.draw, |mut s, move msg, mut cmds| {
             on_native(mut s, move msg, mut cmds)
         })
     }

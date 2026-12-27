@@ -7,38 +7,56 @@ fn plural(n: u64, one: str, many: str) -> str {
 }
 
 pub fn draw_inputs(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
-    let o0 = section_open(s, 0u64)
-    section_head(mut v, 0u64, "Profile & timeline", profile_summary(s), o0, dark)
-    if o0 { profile_form(s, mut v, dark, tk) }
-    let o1 = section_open(s, 1u64)
-    section_head(mut v, 1u64, "Accounts", plural(s.plan.accounts.len(), "account", "accounts"), o1, dark)
-    if o1 { accounts_form(s, mut v, dark, tk) }
-    let o2 = section_open(s, 2u64)
-    section_head(mut v, 2u64, "Income streams", plural(s.plan.incomes.len(), "stream", "streams"), o2, dark)
-    if o2 { incomes_form(s, mut v, dark, tk) }
-    let o3 = section_open(s, 3u64)
-    section_head(mut v, 3u64, "Expenses & spending", plural(s.plan.expenses.len(), "expense", "expenses"), o3, dark)
-    if o3 { expenses_form(s, mut v, dark, tk) }
-    let o4 = section_open(s, 4u64)
-    section_head(mut v, 4u64, "Debts & physical assets", "${plural(s.plan.debts.len(), "debt", "debts")} · ${plural(s.plan.physical_assets.len(), "asset", "assets")}", o4, dark)
-    if o4 { debts_assets_form(s, mut v, dark, tk) }
-    let o5 = section_open(s, 5u64)
-    section_head(mut v, 5u64, "Contribution rules", plural(s.plan.contribution_rules.len(), "rule", "rules"), o5, dark)
-    if o5 { rules_form(s, mut v, dark, tk) }
-    let o6 = section_open(s, 6u64)
-    section_head(mut v, 6u64, "Market assumptions", market_summary(s), o6, dark)
-    if o6 { market_form(s, mut v, dark, tk) }
-    let o7 = section_open(s, 7u64)
-    section_head(mut v, 7u64, "Tax & simulation", tax_summary(s), o7, dark)
-    if o7 { tax_sim_form(s, mut v, dark, tk) }
+    v.col_ix(0u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+        let o = section_open(s, 0u64)
+        section_head(mut v, 0u64, "Profile & timeline", profile_summary(s), o, dark)
+        if o { profile_form(s, mut v, dark, tk) }
+    }
+    v.col_ix(1u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+        let o = section_open(s, 1u64)
+        section_head(mut v, 1u64, "Accounts", plural(s.plan.accounts.len(), "account", "accounts"), o, dark)
+        if o { accounts_form(s, mut v, dark, tk) }
+    }
+    v.col_ix(2u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+        let o = section_open(s, 2u64)
+        section_head(mut v, 2u64, "Income streams", plural(s.plan.incomes.len(), "stream", "streams"), o, dark)
+        if o { incomes_form(s, mut v, dark, tk) }
+    }
+    v.col_ix(3u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+        let o = section_open(s, 3u64)
+        section_head(mut v, 3u64, "Expenses & spending", plural(s.plan.expenses.len(), "expense", "expenses"), o, dark)
+        if o { expenses_form(s, mut v, dark, tk) }
+    }
+    v.col_ix(4u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+        let o = section_open(s, 4u64)
+        section_head(mut v, 4u64, "Debts & physical assets", "${plural(s.plan.debts.len(), "debt", "debts")} · ${plural(s.plan.physical_assets.len(), "asset", "assets")}", o, dark)
+        if o { debts_assets_form(s, mut v, dark, tk) }
+    }
+    v.col_ix(5u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+        let o = section_open(s, 5u64)
+        section_head(mut v, 5u64, "Contribution rules", plural(s.plan.contribution_rules.len(), "rule", "rules"), o, dark)
+        if o { rules_form(s, mut v, dark, tk) }
+    }
+    v.col_ix(6u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+        let o = section_open(s, 6u64)
+        section_head(mut v, 6u64, "Market assumptions", market_summary(s), o, dark)
+        if o { market_form(s, mut v, dark, tk) }
+    }
+    v.col_ix(7u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+        let o = section_open(s, 7u64)
+        section_head(mut v, 7u64, "Tax & simulation", tax_summary(s), o, dark)
+        if o { tax_sim_form(s, mut v, dark, tk) }
+    }
 }
 
 fn section_head(mut v: ui.View<Msg>, ix: u64, title: str, summary: str, open: bool, dark: bool) {
     let st = st_section_head(mut v, dark)
     v.row("shead", ui.Box { style: st, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
         v.on_click(Msg.ToggleSection(ix))
-        let chev = if open { "▾" } else { "▸" }
-        v.label_styled("${chev}  ${title}", st_h2(mut v, dark))
+        let t = pal_of(dark)
+        let chev_st = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD), color: .Some(t.accent) })
+        v.label_styled(if open { "▾" } else { "▸" }, chev_st)
+        v.label_styled(title, st_h2(mut v, dark))
         v.space()
         v.label_styled(summary, st_muted(mut v, dark))
     }
@@ -70,7 +88,7 @@ fn tax_summary(s: State) -> str {
 // ---- profile & timeline -------------------------------------------------------------------
 
 fn profile_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
-    v.col("profile", ui.Box { style: st_card(mut v, dark), gap: 8.0 }) { mut v =>
+    v.col("profile", ui.Box { style: st_card(mut v, dark), gap: 10.0 }) { mut v =>
         v.row("r_start", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
             field_box(mut v, "start_year", "Start year", text_of(s, "plan.start_year", "${s.plan.start_year}"), error_of(s, "plan.start_year"), dark, |move t| Msg.Set("plan.start_year".clone(), move t))
             field_box(mut v, "start_month", "Start month (1-12)", text_of(s, "plan.start_month", "${s.plan.start_month}"), error_of(s, "plan.start_month"), dark, |move t| Msg.Set("plan.start_month".clone(), move t))
@@ -80,7 +98,7 @@ fn profile_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) 
                 v.label_styled("Country", st_field_label(mut v, dark))
                 v.row("cv", ui.Box { h: .Hug, gap: 6.0, align: .Center }) { mut v =>
                     v.label_styled(COUNTRY_LABELS[country_index(s.plan.country)], st_body(mut v, dark))
-                    ui.kit.badge(mut v, "country_note", "US federal rules only in this build", .Neutral, tk)
+                    ui_badge(mut v, "country_note", "US federal rules only in this build", .Neutral, dark)
                 }
             }
             choice_tabs(mut v, "leftover", "Leftover", LEFTOVER_LABELS, leftover_index(s.plan.leftover), dark, tk, |ix| Msg.Set("plan.leftover".clone(), std.text.show(ix)))
@@ -95,17 +113,17 @@ fn profile_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) 
         for i in 0..s.plan.members.len() {
             member_card(s, mut v, i, dark, tk)
         }
-        ui.kit.button(mut v, "add_member", "Add member", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.AddMember)
+        ui_button(mut v, "add_member", "Add member", .Secondary, .Sm, dark, Msg.AddMember)
     }
 }
 
 fn member_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
     let st = st_card_flat(mut v, dark)
-    v.col_at("member", i, ui.Box { style: st, gap: 6.0 }) { mut v =>
+    v.col_at("member", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             v.label_styled("Member ${i + 1u64}", st_strong(mut v, dark))
             v.space()
-            if s.plan.members.len() > 1u64 { remove_button(mut v, "del", "Remove", tk, Msg.DelMember(i)) }
+            if s.plan.members.len() > 1u64 { remove_button(mut v, "del", "Remove", dark, Msg.DelMember(i)) }
         }
         v.row("r1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
             field_box(mut v, "name", "Name", text_of(s, "member.${i}.name", s.plan.members[i].name), error_of(s, "member.${i}.name"), dark, |move t| Msg.Set("member.${i}.name".clone(), move t))
@@ -126,28 +144,28 @@ fn member_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.
 // ---- accounts -----------------------------------------------------------------------------
 
 fn accounts_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
-    v.col("accounts", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+    v.col("accounts", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
         if s.plan.accounts.len() == 0u64 {
             v.label_styled("No accounts yet. Add one to start projecting.", st_muted(mut v, dark))
         }
         for i in 0..s.plan.accounts.len() {
             account_card(s, mut v, i, dark, tk)
         }
-        ui.kit.button(mut v, "add_account", "Add account", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.AddAccount)
+        ui_button(mut v, "add_account", "Add account", .Secondary, .Sm, dark, Msg.AddAccount)
     }
 }
 
 fn account_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
-    let st = st_card(mut v, dark)
+    let st = st_card_flat(mut v, dark)
     let kkey = "account.${i}.kind"
     let open = s.open_sel == kkey
-    v.col_at("acct", i, ui.Box { style: st, gap: 6.0 }) { mut v =>
+    v.col_at("acct", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             v.label_styled(planner.core.AccountKind.label(s.plan.accounts[i].kind), st_strong(mut v, dark))
-            if s.plan.accounts[i].disabled { ui.kit.badge(mut v, "off", "excluded", .Neutral, tk) }
+            if s.plan.accounts[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, dark) }
             v.space()
-            ui.kit.switch(mut v, "disabled", "Off", s.plan.accounts[i].disabled, Msg.Toggle("account.${i}.disabled".clone()), tk)
-            remove_button(mut v, "del", "Remove", tk, Msg.DelAccount(i))
+            ui_switch(mut v, "disabled", "Off", s.plan.accounts[i].disabled, dark, Msg.Toggle("account.${i}.disabled".clone()))
+            remove_button(mut v, "del", "Remove", dark, Msg.DelAccount(i))
         }
         v.row("r1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
             field_box(mut v, "name", "Name", text_of(s, "account.${i}.name", s.plan.accounts[i].name), error_of(s, "account.${i}.name"), dark, |move t| Msg.Set("account.${i}.name".clone(), move t))
@@ -171,28 +189,28 @@ fn account_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens
 // ---- income ---------------------------------------------------------------------------------
 
 fn incomes_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
-    v.col("incomes", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+    v.col("incomes", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
         if s.plan.incomes.len() == 0u64 {
             v.label_styled("No income streams yet.", st_muted(mut v, dark))
         }
         for i in 0..s.plan.incomes.len() {
             income_card(s, mut v, i, dark, tk)
         }
-        ui.kit.button(mut v, "add_income", "Add income", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.AddIncome)
+        ui_button(mut v, "add_income", "Add income", .Secondary, .Sm, dark, Msg.AddIncome)
     }
 }
 
 fn income_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
-    let st = st_card(mut v, dark)
+    let st = st_card_flat(mut v, dark)
     let kkey = "income.${i}.kind"
     let fkey = "income.${i}.freq"
-    v.col_at("income", i, ui.Box { style: st, gap: 6.0 }) { mut v =>
+    v.col_at("income", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             v.label_styled(planner.core.IncomeKind.label(s.plan.incomes[i].kind), st_strong(mut v, dark))
-            if s.plan.incomes[i].disabled { ui.kit.badge(mut v, "off", "excluded", .Neutral, tk) }
+            if s.plan.incomes[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, dark) }
             v.space()
-            ui.kit.switch(mut v, "disabled", "Off", s.plan.incomes[i].disabled, Msg.Toggle("income.${i}.disabled".clone()), tk)
-            remove_button(mut v, "del", "Remove", tk, Msg.DelIncome(i))
+            ui_switch(mut v, "disabled", "Off", s.plan.incomes[i].disabled, dark, Msg.Toggle("income.${i}.disabled".clone()))
+            remove_button(mut v, "del", "Remove", dark, Msg.DelIncome(i))
         }
         v.row("r1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
             field_box(mut v, "name", "Name", text_of(s, "income.${i}.name", s.plan.incomes[i].name), error_of(s, "income.${i}.name"), dark, |move t| Msg.Set("income.${i}.name".clone(), move t))
@@ -217,7 +235,7 @@ fn income_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.
 // ---- expenses & spending ----------------------------------------------------------------------
 
 fn expenses_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
-    v.col("expenses", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+    v.col("expenses", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
         v.label_styled("Retirement spending", st_strong(mut v, dark))
         v.row("spend_mode", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
             choice_tabs(mut v, "smode", "Spending rule", SPEND_MODE_LABELS, spend_mode_index(s.plan.spending.mode), dark, tk, |ix| Msg.Set("spend.mode".clone(), std.text.show(ix)))
@@ -229,16 +247,16 @@ fn expenses_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme)
         v.row("steps_head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             v.label_styled("Spending changes by age", st_strong(mut v, dark))
             v.space()
-            ui.kit.button(mut v, "add_step", "Add change", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.AddStep)
+            ui_button(mut v, "add_step", "Add change", .Secondary, .Sm, dark, Msg.AddStep)
         }
         for i in 0..s.plan.spending.steps.len() {
             v.row_at("step", i, ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
                 field_box(mut v, "age", "From age", text_of(s, "step.${i}.age", "${s.plan.spending.steps[i].from_age}"), error_of(s, "step.${i}.age"), dark, |move t| Msg.Set("step.${i}.age".clone(), move t))
                 field_box(mut v, "amount", "Annual amount $", text_of(s, "step.${i}.amount", money_field_text(s.plan.spending.steps[i].annual_cents)), error_of(s, "step.${i}.amount"), dark, |move t| Msg.Set("step.${i}.amount".clone(), move t))
-                remove_button(mut v, "del", "Remove", tk, Msg.DelStep(i))
+                remove_button(mut v, "del", "Remove", dark, Msg.DelStep(i))
             }
         }
-        ui.kit.divider_h(mut v, "div_exp", tk)
+        ui_divider(mut v, "div_exp", dark)
         v.label_styled("Other expenses", st_strong(mut v, dark))
         if s.plan.expenses.len() == 0u64 {
             v.label_styled("No expenses yet.", st_muted(mut v, dark))
@@ -246,20 +264,20 @@ fn expenses_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme)
         for i in 0..s.plan.expenses.len() {
             expense_card(s, mut v, i, dark, tk)
         }
-        ui.kit.button(mut v, "add_expense", "Add expense", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.AddExpense)
+        ui_button(mut v, "add_expense", "Add expense", .Secondary, .Sm, dark, Msg.AddExpense)
     }
 }
 
 fn expense_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
-    let st = st_card(mut v, dark)
+    let st = st_card_flat(mut v, dark)
     let fkey = "expense.${i}.freq"
-    v.col_at("expense", i, ui.Box { style: st, gap: 6.0 }) { mut v =>
+    v.col_at("expense", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             v.label_styled(s.plan.expenses[i].name, st_strong(mut v, dark))
-            if s.plan.expenses[i].disabled { ui.kit.badge(mut v, "off", "excluded", .Neutral, tk) }
+            if s.plan.expenses[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, dark) }
             v.space()
-            ui.kit.switch(mut v, "disabled", "Off", s.plan.expenses[i].disabled, Msg.Toggle("expense.${i}.disabled".clone()), tk)
-            remove_button(mut v, "del", "Remove", tk, Msg.DelExpense(i))
+            ui_switch(mut v, "disabled", "Off", s.plan.expenses[i].disabled, dark, Msg.Toggle("expense.${i}.disabled".clone()))
+            remove_button(mut v, "del", "Remove", dark, Msg.DelExpense(i))
         }
         v.row("r1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
             field_box(mut v, "name", "Name", text_of(s, "expense.${i}.name", s.plan.expenses[i].name), error_of(s, "expense.${i}.name"), dark, |move t| Msg.Set("expense.${i}.name".clone(), move t))
@@ -283,7 +301,7 @@ fn expense_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens
 // ---- debts & physical assets -----------------------------------------------------------------
 
 fn debts_assets_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
-    v.col("debts", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+    v.col("debts", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
         v.label_styled("Debts", st_strong(mut v, dark))
         if s.plan.debts.len() == 0u64 {
             v.label_styled("No debts.", st_muted(mut v, dark))
@@ -291,8 +309,8 @@ fn debts_assets_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Th
         for i in 0..s.plan.debts.len() {
             debt_card(s, mut v, i, dark, tk)
         }
-        ui.kit.button(mut v, "add_debt", "Add debt", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.AddDebt)
-        ui.kit.divider_h(mut v, "div_assets", tk)
+        ui_button(mut v, "add_debt", "Add debt", .Secondary, .Sm, dark, Msg.AddDebt)
+        ui_divider(mut v, "div_assets", dark)
         v.label_styled("Physical assets", st_strong(mut v, dark))
         if s.plan.physical_assets.len() == 0u64 {
             v.label_styled("No physical assets.", st_muted(mut v, dark))
@@ -300,19 +318,19 @@ fn debts_assets_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Th
         for i in 0..s.plan.physical_assets.len() {
             asset_card(s, mut v, i, dark, tk)
         }
-        ui.kit.button(mut v, "add_asset", "Add physical asset", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.AddAsset)
+        ui_button(mut v, "add_asset", "Add physical asset", .Secondary, .Sm, dark, Msg.AddAsset)
     }
 }
 
 fn debt_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
-    let st = st_card(mut v, dark)
-    v.col_at("debt", i, ui.Box { style: st, gap: 6.0 }) { mut v =>
+    let st = st_card_flat(mut v, dark)
+    v.col_at("debt", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             v.label_styled(s.plan.debts[i].name, st_strong(mut v, dark))
-            if s.plan.debts[i].disabled { ui.kit.badge(mut v, "off", "excluded", .Neutral, tk) }
+            if s.plan.debts[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, dark) }
             v.space()
-            ui.kit.switch(mut v, "disabled", "Off", s.plan.debts[i].disabled, Msg.Toggle("debt.${i}.disabled".clone()), tk)
-            remove_button(mut v, "del", "Remove", tk, Msg.DelDebt(i))
+            ui_switch(mut v, "disabled", "Off", s.plan.debts[i].disabled, dark, Msg.Toggle("debt.${i}.disabled".clone()))
+            remove_button(mut v, "del", "Remove", dark, Msg.DelDebt(i))
         }
         v.row("r1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
             field_box(mut v, "name", "Name", text_of(s, "debt.${i}.name", s.plan.debts[i].name), error_of(s, "debt.${i}.name"), dark, |move t| Msg.Set("debt.${i}.name".clone(), move t))
@@ -331,15 +349,15 @@ fn debt_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Th
 }
 
 fn asset_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
-    let st = st_card(mut v, dark)
+    let st = st_card_flat(mut v, dark)
     let is_loan = s.plan.physical_assets[i].payment is .Loan { .. }
-    v.col_at("asset", i, ui.Box { style: st, gap: 6.0 }) { mut v =>
+    v.col_at("asset", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             v.label_styled(s.plan.physical_assets[i].name, st_strong(mut v, dark))
-            if s.plan.physical_assets[i].disabled { ui.kit.badge(mut v, "off", "excluded", .Neutral, tk) }
+            if s.plan.physical_assets[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, dark) }
             v.space()
-            ui.kit.switch(mut v, "disabled", "Off", s.plan.physical_assets[i].disabled, Msg.Toggle("asset.${i}.disabled".clone()), tk)
-            remove_button(mut v, "del", "Remove", tk, Msg.DelAsset(i))
+            ui_switch(mut v, "disabled", "Off", s.plan.physical_assets[i].disabled, dark, Msg.Toggle("asset.${i}.disabled".clone()))
+            remove_button(mut v, "del", "Remove", dark, Msg.DelAsset(i))
         }
         v.row("r1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
             field_box(mut v, "name", "Name", text_of(s, "asset.${i}.name", s.plan.physical_assets[i].name), error_of(s, "asset.${i}.name"), dark, |move t| Msg.Set("asset.${i}.name".clone(), move t))
@@ -386,7 +404,7 @@ fn loan_monthly(p: planner.core.PaymentMethod) -> i64 {
 // ---- contribution rules -----------------------------------------------------------------------
 
 fn rules_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
-    v.col("rules", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+    v.col("rules", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
         if s.plan.accounts.len() == 0u64 {
             v.label_styled("Add an account before adding contribution rules.", st_muted(mut v, dark))
         } else if s.plan.contribution_rules.len() == 0u64 {
@@ -395,7 +413,7 @@ fn rules_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
         for i in 0..s.plan.contribution_rules.len() {
             rule_card(s, mut v, i, dark, tk)
         }
-        ui.kit.button(mut v, "add_rule", "Add rule", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.AddRule)
+        ui_button(mut v, "add_rule", "Add rule", .Secondary, .Sm, dark, Msg.AddRule)
     }
 }
 
@@ -420,7 +438,7 @@ fn income_ix_of(s: State, id: str) -> Option<u64> {
 }
 
 fn rule_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
-    let st = st_card(mut v, dark)
+    let st = st_card_flat(mut v, dark)
     let akey = "rule.${i}.account"
     let names = account_options(s)
     let sel = account_ix_of(s, s.plan.contribution_rules[i].account_id)
@@ -431,13 +449,13 @@ fn rule_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Th
         .Some(id) => match income_ix_of(s, id) { .Some(ix) => "${ix}", .None => "".clone() }
         .None => "".clone()
     }
-    v.col_at("rule", i, ui.Box { style: st, gap: 6.0 }) { mut v =>
+    v.col_at("rule", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             v.label_styled("Contribution rule ${i + 1u64}", st_strong(mut v, dark))
-            if s.plan.contribution_rules[i].disabled { ui.kit.badge(mut v, "off", "excluded", .Neutral, tk) }
+            if s.plan.contribution_rules[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, dark) }
             v.space()
-            ui.kit.switch(mut v, "disabled", "Off", s.plan.contribution_rules[i].disabled, Msg.Toggle("rule.${i}.disabled".clone()), tk)
-            remove_button(mut v, "del", "Remove", tk, Msg.DelRule(i))
+            ui_switch(mut v, "disabled", "Off", s.plan.contribution_rules[i].disabled, dark, Msg.Toggle("rule.${i}.disabled".clone()))
+            remove_button(mut v, "del", "Remove", dark, Msg.DelRule(i))
         }
         v.row("r1", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
             choice_select(mut v, "account", "Account", "Choose account", names, sel, s.open_sel == akey, Msg.SelectToggle(akey.clone()), dark, tk, |ix| Msg.Set(akey.clone(), std.text.show(ix)))
@@ -486,7 +504,7 @@ fn rule_employer_rows(s: State, mut v: ui.View<Msg>, i: u64, dark: bool) {
 // ---- market assumptions -----------------------------------------------------------------------
 
 fn market_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
-    v.col("market", ui.Box { style: st_card(mut v, dark), gap: 8.0 }) { mut v =>
+    v.col("market", ui.Box { style: st_card(mut v, dark), gap: 10.0 }) { mut v =>
         v.row("r1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
             field_box(mut v, "stock_return", "Stock total return %", text_of(s, "market.stock_return", pct_field_text(s.plan.market.stock_return)), error_of(s, "market.stock_return"), dark, |move t| Msg.Set("market.stock_return".clone(), move t))
             field_box(mut v, "stock_yield", "Stock yield %", text_of(s, "market.stock_yield", pct_field_text(s.plan.market.stock_yield)), error_of(s, "market.stock_yield"), dark, |move t| Msg.Set("market.stock_yield".clone(), move t))
@@ -528,7 +546,7 @@ fn sim_tab_option(ix: u64) -> str {
 
 fn tax_sim_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
     let fkey = "tax.filing"
-    v.col("taxsim", ui.Box { style: st_card(mut v, dark), gap: 8.0 }) { mut v =>
+    v.col("taxsim", ui.Box { style: st_card(mut v, dark), gap: 10.0 }) { mut v =>
         v.row("r1", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
             choice_select(mut v, "filing", "Filing status", "Choose filing status", FILING_LABELS, .Some(filing_index(s.plan.tax.filing_status)), s.open_sel == fkey, Msg.SelectToggle(fkey.clone()), dark, tk, |ix| Msg.Set(fkey.clone(), std.text.show(ix)))
             field_box(mut v, "state_rate", "Flat state tax rate %", text_of(s, "tax.state_rate", pct_field_text(s.plan.tax.state_tax_rate)), error_of(s, "tax.state_rate"), dark, |move t| Msg.Set("tax.state_rate".clone(), move t))

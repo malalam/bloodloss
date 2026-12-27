@@ -68,7 +68,7 @@ fn draw_drill_crumb(s: State, trial: u32, mut v: ui.View<Msg>, dark: bool, tk: u
     let sym = planner.core.currency_symbol(s.plan.country)
     v.col("crumb", ui.Box { style: crumb, h: .Hug, gap: 4.0 }) { mut v =>
         v.row("crumb_top", ui.Box { h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-            ui.kit.button(mut v, "back", "Back to all runs", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.DrillBack)
+            ui_button(mut v, "back", "Back to all runs", .Secondary, .Sm, dark, Msg.DrillBack)
             v.label_styled("Monte Carlo trial #${trial} — single path", st_h2(mut v, dark))
         }
         if s.mc is .Some(mc) {
@@ -136,8 +136,8 @@ pub fn draw_metric_cards(s: State, mut v: ui.View<Msg>, dark: bool) {
 }
 
 fn metric_card(mut v: ui.View<Msg>, key: str, title: str, value: str, sub: str, tone: u64, dark: bool) {
-    let st = st_card_flat(mut v, dark)
-    v.col(key, ui.Box { style: st, w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+    let st = st_card(mut v, dark)
+    v.col(key, ui.Box { style: st, w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
         v.label_styled(title, st_caption(mut v, dark))
         v.text("v", value, st_metric(mut v, dark))
         let sub_st = if tone == 1u64 { st_ok(mut v, dark) } else if tone == 2u64 { st_danger(mut v, dark) } else if tone == 3u64 { st_warn(mut v, dark) } else { st_muted(mut v, dark) }
@@ -165,7 +165,7 @@ fn draw_portfolio_chart(s: State, mut v: ui.View<Msg>, dark: bool, w: f32) {
             let shown: u64 = if na < 3u64 { na } else { 3u64 }
             for a in 0..shown {
                 v.row_ix(a, ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
-                    v.rect("dot", ui.Box { style: st_dot(mut v, series_color(dark, a)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                    v.rect("dot", ui.Box { style: st_dot(mut v, series_color(dark, a + 1u64)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
                     v.label_styled(s.plan.accounts[a].name, st_muted(mut v, dark))
                 }
             }
@@ -280,7 +280,7 @@ fn paint_portfolio(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32
     for r in rows { if r.total_balance_cents > maxv { maxv = r.total_balance_cents } }
     let idxs = sample_indices(rows.len())
     let k = idxs.len()
-    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.over_srgb(t.bg, t.text, 0.12) }
+    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(dark) }
     c.line(ui.canvas.Pt.new(left, base), ui.canvas.Pt.new(right, base), grid)
     c.line(ui.canvas.Pt.new(left, top), ui.canvas.Pt.new(right, top), grid)
     if k == 0u64 { return }
@@ -306,7 +306,7 @@ fn paint_portfolio(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32
     let total_accts = rows[idxs[0u64]].accounts.len()
     let shown: u64 = if total_accts < 3u64 { total_accts } else { 3u64 }
     for a in 0..shown {
-        let ink = series_color(dark, a)
+        let ink = series_color(dark, a + 1u64)
         let sty = ui.canvas.StrokeStyle { width: 1.5, ink }
         for j in 0..(k - 1u64) {
             let x0 = plot_x(left, right, j, k)
@@ -350,7 +350,7 @@ fn paint_cashflow(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32,
     }
     let idxs = sample_indices(rows.len())
     let k = idxs.len()
-    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.over_srgb(t.bg, t.text, 0.12) }
+    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(dark) }
     c.line(ui.canvas.Pt.new(left, base), ui.canvas.Pt.new(right, base), grid)
     if k == 0u64 { return }
     let inc_sty = ui.canvas.StrokeStyle { width: 3.0, ink: info_color(dark) }
@@ -379,7 +379,7 @@ fn paint_taxes(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32, h:
     for r in rows { if r.taxes.total_tax_cents > maxv { maxv = r.taxes.total_tax_cents } }
     let idxs = sample_indices(rows.len())
     let k = idxs.len()
-    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.over_srgb(t.bg, t.text, 0.12) }
+    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(dark) }
     c.line(ui.canvas.Pt.new(left, base), ui.canvas.Pt.new(right, base), grid)
     if k == 0u64 { return }
     let bar_sty = ui.canvas.StrokeStyle { width: 3.0, ink: series_color(dark, 4u64) }
@@ -417,36 +417,39 @@ fn draw_year_table(s: State, mut v: ui.View<Msg>, dark: bool) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let rows = s.projection.rows
     let st = st_card(mut v, dark)
-    v.col("table_card", ui.Box { style: st, gap: 6.0 }) { mut v =>
+    v.col("table_card", ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.label_styled("Year-by-year projection", st_h2(mut v, dark))
-        v.row("th", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
-            let hs = st_caption(mut v, dark)
-            tcell(mut v, "year", "Year", COL_YEAR, hs)
-            tcell(mut v, "age", "Age", COL_AGE, hs)
-            tcell(mut v, "phase", "Phase", COL_PHASE, hs)
-            tcell(mut v, "bal", "Balance", COL_BAL, hs)
-            tcell(mut v, "inc", "Income", COL_INC, hs)
-            tcell(mut v, "exp", "Expenses", COL_EXP, hs)
-            tcell(mut v, "tax", "Taxes", COL_TAX, hs)
-            tcell(mut v, "wd", "Withdrawals", COL_WD, hs)
-            tcell(mut v, "short", "Shortfall", COL_SHORT, hs)
+        let head_st = st_table_head(mut v, dark)
+        v.row("th", ui.Box { style: head_st, h: .Hug, gap: 4.0 }) { mut v =>
+            let hl = st_caption(mut v, dark)
+            let hr = st_num_header(mut v, dark)
+            tcell(mut v, "year", "Year", COL_YEAR, hl)
+            tcell(mut v, "age", "Age", COL_AGE, hr)
+            tcell(mut v, "phase", "Phase", COL_PHASE, hl)
+            tcell(mut v, "bal", "Balance", COL_BAL, hr)
+            tcell(mut v, "inc", "Income", COL_INC, hr)
+            tcell(mut v, "exp", "Expenses", COL_EXP, hr)
+            tcell(mut v, "tax", "Taxes", COL_TAX, hr)
+            tcell(mut v, "wd", "Withdrawals", COL_WD, hr)
+            tcell(mut v, "short", "Shortfall", COL_SHORT, hr)
         }
-        ui.kit.divider_h(mut v, "div_th", tokens_of(dark))
-        v.scroll("rows", ui.Box { h: .Fixed { pt: 320.0 }, gap: 3.0 }) { mut v =>
+        v.scroll("rows", ui.Box { h: .Fixed { pt: 320.0 }, gap: 0.0 }) { mut v =>
             for i in 0..rows.len() {
                 let body = st_body(mut v, dark)
-                let danger_st = st_danger(mut v, dark)
-                v.row_ix(i, ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                let num = st_num(mut v, dark)
+                let num_danger = st_num_danger(mut v, dark)
+                let row_st = st_zebra(mut v, dark, i)
+                v.row_ix(i, ui.Box { style: row_st, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                     tcell(mut v, "year", "${rows[i].year}", COL_YEAR, body)
-                    tcell(mut v, "age", "${rows[i].age}", COL_AGE, body)
+                    tcell(mut v, "age", "${rows[i].age}", COL_AGE, num)
                     tcell(mut v, "phase", phase_text(rows[i].phase), COL_PHASE, body)
-                    tcell(mut v, "bal", planner.core.format_compact(rows[i].total_balance_cents, sym), COL_BAL, body)
-                    tcell(mut v, "inc", planner.core.format_compact(rows[i].income_cents, sym), COL_INC, body)
-                    tcell(mut v, "exp", planner.core.format_compact(rows[i].expenses_cents, sym), COL_EXP, body)
-                    tcell(mut v, "tax", planner.core.format_compact(rows[i].taxes.total_tax_cents, sym), COL_TAX, body)
-                    tcell(mut v, "wd", planner.core.format_compact(rows[i].withdrawals_cents, sym), COL_WD, body)
+                    tcell(mut v, "bal", planner.core.format_compact(rows[i].total_balance_cents, sym), COL_BAL, num)
+                    tcell(mut v, "inc", planner.core.format_compact(rows[i].income_cents, sym), COL_INC, num)
+                    tcell(mut v, "exp", planner.core.format_compact(rows[i].expenses_cents, sym), COL_EXP, num)
+                    tcell(mut v, "tax", planner.core.format_compact(rows[i].taxes.total_tax_cents, sym), COL_TAX, num)
+                    tcell(mut v, "wd", planner.core.format_compact(rows[i].withdrawals_cents, sym), COL_WD, num)
                     let short = if rows[i].shortfall_cents > 0 { planner.core.format_compact(rows[i].shortfall_cents, sym) } else { "-".clone() }
-                    tcell(mut v, "short", short, COL_SHORT, if rows[i].shortfall_cents > 0 { danger_st } else { body })
+                    tcell(mut v, "short", short, COL_SHORT, if rows[i].shortfall_cents > 0 { num_danger } else { num })
                 }
             }
         }
@@ -583,39 +586,41 @@ fn draw_mc_trials(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, 
         v.label_styled("All simulations (${mc.runs} runs)", st_h2(mut v, dark))
         v.row("controls", ui.Box { h: .Hug, gap: 12.0, align: .End }) { mut v =>
             choice_tabs(mut v, "sort", "Sort runs by", sort_labels, s.trial_sort, dark, tk, |ix| Msg.TrialSort(ix))
-            ui.kit.button(mut v, "dir", if s.trial_desc { "High to low" } else { "Low to high" }, ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, tk, Msg.TrialDir)
+            ui_button(mut v, "dir", if s.trial_desc { "High to low" } else { "Low to high" }, .Ghost, .Sm, dark, Msg.TrialDir)
             v.space()
-            ui.kit.button(mut v, "p10", "P10 run #${mc.p10_final_trial}", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.DrillPercentile(0u64))
-            ui.kit.button(mut v, "p50", "P50 run #${mc.p50_final_trial}", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.DrillPercentile(1u64))
-            ui.kit.button(mut v, "p90", "P90 run #${mc.p90_final_trial}", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.DrillPercentile(2u64))
+            ui_button(mut v, "p10", "P10 run #${mc.p10_final_trial}", .Secondary, .Sm, dark, Msg.DrillPercentile(0u64))
+            ui_button(mut v, "p50", "P50 run #${mc.p50_final_trial}", .Secondary, .Sm, dark, Msg.DrillPercentile(1u64))
+            ui_button(mut v, "p90", "P90 run #${mc.p90_final_trial}", .Secondary, .Sm, dark, Msg.DrillPercentile(2u64))
         }
-        v.row("th", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
-            let hs = st_caption(mut v, dark)
+        let head_st = st_table_head(mut v, dark)
+        v.row("th", ui.Box { style: head_st, h: .Hug, gap: 4.0 }) { mut v =>
+            let hs = st_num_header(mut v, dark)
+            let hl = st_caption(mut v, dark)
             tcell(mut v, "run", "Run", TY_NUM, hs)
             tcell(mut v, "final", "Final balance", TY_FINAL, hs)
             tcell(mut v, "taxes", "Lifetime taxes", TY_TAXES, hs)
             tcell(mut v, "bank", "Bankrupt age", TY_BANK, hs)
             tcell(mut v, "meanr", "Mean return", TY_MEANR, hs)
             tcell(mut v, "early", "Early return", TY_EARLY, hs)
-            tcell(mut v, "result", "Result", TY_RESULT, hs)
+            tcell(mut v, "result", "Result", TY_RESULT, hl)
         }
-        ui.kit.divider_h(mut v, "div_trth", tokens_of(dark))
         v.scroll("rows", ui.Box { h: .Fixed { pt: 280.0 }, gap: 2.0 }) { mut v =>
             for i in 0..shown {
                 let tix = order[i]
                 let ts = mc.trials[tix.to_u64()]
-                let body = st_body(mut v, dark)
+                let num = st_num(mut v, dark)
                 let bank_age = if ts.bankruptcy_age > 0u8 { "${ts.bankruptcy_age}" } else { "-".clone() }
                 let res = if ts.success { "Success".clone() } else { "Shortfall".clone() }
                 let res_st = if ts.success { st_ok(mut v, dark) } else { st_danger(mut v, dark) }
-                v.row_ix(i, ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                let row_st = st_row_click(mut v, dark, i)
+                v.row_ix(i, ui.Box { style: row_st, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                     v.on_click(Msg.DrillTrial(tix))
-                    tcell(mut v, "run", "#${tix}", TY_NUM, body)
-                    tcell(mut v, "final", planner.core.format_compact(ts.final_balance_cents, sym), TY_FINAL, body)
-                    tcell(mut v, "taxes", planner.core.format_compact(ts.lifetime_taxes_cents, sym), TY_TAXES, body)
-                    tcell(mut v, "bank", bank_age, TY_BANK, body)
-                    tcell(mut v, "meanr", rate1_text(ts.mean_stock_return), TY_MEANR, body)
-                    tcell(mut v, "early", rate1_text(ts.early_stock_return), TY_EARLY, body)
+                    tcell(mut v, "run", "#${tix}", TY_NUM, num)
+                    tcell(mut v, "final", planner.core.format_compact(ts.final_balance_cents, sym), TY_FINAL, num)
+                    tcell(mut v, "taxes", planner.core.format_compact(ts.lifetime_taxes_cents, sym), TY_TAXES, num)
+                    tcell(mut v, "bank", bank_age, TY_BANK, num)
+                    tcell(mut v, "meanr", rate1_text(ts.mean_stock_return), TY_MEANR, num)
+                    tcell(mut v, "early", rate1_text(ts.early_stock_return), TY_EARLY, num)
                     tcell(mut v, "result", res, TY_RESULT, res_st)
                 }
             }
@@ -656,8 +661,8 @@ fn draw_mc_fan(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, dar
     let sym = planner.core.currency_symbol(s.plan.country)
     let peak: i64 = 0
     for y in yrs { if y.p90_balance_cents > peak { peak = y.p90_balance_cents } }
-    let band = info_color(dark)
-    let med = theme_of(dark).accent
+    let band = accent_color(dark)
+    let med = accent_hover(dark)
     let caption = "Peak P90 ${planner.core.format_compact(peak, sym)} · P50 final ${planner.core.format_compact(mc.median_final_balance_cents, sym)} · ${mc.runs} runs, seed ${mc.seed} · ages ${mc.start_age}–${mc.end_age} · rules ${mc.rules_id}"
     let st = st_card(mut v, dark)
     v.col("mc_fan", ui.Box { style: st, gap: 6.0 }) { mut v =>
@@ -690,12 +695,12 @@ fn paint_mc_fan(mut c: ui.canvas.Ctx, mc: planner.core.MultiSummary, w: f32, h: 
     for y in yrs { if y.p90_balance_cents > maxv { maxv = y.p90_balance_cents } }
     let idxs = sample_indices(yrs.len())
     let k = idxs.len()
-    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.over_srgb(t.bg, t.text, 0.12) }
+    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(dark) }
     c.line(ui.canvas.Pt.new(left, base), ui.canvas.Pt.new(right, base), grid)
     c.line(ui.canvas.Pt.new(left, top), ui.canvas.Pt.new(right, top), grid)
     if k == 0u64 { return }
-    let band = info_color(dark).with_alpha(0.22)
-    let edge = ui.canvas.StrokeStyle { width: 1.0, ink: info_color(dark).with_alpha(0.8) }
+    let band = accent_color(dark).with_alpha(if dark { 0.24 } else { 0.18 })
+    let edge = ui.canvas.StrokeStyle { width: 1.0, ink: accent_color(dark).with_alpha(0.65) }
     if k >= 2u64 {
         for j in 0..(k - 1u64) {
             let x0 = plot_x(left, right, j, k)
@@ -710,7 +715,7 @@ fn paint_mc_fan(mut c: ui.canvas.Ctx, mc: planner.core.MultiSummary, w: f32, h: 
             c.line(ui.canvas.Pt.new(x0, lo0), ui.canvas.Pt.new(x1, lo1), edge)
         }
     }
-    let med = ui.canvas.StrokeStyle { width: 2.0, ink: t.accent }
+    let med = ui.canvas.StrokeStyle { width: 2.0, ink: accent_hover(dark) }
     if k == 1u64 {
         let x = (left + right) * 0.5
         let y = plot_y(base, top, yrs[idxs[0u64]].p50_balance_cents, maxv)
@@ -740,37 +745,40 @@ fn draw_mc_table(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, d
     let sym = planner.core.currency_symbol(s.plan.country)
     let yrs = mc.years
     let st = st_card(mut v, dark)
-    v.col("mc_table", ui.Box { style: st, gap: 6.0 }) { mut v =>
+    v.col("mc_table", ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.label_styled("Monte Carlo — yearly bands (${mc.runs} runs)", st_h2(mut v, dark))
-        v.row("th", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
-            let hs = st_caption(mut v, dark)
-            tcell(mut v, "year", "Year", MC_YEAR, hs)
-            tcell(mut v, "age", "Age", MC_AGE, hs)
-            tcell(mut v, "mean", "Mean balance", MC_MEAN, hs)
-            tcell(mut v, "p10", "P10", MC_P10, hs)
-            tcell(mut v, "p50", "P50", MC_P50, hs)
-            tcell(mut v, "p90", "P90", MC_P90, hs)
-            tcell(mut v, "tax", "Mean taxes", MC_TAX, hs)
-            tcell(mut v, "ret", "Retired", MC_RET, hs)
-            tcell(mut v, "bank", "Bankrupt", MC_BANK, hs)
+        let head_st = st_table_head(mut v, dark)
+        v.row("th", ui.Box { style: head_st, h: .Hug, gap: 4.0 }) { mut v =>
+            let hl = st_caption(mut v, dark)
+            let hr = st_num_header(mut v, dark)
+            tcell(mut v, "year", "Year", MC_YEAR, hl)
+            tcell(mut v, "age", "Age", MC_AGE, hr)
+            tcell(mut v, "mean", "Mean balance", MC_MEAN, hr)
+            tcell(mut v, "p10", "P10", MC_P10, hr)
+            tcell(mut v, "p50", "P50", MC_P50, hr)
+            tcell(mut v, "p90", "P90", MC_P90, hr)
+            tcell(mut v, "tax", "Mean taxes", MC_TAX, hr)
+            tcell(mut v, "ret", "Retired", MC_RET, hr)
+            tcell(mut v, "bank", "Bankrupt", MC_BANK, hr)
         }
-        ui.kit.divider_h(mut v, "div_mcth", tokens_of(dark))
-        v.scroll("mc_rows", ui.Box { h: .Fixed { pt: 300.0 }, gap: 3.0 }) { mut v =>
+        v.scroll("mc_rows", ui.Box { h: .Fixed { pt: 300.0 }, gap: 0.0 }) { mut v =>
             for i in 0..yrs.len() {
                 let body = st_body(mut v, dark)
-                let danger_st = st_danger(mut v, dark)
-                let warn_st = st_warn(mut v, dark)
+                let num = st_num(mut v, dark)
+                let num_danger = st_num_danger(mut v, dark)
+                let num_warn = st_num_warn(mut v, dark)
+                let row_st = st_zebra(mut v, dark, i)
                 let bk = yrs[i].prob_bankrupt
-                v.row_ix(i, ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                v.row_ix(i, ui.Box { style: row_st, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                     tcell(mut v, "year", "${yrs[i].year}", MC_YEAR, body)
-                    tcell(mut v, "age", "${yrs[i].age}", MC_AGE, body)
-                    tcell(mut v, "mean", planner.core.format_compact(yrs[i].mean_balance_cents, sym), MC_MEAN, body)
-                    tcell(mut v, "p10", planner.core.format_compact(yrs[i].p10_balance_cents, sym), MC_P10, body)
-                    tcell(mut v, "p50", planner.core.format_compact(yrs[i].p50_balance_cents, sym), MC_P50, body)
-                    tcell(mut v, "p90", planner.core.format_compact(yrs[i].p90_balance_cents, sym), MC_P90, body)
-                    tcell(mut v, "tax", planner.core.format_compact(yrs[i].mean_taxes_cents, sym), MC_TAX, body)
-                    tcell(mut v, "ret", pct_text(yrs[i].prob_retirement), MC_RET, body)
-                    tcell(mut v, "bank", pct_text(bk), MC_BANK, if bk > 0.05 { danger_st } else if bk > 0.0 { warn_st } else { body })
+                    tcell(mut v, "age", "${yrs[i].age}", MC_AGE, num)
+                    tcell(mut v, "mean", planner.core.format_compact(yrs[i].mean_balance_cents, sym), MC_MEAN, num)
+                    tcell(mut v, "p10", planner.core.format_compact(yrs[i].p10_balance_cents, sym), MC_P10, num)
+                    tcell(mut v, "p50", planner.core.format_compact(yrs[i].p50_balance_cents, sym), MC_P50, num)
+                    tcell(mut v, "p90", planner.core.format_compact(yrs[i].p90_balance_cents, sym), MC_P90, num)
+                    tcell(mut v, "tax", planner.core.format_compact(yrs[i].mean_taxes_cents, sym), MC_TAX, num)
+                    tcell(mut v, "ret", pct_text(yrs[i].prob_retirement), MC_RET, num)
+                    tcell(mut v, "bank", pct_text(bk), MC_BANK, if bk > 0.05 { num_danger } else if bk > 0.0 { num_warn } else { num })
                 }
             }
         }

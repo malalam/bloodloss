@@ -1,50 +1,141 @@
 /// Palette and style helpers shared by the screens. Every style id is interned per frame
 /// (a `ui.StyleId` only lives for the frame that made it), so helpers take the view.
+///
+/// BloodLoss colours: a violet primary (dark #8B5CF6 / hover #A78BFA; light #6D28D9 / hover
+/// #5B21B6) over soft violet-tinted neutrals, with green / amber / red kept distinct for
+/// ok / warn / danger. The screens draw with these styles only (no `ui.kit` theme colours).
 namespace planner.ui
 
-pub fn theme_of(dark: bool) -> ui.Theme {
-    if dark { ui.Theme.dark() } else { ui.Theme.light() }
+/// The resolved palette for one frame.
+@derive(Copy)
+pub struct Pal {
+    pub dark: bool
+    pub bg: ui.Color
+    pub surface: ui.Color
+    pub surface2: ui.Color
+    pub border: ui.Color
+    pub text: ui.Color
+    pub muted: ui.Color
+    pub faint: ui.Color
+    pub subtle: ui.Color
+    pub accent: ui.Color
+    pub accent_hover: ui.Color
+    pub accent_ink: ui.Color
+    pub accent_soft: ui.Color
+    pub btn: ui.Color
+    pub btn_hover: ui.Color
+    pub on_accent: ui.Color
+    pub field: ui.Color
+    pub scrim: ui.Color
+    pub ok: ui.Color
+    pub warn: ui.Color
+    pub danger: ui.Color
+    pub info: ui.Color
+    pub grid: ui.Color
 }
 
+pub fn pal_of(dark: bool) -> Pal {
+    if dark {
+        let accent = ui.Color.from_rgb(0x8B5CF6u32, 1.0)
+        let text = ui.Color.from_rgb(0xF1EFFAu32, 1.0)
+        Pal {
+            dark: true
+            bg: ui.Color.from_rgb(0x14121Fu32, 1.0)
+            surface: ui.Color.from_rgb(0x1E1B2Eu32, 1.0)
+            surface2: ui.Color.from_rgb(0x262238u32, 1.0)
+            border: ui.Color.from_rgb(0x322D4Au32, 1.0)
+            text
+            muted: ui.Color.from_rgb(0xA5A0BFu32, 1.0)
+            faint: ui.Color.from_rgb(0x6F6A8Cu32, 1.0)
+            subtle: ui.Color.from_rgb(0x6F6A8Cu32, 1.0)
+            accent
+            accent_hover: ui.Color.from_rgb(0xA78BFAu32, 1.0)
+            accent_ink: ui.Color.from_rgb(0xC4B5FDu32, 1.0)
+            accent_soft: ui.Color.from_rgb(0x8B5CF6u32, 0.20)
+            btn: ui.Color.from_rgb(0x7C3AEDu32, 1.0)
+            btn_hover: ui.Color.from_rgb(0x6D28D9u32, 1.0)
+            on_accent: ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+            field: ui.Color.from_rgb(0x14121Fu32, 1.0)
+            scrim: ui.Color.from_rgb(0x0A0814u32, 0.62)
+            ok: ui.Color.from_rgb(0x4ADE80u32, 1.0)
+            warn: ui.Color.from_rgb(0xFBBF24u32, 1.0)
+            danger: ui.Color.from_rgb(0xF87171u32, 1.0)
+            info: ui.Color.from_rgb(0x60A5FAu32, 1.0)
+            grid: ui.Color.over_srgb(ui.Color.from_rgb(0x14121Fu32, 1.0), text, 0.09)
+        }
+    } else {
+        let accent = ui.Color.from_rgb(0x6D28D9u32, 1.0)
+        let text = ui.Color.from_rgb(0x1B1730u32, 1.0)
+        Pal {
+            dark: false
+            bg: ui.Color.from_rgb(0xFAF9FFu32, 1.0)
+            surface: ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+            surface2: ui.Color.from_rgb(0xF5F3FFu32, 1.0)
+            border: ui.Color.from_rgb(0xE6E1F5u32, 1.0)
+            text
+            muted: ui.Color.from_rgb(0x5F5A7Au32, 1.0)
+            faint: ui.Color.from_rgb(0x8B86A3u32, 1.0)
+            subtle: ui.Color.from_rgb(0x8B86A3u32, 1.0)
+            accent
+            accent_hover: ui.Color.from_rgb(0x5B21B6u32, 1.0)
+            accent_ink: ui.Color.from_rgb(0x6D28D9u32, 1.0)
+            accent_soft: ui.Color.from_rgb(0x6D28D9u32, 0.10)
+            btn: ui.Color.from_rgb(0x6D28D9u32, 1.0)
+            btn_hover: ui.Color.from_rgb(0x5B21B6u32, 1.0)
+            on_accent: ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+            field: ui.Color.from_rgb(0xF5F3FFu32, 1.0)
+            scrim: ui.Color.from_rgb(0x0A0814u32, 0.62)
+            ok: ui.Color.from_rgb(0x15803Du32, 1.0)
+            warn: ui.Color.from_rgb(0xB45309u32, 1.0)
+            danger: ui.Color.from_rgb(0xDC2626u32, 1.0)
+            info: ui.Color.from_rgb(0x2563EBu32, 1.0)
+            grid: ui.Color.over_srgb(ui.Color.from_rgb(0xFAF9FFu32, 1.0), text, 0.09)
+        }
+    }
+}
+
+pub fn theme_of(dark: bool) -> Pal { pal_of(dark) }
+
+/// Kept for call sites that still name a token theme; the screens use `pal_of` colours only.
 pub fn tokens_of(dark: bool) -> ui.tokens.Theme {
     if dark { .Dark } else { .Light }
 }
 
-pub fn ok_color(dark: bool) -> ui.Color {
-    ui.Color.from_rgb(if dark { 0x7ccd8eu32 } else { 0x206b38u32 }, 1.0)
+/// Opaque black role for shading (press/recoil), kept here so widgets name no raw RGB.
+pub fn shade(c: ui.Color, amount: f32) -> ui.Color {
+    ui.Color.over_srgb(c, ui.Color.from_rgb(0x000000u32, 1.0), amount)
 }
 
-pub fn warn_color(dark: bool) -> ui.Color {
-    ui.Color.from_rgb(if dark { 0xe0ae57u32 } else { 0x7e4f04u32 }, 1.0)
-}
+pub fn accent_color(dark: bool) -> ui.Color { pal_of(dark).accent }
+pub fn accent_ink_color(dark: bool) -> ui.Color { pal_of(dark).accent_ink }
+pub fn accent_hover(dark: bool) -> ui.Color { pal_of(dark).accent_hover }
+pub fn accent_soft(dark: bool) -> ui.Color { pal_of(dark).accent_soft }
+pub fn on_accent_color(dark: bool) -> ui.Color { pal_of(dark).on_accent }
+pub fn ok_color(dark: bool) -> ui.Color { pal_of(dark).ok }
+pub fn warn_color(dark: bool) -> ui.Color { pal_of(dark).warn }
+pub fn danger_color(dark: bool) -> ui.Color { pal_of(dark).danger }
+pub fn info_color(dark: bool) -> ui.Color { pal_of(dark).info }
+pub fn grid_color(dark: bool) -> ui.Color { pal_of(dark).grid }
 
-pub fn danger_color(dark: bool) -> ui.Color {
-    ui.Color.from_rgb(if dark { 0xfb9890u32 } else { 0x8e3e3au32 }, 1.0)
-}
-
-pub fn info_color(dark: bool) -> ui.Color {
-    ui.Color.from_rgb(if dark { 0x93baedu32 } else { 0x215da5u32 }, 1.0)
-}
-
-/// A quiet accent used for chart series; cycles through a fixed palette.
+/// Categorical chart palette; index 0 is the violet primary series.
 pub fn series_color(dark: bool, ix: u64) -> ui.Color {
     let rgb: u32 = if dark {
         match ix % 6u64 {
-            0u64 => 0x7fb4f5u32
-            1u64 => 0x7ccd8eu32
-            2u64 => 0xe0ae57u32
-            3u64 => 0xe8605bu32
-            4u64 => 0xb99cf0u32
-            _ => 0x5ec8c8u32
+            0u64 => 0x8B5CF6u32
+            1u64 => 0x2DD4BFu32
+            2u64 => 0xF59E0Bu32
+            3u64 => 0x60A5FAu32
+            4u64 => 0xF472B6u32
+            _ => 0x34D399u32
         }
     } else {
         match ix % 6u64 {
-            0u64 => 0x2f6db8u32
-            1u64 => 0x206b38u32
-            2u64 => 0x9a6a08u32
-            3u64 => 0xb52a2fu32
-            4u64 => 0x6b4bb8u32
-            _ => 0x1c7a7au32
+            0u64 => 0x6D28D9u32
+            1u64 => 0x0D9488u32
+            2u64 => 0xD97706u32
+            3u64 => 0x2563EBu32
+            4u64 => 0xDB2777u32
+            _ => 0x059669u32
         }
     }
     ui.Color.from_rgb(rgb, 1.0)
@@ -53,42 +144,53 @@ pub fn series_color(dark: bool, ix: u64) -> ui.Color {
 // ---- text styles ---------------------------------------------------------------------------
 
 pub fn st_caption(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = theme_of(dark)
+    let t = pal_of(dark)
+    v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_MEDIUM), color: .Some(t.muted) })
+}
+
+pub fn st_field_label(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = pal_of(dark)
     v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_MEDIUM), color: .Some(t.muted) })
 }
 
 pub fn st_muted(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = theme_of(dark)
+    let t = pal_of(dark)
     v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(t.muted) })
 }
 
 pub fn st_body(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = theme_of(dark)
+    let t = pal_of(dark)
     v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(t.text) })
 }
 
 pub fn st_strong(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = theme_of(dark)
-    v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(t.text) })
+    let t = pal_of(dark)
+    v.style(ui.Style { font: ui.Font.sized(13.5, ui.FACE_SEMIBOLD), color: .Some(t.text) })
+}
+
+/// The brand wordmark: violet, semibold.
+pub fn st_brand(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = pal_of(dark)
+    v.style(ui.Style { font: ui.Font.sized(19.0, ui.FACE_SEMIBOLD), color: .Some(t.accent_ink) })
 }
 
 pub fn st_title(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = theme_of(dark)
-    v.style(ui.Style { font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD), color: .Some(t.text) })
+    let t = pal_of(dark)
+    v.style(ui.Style { font: ui.Font.sized(19.0, ui.FACE_SEMIBOLD), color: .Some(t.text) })
 }
 
 pub fn st_h2(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = theme_of(dark)
-    v.style(ui.Style { font: ui.Font.sized(14.5, ui.FACE_SEMIBOLD), color: .Some(t.text) })
+    let t = pal_of(dark)
+    v.style(ui.Style { font: ui.Font.sized(15.5, ui.FACE_SEMIBOLD), color: .Some(t.text) })
 }
 
 pub fn st_metric(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = theme_of(dark)
-    v.style(ui.Style { font: ui.Font.sized(22.0, ui.FACE_SEMIBOLD), color: .Some(t.text) })
+    let t = pal_of(dark)
+    v.style(ui.Style { font: ui.Font.sized(26.0, ui.FACE_BOLD), color: .Some(t.text) })
 }
 
 pub fn st_err(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(danger_color(dark)) })
+    v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_MEDIUM), color: .Some(danger_color(dark)) })
 }
 
 pub fn st_ok(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
@@ -103,53 +205,106 @@ pub fn st_danger(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
     v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(danger_color(dark)) })
 }
 
+/// Right-aligned numeric table cell text.
+pub fn st_num(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = pal_of(dark)
+    v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_REGULAR, .Right), color: .Some(t.text) })
+}
+
+pub fn st_num_danger(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Right), color: .Some(danger_color(dark)) })
+}
+
+pub fn st_num_warn(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Right), color: .Some(warn_color(dark)) })
+}
+
+pub fn st_num_header(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = pal_of(dark)
+    v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_MEDIUM, .Right), color: .Some(t.muted) })
+}
+
+/// Centered small text for calm empty states.
+pub fn st_center(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = pal_of(dark)
+    v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center), color: .Some(t.muted) })
+}
+
 // ---- surfaces ------------------------------------------------------------------------------
 
+/// The standard card: soft violet surface, 12pt radius, generous padding, no border.
 pub fn st_card(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = theme_of(dark)
-    v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, border_w: 1.0, border: .Some(t.border), pad: ui.Insets.all(12.0) })
+    let t = pal_of(dark)
+    v.style(ui.Style { bg: .Some(t.surface), radius: 12.0, pad: ui.Insets.all(16.0) })
 }
 
+/// A quieter nested card inside a card: one step lighter surface, 10pt radius, no border.
 pub fn st_card_flat(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = theme_of(dark)
-    v.style(ui.Style { bg: .Some(t.surface), radius: 8.0, border_w: 1.0, border: .Some(t.border), pad: ui.Insets.all(10.0) })
+    let t = pal_of(dark)
+    v.style(ui.Style { bg: .Some(t.surface2), radius: 10.0, pad: ui.Insets.all(12.0) })
 }
 
+/// Top bar strip: surface with a hairline bottom edge drawn as a separate divider.
 pub fn st_bar(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = theme_of(dark)
-    v.style(ui.Style { bg: .Some(t.surface), radius: 0.0, border_w: 0.0, pad: ui.Insets.xy(14.0, 8.0) })
+    let t = pal_of(dark)
+    v.style(ui.Style { bg: .Some(t.surface), radius: 0.0, pad: ui.Insets.xy(0.0, 0.0) })
 }
 
+/// A collapsible section header row.
 pub fn st_section_head(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = theme_of(dark)
-    let bg = ui.Color.over_srgb(t.surface, t.text, 0.05)
+    let t = pal_of(dark)
     v.style(ui.Style {
-        bg: .Some(bg), radius: 8.0, pad: ui.Insets.xy(12.0, 9.0),
-        hover_bg: .Some(ui.Color.over_srgb(bg, t.text, 0.06)),
+        bg: .Some(t.surface), radius: 12.0, pad: ui.Insets.xy(14.0, 10.0),
+        hover_bg: .Some(ui.Color.over_srgb(t.surface, t.text, 0.05)),
+        pressed_bg: .Some(t.surface2),
     })
 }
 
-pub fn st_field_label(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = theme_of(dark)
-    v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_MEDIUM), color: .Some(t.muted) })
-}
-
-/// Style for a single-line text field.
+/// Input fill: the page colour inside a card, soft fill.
 pub fn st_input(mut v: ui.View<Msg>, dark: bool, focus: ui.Id) -> ui.StyleId {
-    let t = theme_of(dark)
+    let t = pal_of(dark)
     v.style(ui.Style {
-        pad: ui.Insets.xy(9.0, 5.0), radius: 6.0, focus_for: focus,
-        bg: .Some(t.bg), color: .Some(t.text),
+        pad: ui.Insets.xy(10.0, 6.0), radius: 8.0, focus_for: focus,
+        bg: .Some(t.field), color: .Some(t.text),
         border_w: 1.0, border: .Some(t.border),
     })
 }
 
-/// Small colored dot for chart legends.
+/// Small dot for chart legends.
 pub fn st_dot(mut v: ui.View<Msg>, color: ui.Color) -> ui.StyleId {
     v.style(ui.Style { bg: .Some(color), radius: 4.0 })
 }
 
-pub fn st_chip(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = theme_of(dark)
-    v.style(ui.Style { bg: .Some(t.surface), radius: 6.0, border_w: 1.0, border: .Some(t.border), pad: ui.Insets.xy(10.0, 6.0) })
+/// Zebra row background for the year-by-year and Monte Carlo tables (odd rows tinted).
+pub fn st_zebra(mut v: ui.View<Msg>, dark: bool, ix: u64) -> ui.StyleId {
+    let t = pal_of(dark)
+    if ix % 2u64 == 1u64 {
+        v.style(ui.Style { bg: .Some(t.surface2), radius: 6.0, pad: ui.Insets.xy(6.0, 3.0) })
+    } else {
+        v.style(ui.Style { radius: 6.0, pad: ui.Insets.xy(6.0, 3.0) })
+    }
+}
+
+/// Clickable table row: zebra plus a hover lift.
+pub fn st_row_click(mut v: ui.View<Msg>, dark: bool, ix: u64) -> ui.StyleId {
+    let t = pal_of(dark)
+    let base = if ix % 2u64 == 1u64 { t.surface2 } else { t.surface }
+    v.style(ui.Style {
+        bg: .Some(base), radius: 6.0, pad: ui.Insets.xy(6.0, 4.0),
+        hover_bg: .Some(ui.Color.over_srgb(base, t.accent, 0.16)),
+        pressed_bg: .Some(ui.Color.over_srgb(base, t.accent, 0.24)),
+    })
+}
+
+/// The header cell row of a table.
+pub fn st_table_head(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = pal_of(dark)
+    v.style(ui.Style { pad: ui.Insets { left: 6.0, top: 2.0, right: 6.0, bottom: 4.0 } })
+}
+
+/// A tinted callout band (warnings / notices).
+pub fn st_callout(mut v: ui.View<Msg>, dark: bool, tone: ui.Color) -> ui.StyleId {
+    let t = pal_of(dark)
+    let fill = ui.Color.over_srgb(t.surface, tone, if dark { 0.10 } else { 0.08 })
+    v.style(ui.Style { bg: .Some(fill), radius: 10.0, pad: ui.Insets.xy(12.0, 8.0) })
 }

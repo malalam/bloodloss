@@ -1,16 +1,18 @@
-/// `draw`: the whole app for one frame. Top bar (name, tabs, actions), the active tab, footer.
+/// `draw`: the whole app for one frame. Top bar (name, tabs, actions), the active tab, footer,
+/// and the import preview overlay when a decoded plan waits for confirmation.
 namespace planner.ui
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let dark = s.dark
     let tk = tokens_of(dark)
-    let t = theme_of(dark)
+    let t = pal_of(dark)
     let vp = v.vp()
     let root = v.style(ui.Style { bg: .Some(t.bg) })
     v.stack("root", ui.Box { h: .Fill, style: root }) { mut v =>
         v.col("main", ui.Box { h: .Fill, gap: 0.0 }) { mut v =>
             draw_topbar(s, mut v, dark, tk)
-            v.col("body", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.xy(14.0, 10.0) }) { mut v =>
+            ui_divider(mut v, "topdiv", dark)
+            v.col("body", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets { left: 16.0, right: 16.0, top: 12.0, bottom: 8.0 } }) { mut v =>
                 match s.tab {
                     .Plan => draw_plan_tab(s, mut v, dark, tk, vp)
                     .Results => draw_results_tab(s, mut v, dark, tk, vp)
@@ -26,11 +28,12 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
 
 /// Import preview: what replacing the current plan would load, confirmed or cancelled.
 fn draw_import_dialog(s: State, plan: planner.core.Plan, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
-    let t = theme_of(dark)
-    let scrim = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000u32, 0.55)), overlay: true })
+    let _ = tk
+    let t = pal_of(dark)
+    let scrim = v.style(ui.Style { bg: .Some(t.scrim), overlay: true })
     let card = v.style(ui.Style {
-        bg: .Some(t.surface), radius: 12.0, border_w: 1.0, border: .Some(t.border), pad: ui.Insets.all(18.0),
-        shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.45,
+        bg: .Some(t.surface), radius: 16.0, pad: ui.Insets.all(20.0),
+        shadow_blur: 32.0, shadow_dy: 10.0, shadow_alpha: 0.45,
     })
     let lines = preview_lines(plan)
     v.col("import_backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center, style: scrim }) { mut v =>
@@ -44,8 +47,8 @@ fn draw_import_dialog(s: State, plan: planner.core.Plan, mut v: ui.View<Msg>, da
             }
             v.label_styled("Loading replaces your current plan. Unsaved edits will be lost.", st_muted(mut v, dark))
             v.row("actions", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-                ui.kit.button(mut v, "confirm", "Replace plan", ui.kit.ButtonStyle { kind: .Primary }, tk, Msg.ConfirmImport)
-                ui.kit.button(mut v, "cancel", "Cancel", ui.kit.ButtonStyle { kind: .Secondary }, tk, Msg.CancelImport)
+                ui_button(mut v, "confirm", "Replace plan", .Primary, .Md, dark, Msg.ConfirmImport)
+                ui_button(mut v, "cancel", "Cancel", .Secondary, .Md, dark, Msg.CancelImport)
             }
         }
     }
@@ -54,9 +57,9 @@ fn draw_import_dialog(s: State, plan: planner.core.Plan, mut v: ui.View<Msg>, da
 /// Plan check: issues reported by `planner.core.validate` for the current plan.
 fn draw_plan_issues(s: State, mut v: ui.View<Msg>, dark: bool) {
     if s.issues.len() == 0u64 { return }
-    let st = st_card(mut v, dark)
+    let st = st_callout(mut v, dark, warn_color(dark))
     v.col("issues", ui.Box { style: st, gap: 4.0 }) { mut v =>
-        v.label_styled("Plan check — ${s.issues.len()} issue(s) to review", st_h2(mut v, dark))
+        v.label_styled("Plan check — ${s.issues.len()} issue(s) to review", st_strong(mut v, dark))
         for i in 0..s.issues.len() {
             v.label_styled("•  ${s.issues[i].message}", st_warn(mut v, dark))
         }
@@ -64,24 +67,26 @@ fn draw_plan_issues(s: State, mut v: ui.View<Msg>, dark: bool) {
 }
 
 fn draw_topbar(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+    let _ = tk
     let row_st = st_bar(mut v, dark)
-    v.row("topbar", ui.Box { h: .Hug, style: row_st, align: .Center, gap: 10.0 }) { mut v =>
-        v.label_styled("BloodLoss", st_title(mut v, dark))
+    let pad = ui.Insets { left: 16.0 + s.inset_left, right: 16.0, top: 8.0 + s.inset_top, bottom: 8.0 }
+    v.row("topbar", ui.Box { h: .Hug, style: row_st, align: .Center, gap: 12.0, pad }) { mut v =>
+        v.label_styled("BloodLoss", st_brand(mut v, dark))
         form_field_w(mut v, "plan_name", "Plan name", text_of(s, "plan.name", s.plan.name), 170.0, dark, |move text| Msg.Set("plan.name".clone(), move text))
-        ui.kit.tabs(mut v, "tabs", TAB_LABELS, tab_index(s.tab), .Pill, tk, |ix| Msg.Tab(tab_at(ix)))
+        tab_strip(mut v, "tabs", TAB_LABELS, tab_index(s.tab), dark, |ix| Msg.Tab(tab_at(ix)))
         v.space()
         if !s.status.is_empty() { v.label_styled(s.status, st_muted(mut v, dark)) }
         if s.errors.len() > 0u64 {
-            ui.kit.badge(mut v, "field_errors", "${s.errors.len()} to fix", .Warn, tk)
+            ui_badge(mut v, "field_errors", "${s.errors.len()} to fix", .Warn, dark)
         }
         if s.issues.len() > 0u64 {
-            ui.kit.badge(mut v, "plan_issues", "${s.issues.len()} plan check", .Neutral, tk)
+            ui_badge(mut v, "plan_issues", "${s.issues.len()} plan check", .Neutral, dark)
         }
-        ui.kit.button(mut v, "theme", if dark { "Light" } else { "Dark" }, ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, tk, Msg.Theme)
-        ui.kit.button(mut v, "demo", "Load demo", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, tk, Msg.LoadDemo)
-        ui.kit.button(mut v, "save", "Save", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.Save)
-        ui.kit.button(mut v, "load", "Load", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.Load)
-        ui.kit.button(mut v, "reset", "Reset", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.Reset)
+        ui_button(mut v, "theme", if dark { "Light" } else { "Dark" }, .Ghost, .Sm, dark, Msg.Theme)
+        ui_button(mut v, "demo", "Load demo", .Ghost, .Sm, dark, Msg.LoadDemo)
+        ui_button(mut v, "save", "Save", .Secondary, .Sm, dark, Msg.Save)
+        ui_button(mut v, "load", "Load", .Secondary, .Sm, dark, Msg.Load)
+        ui_button(mut v, "reset", "Reset", .Ghost, .Sm, dark, Msg.Reset)
     }
 }
 
@@ -89,27 +94,28 @@ fn draw_footer(s: State, mut v: ui.View<Msg>, dark: bool) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let country = match s.plan.country { .Us => "United States", .Ca => "Canada" }
     let mode = match s.plan.simulation.mode {
-        .FixedReturns => "Fixed returns"
-        .StochasticReturns => "Stochastic (seed ${s.plan.simulation.seed})"
-        .MonteCarloStochastic => "Monte Carlo (${s.plan.simulation.sims} runs, seed ${s.plan.simulation.seed})"
-        .HistoricalReturns | .MonteCarloHistorical => "Historical backtest (unavailable)"
+        .FixedReturns => "Fixed returns".clone()
+        .StochasticReturns => "Stochastic (seed ${s.plan.simulation.seed})".clone()
+        .MonteCarloStochastic => "Monte Carlo (${s.plan.simulation.sims} runs, seed ${s.plan.simulation.seed})".clone()
+        .HistoricalReturns | .MonteCarloHistorical => "Historical backtest (unavailable)".clone()
     }
     let line = "Planning estimates only — not tax, legal or investment advice.  Currency ${sym}  ·  ${country}  ·  Start ${s.plan.start_year}-${s.plan.start_month}  ·  ${mode}"
-    v.row("footer", ui.Box { h: .Hug, pad: ui.Insets.xy(14.0, 6.0) }) { mut v =>
+    v.row("footer", ui.Box { h: .Hug, pad: ui.Insets { left: 16.0, right: 16.0, top: 4.0, bottom: 8.0 } }) { mut v =>
         v.label_styled(line, st_muted(mut v, dark))
     }
 }
 
 fn draw_plan_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
+    let _ = tk
     if vp.w < 900.0 {
-        v.scroll("stack", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
-            v.col("inputs", ui.Box { h: .Hug, gap: 10.0 }) { mut v => draw_inputs(s, mut v, dark, tk) }
-            v.col("summary", ui.Box { h: .Hug, gap: 10.0 }) { mut v => draw_summary_column(s, mut v, dark, tk, vp) }
+        v.scroll("stack", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+            v.col("inputs", ui.Box { h: .Hug, gap: 12.0 }) { mut v => draw_inputs(s, mut v, dark, tk) }
+            v.col("summary", ui.Box { h: .Hug, gap: 12.0 }) { mut v => draw_summary_column(s, mut v, dark, tk, vp) }
         }
     } else {
-        v.row("split", ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
-            v.scroll("inputs", ui.Box { w: .Fixed { pt: 500.0 }, h: .Fill, gap: 10.0 }) { mut v => draw_inputs(s, mut v, dark, tk) }
-            v.scroll("summary", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v => draw_summary_column(s, mut v, dark, tk, vp) }
+        v.row("split", ui.Box { h: .Fill, gap: 16.0 }) { mut v =>
+            v.scroll("inputs", ui.Box { w: .Fixed { pt: 500.0 }, h: .Fill, gap: 12.0 }) { mut v => draw_inputs(s, mut v, dark, tk) }
+            v.scroll("summary", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }) { mut v => draw_summary_column(s, mut v, dark, tk, vp) }
         }
     }
 }
@@ -133,14 +139,12 @@ fn draw_summary_column(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.
     draw_settlement_notes(s, mut v, dark)
     let w = summary_chart_width(vp)
     draw_portfolio_chart(s, mut v, dark, w)
-    let hint = "Open the Results tab for income, tax and year-by-year detail."
-    v.label_styled(hint, st_muted(mut v, dark))
-    let _ = tk
+    v.label_styled("Open the Results tab for income, tax and year-by-year detail.", st_muted(mut v, dark))
 }
 
 fn draw_empty_projection(s: State, mut v: ui.View<Msg>, dark: bool) {
     if !s.blocked.is_empty() {
-        let st = st_card(mut v, dark)
+        let st = st_callout(mut v, dark, warn_color(dark))
         v.col("blocked", ui.Box { style: st, gap: 6.0 }) { mut v =>
             v.label_styled("This plan cannot be projected in this build", st_h2(mut v, dark))
             v.label_styled(s.blocked, st_warn(mut v, dark))
@@ -148,9 +152,10 @@ fn draw_empty_projection(s: State, mut v: ui.View<Msg>, dark: bool) {
         }
         return
     }
-    v.col("empty", ui.Box { style: st_card(mut v, dark), gap: 6.0 }) { mut v =>
+    let st = st_card(mut v, dark)
+    v.col("empty", ui.Box { style: st, h: .Hug, gap: 6.0 }) { mut v =>
         v.label_styled("No projection yet", st_h2(mut v, dark))
-        v.label_styled("The projection engine returned no rows for this plan. Check the timeline and accounts, then edit any field to recompute.", st_body(mut v, dark))
+        v.label_styled("The projection engine returned no rows for this plan. Check the timeline and accounts, then edit any field to recompute.", st_muted(mut v, dark))
     }
 }
 
