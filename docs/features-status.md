@@ -32,50 +32,38 @@ tests** (FR-079 FixedAmount + FillBracket, FR-027 limit_breaches, FR-035/103 SS 
 split); UI `3968e1d`: Medicare/ACA opt-in switches + captions, MC region labels, FR-165 PWA.
 QA verdict column merged from [`docs/qa/feature-status.md`](qa/feature-status.md): 30 ✅ verified / 64 ◐ partial / 26 ⬜ not started.
 
-On `main`: `planner.core` (7), `planner.us` (30), `planner.ca` (24 — Canada rules, engine NOT
-wired yet: `country = Ca` still rejected), `planner.engine` M0 + M1 (fixed + stochastic
-projections, Philox4x32-10 RNG, `project_many` Monte Carlo summary, settlement notes,
-capital-loss realization on underwater taxable holdings; `engine_tests.blood` + `mc_tests.blood`),
-`planner.cli` (metrics from `analyze`; `mc` still exits 3), `planner.ui` + `apps/native` +
-`apps/web` (minimal initial plan, Plan check, import preview, atomic save), `fixtures/` +
-`packages/qa`, `docs/qa/feature-status.md`.
+On `main` (commit `da2b019`, engine `98bb41a`, engine version **0.3.0**): `planner.core` (plan
+model incl. `Province`, Canada member fields `province` / `cpp_*` / `oas_*`, US `ss_*`,
+`GlidePath`, `WithdrawalStrategy`, `RothConversion`, `Account.contribution_end_age` /
+`employer_contributions_roth`, `TaxSettings.income_splitting` / `prior_year_income_cents` /
+`aca_benchmark_premium_cents` / `aca_family_size`, `Plan.include_medicare` /
+`include_aca_credit`, YearRow `savings_rate` / `withdrawal_rate` / `cpp_cents` / `oas_cents` /
+`roth_conversion_cents` / `medicare_premium_cents` / `limit_breaches`, `TaxYear.aca_credit_cents`
+/ `oas_clawback_cents`, `RunContext.rules_id` / `province`, `MultiSummary` / `TrialStats` /
+`YearPercentiles`, demo plans + `templates()`), `planner.us` (US federal 2026, age-65+ additional
+standard deduction, NIIT, `roth_conversion_cents`, US Social Security benefit formulas, IRMAA +
+ACA helpers), `planner.ca` (Canada 2026 `ca-2026.v1`, age amounts, CPP/OAS, RRIF minimums,
+limits), `planner.engine` (US + Canada dispatch; FixedAge + sticky SwrTarget; monthly loop with
+tax reserve; glide path; withdrawal strategies; RMD / RRIF minimums; contribution waterfall +
+employer match + Roth employer sub-account; Roth conversions; limit breaches; US SS benefits;
+opt-in Medicare/ACA; tax settlement + settlement notes; fixed / single-stochastic / Monte Carlo
+(`project_many`) with Philox4x32-10 RNG; return scenarios; `preprocess_plan`; `analyze`),
+`planner.cli` (`example`, `validate`, `run [--json|--csv]`, `export-csv`, `mc [--sims] [--seed]
+[--json]`, `version`, `help` — US and Canada), `planner.ui` + `apps/native` + `apps/web` (violet
+redesign; US/Canada tabs with Canadian/SS/Roth-conversion/glide-path/Medicare/ACA fields;
+templates, clone, session saved-plans; explainability dialog; checklist + warnings; Fixed /
+Stochastic / Monte Carlo modes with fan chart, bands table, all-simulations sort and trial
+drill-down; PWA shell), QA fixtures + oracles, `docs/qa/feature-status.md`.
+
+`blood check` ok; `blood test` 333 picked → 333 passed, 0 failed, 0 skipped (qa 70, cli 33, ui 41
+at QA's snapshot). QA's snapshot was taken before UI `3968e1d`: its FR-165 row still says
+"⬜ not started" while the PWA (manifest, icons, `sw.js` offline shell) landed in `3968e1d` —
+implementation ✅, QA verification pending. P0/P1 still not started per QA: FR-098, FR-125,
+FR-153, FR-164, FR-165 (last one pending the QA re-check as noted).
 Not implemented yet: historical backtest (rejected — no licensed dataset), physical assets,
-engine wiring of Canada, `SwrTarget`, `withdrawal_start_age` enforcement, multi-member
-households, CLI `mc` wiring, Monte Carlo in the UI, worker pool/progress, PWA/offline, Docker.
-
-**What exists in code today (summary)**
-
-- `planner.core` — `Plan` and every entity (docs/agent-guide.md §2.4), `std.Json` derived codec,
-  validation (26 rules), demo plans (`demo_us`, `minimal_plan`), result shapes (`YearRow`,
-  `AccountYear`, `TaxYear`, `Projection`, `RunContext`, `Metrics`, `Phase`), money formatting and
-  dollar parsing, member age arithmetic, account-kind classification and default withdrawal ages.
-- `planner.engine` — **M0 + M1 implemented** (engine 0.2.0; `engine_tests.blood` + `mc_tests.blood`):
-  `project_fixed`, `project_fixed_detailed` (SettlementNote per tax year), `project_with_rates`
-  (`fails EngineError`), `project_with_rates_detailed`, `project_stochastic`,
-  `project_stochastic_detailed`, `project_many -> MultiSummary`, `analyze`, `plan_months`,
-  `unsupported_reason` / `unsupported_mode` / `rejection_tag` / `rejected_projection`; Philox4x32-10
-  RNG (`RNG_VERSION 1`) and stochastic provider (annual correlated lognormal draws); monthly loop,
-  annual-exact proration, yearly inflation step, contributions waterfall + employer match,
-  spending modes and steps, shortfall carry + bankruptcy, withdrawal orders, RMDs, cost basis,
-  iterative tax settlement. Rejected: Canada (`unsupported-country:ca`) and historical modes
-  (`unsupported-simulation-mode`). Not implemented: physical assets, `SwrTarget`,
-  `withdrawal_start_age`, members beyond `members[0]`, worker pool/progress.
-- `planner.us` — **US federal 2026 rules implemented and tested** (30 tests): `settle` (ordinary
-  brackets, standard deduction, Social Security provisional income, 0/15/20% LTCG stacking, NIIT,
-  capital-loss netting/carryover, FICA, flat state placeholder), RMDs (`rmd_start_age`,
-  `rmd_divisor`, `rmd_cents`), contribution limits (`contribution_limit`, `catch_up_limit`,
-  `hsa_limit`, `section_415c_limit`), `early_penalty_rate`, `rules_id() = "us-federal-2026.v1"`,
-  `RULES_YEAR = 2026`. Called by the engine's annual settlement.
-- `planner.cli` — **works** (v0.1.0): `example`, `validate`, `run [--json|--csv]`, `export-csv`,
-  `version`, `help`; `mc` exits 3 (not wired to `project_many` yet); metrics from
-  `planner.engine.analyze`.
-- `planner.ca` — **Canada 2026 rules implemented and tested** (24 tests, `ca-2026.v1`): federal
-  brackets + BPA, 13 provincial/territorial jurisdictions, capital gains 50% inclusion, CPP/OAS +
-  recovery tax, RRIF minimums, contribution limits, even-split couple approximation. The engine
-  does not call it yet — `country = Ca` plans are still rejected (`unsupported-country:ca`).
-- `planner.ui` + `apps/native` + `apps/web` — **on main**: four tabs, forms with validation and
-  Plan check, results cards/charts/table, import preview, atomic desktop save (PlanStore),
-  minimal initial plan, in-memory browser build; 19 headless tests.
+`withdrawal_start_age` enforcement, multi-member households (spouse_65_plus always false;
+gross spousal/survivor benefits without offsets), LTC costs, IRMAA insight, worker
+pool/progress, browser persistence (deferred; stretch item), Docker.
 
 Rows without an override are **⬜ not started**. Owner column = package owner from
 `docs/working-agreement.md`.
