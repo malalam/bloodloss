@@ -5,6 +5,12 @@ namespace planner.ui
 
 pub enum BadgeTone { Neutral, Accent, Ok, Warn, Danger }
 
+/// Button emphasis and size (own types; the screens paint without ui.kit).
+@derive(Copy, Eq, Show)
+pub enum BtnKind { Primary, Secondary, Ghost, Danger }
+@derive(Copy, Eq, Show)
+pub enum BtnSize { Sm, Md }
+
 /// A single-line text field in the input style (soft fill, 8pt radius, hairline border).
 fn form_field(mut v: ui.View<Msg>, key: str, label: str, value: str, dark: bool, send: |move str| -> Msg) {
     let id = v.scope_id().child(key)
@@ -44,7 +50,7 @@ fn form_field_w(mut v: ui.View<Msg>, key: str, label: str, value: str, width: f3
 
 /// One button. `kind`: .Primary (violet fill), .Secondary (soft surface), .Ghost (text only),
 /// .Danger (quiet red text, used for "Remove").
-fn ui_button(mut v: ui.View<Msg>, key: str, label: str, kind: ui.kit.ButtonKind, size: ui.kit.ButtonSize, dark: bool, move msg: Msg) {
+fn ui_button(mut v: ui.View<Msg>, key: str, label: str, kind: BtnKind, size: BtnSize, dark: bool, move msg: Msg) {
     let t = pal_of(dark)
     let small = size is .Sm
     let h: f32 = if small { 28.0 } else { 34.0 }

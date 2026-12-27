@@ -327,3 +327,41 @@ fn draw_explain_dialog(s: State, k: u64, mut v: ui.View<Msg>, dark: bool, tk: ui
         }
     }
 }
+
+
+// ---- FR-027/FR-137 contribution-limit warnings ---------------------------------------------
+
+/// One row per breached limit group (first year it was exceeded), read from
+/// YearRow.limit_breaches as the engine reports it.
+pub fn limit_warnings(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    if !s.has_projection { return move out }
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let seen: Vec<str> = []
+    for r in s.projection.rows {
+        for b in r.limit_breaches {
+            let label = limit_kind_label(b.limit_kind)
+            let key = "${b.account_id}|${label}|${b.limit_cents}"
+            if !seen.contains(key.clone()) {
+                seen.push(key)
+                let line = "${r.year} · ${label}: contributed ${planner.core.format_money(b.contributed_cents, sym)} of the ${planner.core.format_money(b.limit_cents, sym)} limit (${b.account_id})"
+                out.push(line)
+            }
+        }
+    }
+    move out
+}
+
+/// Contribution-limit callout: shown when the engine flags a statutory limit overage.
+pub fn draw_limit_warnings(s: State, mut v: ui.View<Msg>, dark: bool) {
+    let lines = limit_warnings(s)
+    if lines.len() == 0u64 { return }
+    let st = st_callout_warn(mut v, dark)
+    v.col("limits", ui.Box { style: st, gap: 4.0 }) { mut v =>
+        v.label_styled("Contribution limits exceeded", st_h2(mut v, dark))
+        for i in 0..lines.len() {
+            v.label_styled("•  ${lines[i]}", st_warn(mut v, dark))
+        }
+        v.label_styled("Contributions above the statutory limit are still projected; reduce the rule amount or raise the account's limit-based headroom.", st_muted(mut v, dark))
+    }
+}

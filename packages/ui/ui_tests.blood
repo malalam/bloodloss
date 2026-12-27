@@ -838,3 +838,98 @@ test "Escape closes the explain and import dialogs" {
     assert t.pending is .None
     assert t.plan.accounts.len() == 4u64
 }
+
+test "US Social Security fields on the member form (FR-035/103)" {
+    let s = demo_state()
+    assert s.plan.members[0u64].ss_amount_at_fra_cents == 0
+    apply(mut s, .Set("member.0.ss_amount".clone(), "30k".clone()))
+    assert s.plan.members[0u64].ss_amount_at_fra_cents == 3_000_000
+    apply(mut s, .Set("member.0.ss_claim_age".clone(), "70".clone()))
+    assert s.plan.members[0u64].ss_claim_age == 70u8
+    apply(mut s, .Set("member.0.ss_claim_age".clone(), "55".clone()))
+    assert s.plan.members[0u64].ss_claim_age == 70u8
+    assert error_of(s, "member.0.ss_claim_age") != ""
+    apply(mut s, .Set("member.0.ss_kind".clone(), "1".clone()))
+    assert s.plan.members[0u64].ss_benefit_kind is .Spouse
+    assert s.has_projection
+}
+
+test "Canada even income split toggle, province chrome and CPP/OAS breakdown" {
+    let s = demo_state()
+    apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    assert !s.plan.tax.income_splitting
+    apply(mut s, .Toggle("tax.splitting".clone()))
+    assert s.plan.tax.income_splitting
+    assert s.projection.context.province is .Some(_)
+    apply(mut s, .Set("member.0.province".clone(), "1".clone()))
+    assert s.projection.context.province is .Some(.BritishColumbia)
+    apply(mut s, .Set("member.0.cpp_amount".clone(), "12k".clone()))
+    apply(mut s, .Set("member.0.oas_amount".clone(), "8k".clone()))
+    let cpp: i64 = 0
+    let oas: i64 = 0
+    for r in s.projection.rows { cpp += r.cpp_cents; oas += r.oas_cents }
+    assert cpp > 0
+    assert oas > 0
+    s.tab = .Results
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(flow) = scene.rect_of(ui.key("root").child("main").child("body").child("results").child("chart_flow")) else { assert false; return }
+    assert flow.h > 40.0
+}
+
+test "Roth conversion rules add, edit, toggle and remove (FR-079)" {
+    let s = demo_state()
+    assert s.plan.roth_conversions.len() == 0u64
+    apply(mut s, .AddConversion)
+    assert s.plan.roth_conversions.len() == 1u64
+    apply(mut s, .Set("conv.0.from".clone(), "0".clone()))
+    apply(mut s, .Set("conv.0.to".clone(), "1".clone()))
+    assert s.plan.roth_conversions[0u64].from_account_id == s.plan.accounts[0u64].id
+    assert s.plan.roth_conversions[0u64].to_account_id == s.plan.accounts[1u64].id
+    apply(mut s, .Set("conv.0.from_age".clone(), "45".clone()))
+    apply(mut s, .Set("conv.0.to_age".clone(), "50".clone()))
+    assert s.plan.roth_conversions[0u64].from_age == 45u8
+    assert s.plan.roth_conversions[0u64].to_age == 50u8
+    apply(mut s, .Set("conv.0.kind".clone(), "1".clone()))
+    assert s.plan.roth_conversions[0u64].amount is .FillBracket { .. }
+    apply(mut s, .Set("conv.0.amount".clone(), "12".clone()))
+    match s.plan.roth_conversions[0u64].amount {
+        .FillBracket { rate } => assert std.f64.abs(rate - 0.12) < 1e-9
+        _ => assert false
+    }
+    apply(mut s, .Toggle("conv.0.enabled".clone()))
+    assert !s.plan.roth_conversions[0u64].enabled
+    apply(mut s, .Toggle("conv.0.enabled".clone()))
+    assert s.plan.roth_conversions[0u64].enabled
+    assert s.has_projection
+    // the year table renders the new Roth conv column
+    s.tab = .Results
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(card) = scene.rect_of(ui.key("root").child("main").child("body").child("results").child("table_card")) else { assert false; return }
+    assert card.w > 100.0
+    apply(mut s, .DelConversion(0u64))
+    assert s.plan.roth_conversions.len() == 0u64
+}
+
+test "a contribution-limit overage raises the Contribution limits callout (FR-027/137)" {
+    let s = demo_state()
+    let before = limit_warnings(s).len()
+    apply(mut s, .Set("rule.0.amount".clone(), "100k".clone()))
+    let w = limit_warnings(s)
+    assert w.len() > before
+    let has_401k = false
+    for line in w { if line.contains("401(k)") { has_401k = true } }
+    assert has_401k
+    s.tab = .Results
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(card) = scene.rect_of(ui.key("root").child("main").child("body").child("results").child("limits")) else { assert false; return }
+    assert card.h > 30.0
+}

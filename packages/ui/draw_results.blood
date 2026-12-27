@@ -26,6 +26,7 @@ pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens
             draw_prepare_checklist(s, mut v, dark)
             draw_metric_cards(s, mut v, dark)
             draw_runout_warning(s, mut v, dark)
+            draw_limit_warnings(s, mut v, dark)
             draw_plan_issues(s, mut v, dark)
             draw_settlement_notes(s, mut v, dark)
             let w = full_chart_width(vp)
@@ -94,6 +95,7 @@ fn draw_drill_view(s: State, trial: u32, mut v: ui.View<Msg>, dark: bool, tk: ui
     draw_drill_crumb(s, trial, mut v, dark, tk)
     draw_metric_cards(s, mut v, dark)
     draw_runout_warning(s, mut v, dark)
+    draw_limit_warnings(s, mut v, dark)
     draw_plan_issues(s, mut v, dark)
     draw_settlement_notes(s, mut v, dark)
     let w = full_chart_width(vp)
@@ -213,14 +215,22 @@ fn draw_cashflow_chart(s: State, mut v: ui.View<Msg>, dark: bool, w: f32) {
         if r.income_cents > peak { peak = r.income_cents }
         if r.expenses_cents > peak { peak = r.expenses_cents }
     }
-    let caption = "Peak ${planner.core.format_compact(peak, sym)} per year · income vs expenses (nominal)"
+    let cpp_life: i64 = 0
+    let oas_life: i64 = 0
+    for r in rows { cpp_life += r.cpp_cents; oas_life += r.oas_cents }
+    let caption = if cpp_life + oas_life > 0 {
+        "Peak ${planner.core.format_compact(peak, sym)} per year · CPP ${planner.core.format_compact(cpp_life, sym)} and OAS ${planner.core.format_compact(oas_life, sym)} over the plan (part of income, nominal)".clone()
+    } else {
+        "Peak ${planner.core.format_compact(peak, sym)} per year · income vs expenses (nominal)".clone()
+    }
+    let inc_label = if cpp_life + oas_life > 0 { "Income (incl. CPP ${planner.core.format_compact(cpp_life, sym)} · OAS ${planner.core.format_compact(oas_life, sym)})".clone() } else { "Income".clone() }
     let st = st_card(mut v, dark)
     v.col("chart_flow", ui.Box { style: st, gap: 6.0 }) { mut v =>
         v.label_styled("Income vs spending by year", st_h2(mut v, dark))
         v.row("legend", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
             v.row("li", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                 v.rect("dot", ui.Box { style: st_dot(mut v, inc), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
-                v.label_styled("Income", st_muted(mut v, dark))
+                v.label_styled(inc_label, st_muted(mut v, dark))
             }
             v.row("le", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                 v.rect("dot", ui.Box { style: st_dot(mut v, exp), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
@@ -428,6 +438,7 @@ const COL_WD: f32 = 100.0
 const COL_SHORT: f32 = 88.0
 const COL_SAVE: f32 = 60.0
 const COL_DRAW: f32 = 58.0
+const COL_CONV: f32 = 80.0
 
 fn tcell(mut v: ui.View<Msg>, key: str, text: str, w: f32, st: ui.StyleId) {
     v.text_box(key, text, .Fixed { pt: w }, .Hug, st)
@@ -458,6 +469,7 @@ fn draw_year_table(s: State, mut v: ui.View<Msg>, dark: bool) {
             tcell(mut v, "short", "Shortfall", COL_SHORT, hr)
             tcell(mut v, "save", "Save %", COL_SAVE, hr)
             tcell(mut v, "draw", "Draw %", COL_DRAW, hr)
+            tcell(mut v, "conv", "Roth conv", COL_CONV, hr)
         }
         v.scroll("rows", ui.Box { h: .Fixed { pt: 320.0 }, gap: 0.0 }) { mut v =>
             for i in 0..rows.len() {
@@ -478,6 +490,8 @@ fn draw_year_table(s: State, mut v: ui.View<Msg>, dark: bool) {
                     tcell(mut v, "short", short, COL_SHORT, if rows[i].shortfall_cents > 0 { num_danger } else { num })
                     tcell(mut v, "save", pct_text(rows[i].savings_rate), COL_SAVE, num)
                     tcell(mut v, "draw", pct_text(rows[i].withdrawal_rate), COL_DRAW, num)
+                    let conv = if rows[i].roth_conversion_cents > 0 { planner.core.format_compact(rows[i].roth_conversion_cents, sym) } else { "-".clone() }
+                    tcell(mut v, "conv", conv, COL_CONV, num)
                 }
             }
         }

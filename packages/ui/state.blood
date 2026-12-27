@@ -18,7 +18,7 @@ pub struct State {
     pub tab: Tab = .Plan
     pub dark: bool = true
     /// Open form sections (bit `i` = section `i` expanded).
-    pub open_sections: u64 = 0xFFu64
+    pub open_sections: u64 = 0x1FFu64
     /// Key of the open dropdown select, "" when none.
     pub open_sel: str = ""
     pub drafts: Vec<Draft> = []
@@ -83,6 +83,8 @@ pub enum Msg {
     DelRule(u64),
     AddStep,
     DelStep(u64),
+    AddConversion,
+    DelConversion(u64),
     AddMember,
     DelMember(u64),
     LoadDemo,

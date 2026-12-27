@@ -94,7 +94,7 @@ fn draw_topbar(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
 
 fn draw_footer(s: State, mut v: ui.View<Msg>, dark: bool) {
     let sym = planner.core.currency_symbol(s.plan.country)
-    let country = match s.plan.country { .Us => "United States", .Ca => "Canada" }
+    let country = match s.plan.country { .Us => "United States".clone(), .Ca => match s.projection.context.province { .Some(p) => "Canada · ${province_label(p)}".clone(), .None => "Canada".clone() } }
     let mode = match s.plan.simulation.mode {
         .FixedReturns => "Fixed returns".clone()
         .StochasticReturns => "Stochastic (seed ${s.plan.simulation.seed})".clone()
@@ -139,6 +139,7 @@ fn draw_summary_column(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.
     draw_prepare_checklist(s, mut v, dark)
     draw_metric_cards(s, mut v, dark)
     draw_runout_warning(s, mut v, dark)
+    draw_limit_warnings(s, mut v, dark)
     draw_plan_issues(s, mut v, dark)
     if !s.has_projection {
         draw_empty_projection(s, mut v, dark)

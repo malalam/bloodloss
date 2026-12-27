@@ -119,6 +119,33 @@ pub fn custom_order_text(w: planner.core.WithdrawalStrategy) -> str {
     }
 }
 
+pub const SS_KIND_LABELS: [str; 3] = ["Retired worker", "Spouse", "Survivor"]
+pub fn ss_kind_index(k: planner.core.SsBenefitKind) -> u64 {
+    match k { .RetiredWorker => 0u64, .Spouse => 1u64, .Survivor => 2u64 }
+}
+pub fn ss_kind_at(i: u64) -> Option<planner.core.SsBenefitKind> {
+    match i { 0u64 => .Some(.RetiredWorker), 1u64 => .Some(.Spouse), 2u64 => .Some(.Survivor), _ => .None }
+}
+
+pub const CONV_KIND_LABELS: [str; 2] = ["Fixed amount", "Fill bracket"]
+pub fn conv_kind_index(a: planner.core.ConversionAmount) -> u64 {
+    match a { .FixedAmount { .. } => 0u64, .FillBracket { .. } => 1u64 }
+}
+
+pub const LIMIT_KIND_LABELS: u64 = 6u64
+pub fn limit_kind_label(k: planner.core.LimitKind) -> str {
+    match k {
+        .ElectiveDeferral => "401(k)/403(b) elective deferral"
+        .Ira => "IRA"
+        .Hsa => "HSA"
+        .Rrsp => "RRSP"
+        .Tfsa => "TFSA"
+        .Fhsa => "FHSA"
+    }
+}
+
+pub fn province_label(p: planner.core.Province) -> str { PROVINCE_LABELS[province_index(p)] }
+
 pub const EXPENSE_KINDS: [planner.core.ExpenseKind; 2] = [.Essential, .Discretionary]
 pub const EXPENSE_KIND_LABELS: [str; 2] = ["Essential", "Discretionary"]
 pub fn expense_kind_index(k: planner.core.ExpenseKind) -> u64 { match k { .Essential => 0, .Discretionary => 1 } }

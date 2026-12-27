@@ -48,6 +48,56 @@ pub fn draw_inputs(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Them
         section_head(mut v, 7u64, "Tax & simulation", tax_summary(s), o, dark)
         if o { tax_sim_form(s, mut v, dark, tk) }
     }
+    v.col_ix(8u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+        let o = section_open(s, 8u64)
+        section_head(mut v, 8u64, "Roth conversions", plural(s.plan.roth_conversions.len(), "rule", "rules"), o, dark)
+        if o { conversions_form(s, mut v, dark, tk) }
+    }
+}
+
+/// FR-079 Roth conversion rules (US plans): source -> destination, age range, amount rule.
+fn conversions_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+    v.col("conversions", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
+        if s.plan.country is .Ca {
+            v.label_styled("Canadian plans ignore Roth conversion rules.", st_muted(mut v, dark))
+        }
+        if s.plan.accounts.len() == 0u64 {
+            v.label_styled("Add an account before adding a conversion rule.", st_muted(mut v, dark))
+        } else if s.plan.roth_conversions.len() == 0u64 {
+            v.label_styled("No conversion rules yet. Empty account choices use the first enabled pre-tax / Roth account.", st_muted(mut v, dark))
+        }
+        let names = account_options(s)
+        for i in 0..s.plan.roth_conversions.len() {
+            let fkey = "conv.${i}.from"
+            let tkey = "conv.${i}.to"
+            let sel_from = account_ix_of(s, s.plan.roth_conversions[i].from_account_id)
+            let sel_to = account_ix_of(s, s.plan.roth_conversions[i].to_account_id)
+            let kind_i = conv_kind_index(s.plan.roth_conversions[i].amount)
+            let st = st_card_flat(mut v, dark)
+            v.col_at("conv", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
+                v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    v.label_styled("Conversion rule ${i + 1u64}", st_strong(mut v, dark))
+                    v.space()
+                    ui_switch(mut v, "enabled", "Off", !s.plan.roth_conversions[i].enabled, dark, Msg.Toggle("conv.${i}.enabled".clone()))
+                    remove_button(mut v, "del", "Remove", dark, Msg.DelConversion(i))
+                }
+                v.row("r1", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
+                    choice_select(mut v, "from", "From (pre-tax account)", "First enabled pre-tax", names, sel_from, s.open_sel == fkey, Msg.SelectToggle(fkey.clone()), dark, tk, |ix| Msg.Set(fkey.clone(), std.text.show(ix)))
+                    choice_select(mut v, "to", "To (Roth account)", "First enabled Roth", names, sel_to, s.open_sel == tkey, Msg.SelectToggle(tkey.clone()), dark, tk, |ix| Msg.Set(tkey.clone(), std.text.show(ix)))
+                }
+                v.row("r2", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
+                    field_box(mut v, "from_age", "From age", text_of(s, "conv.${i}.from_age", "${s.plan.roth_conversions[i].from_age}"), error_of(s, "conv.${i}.from_age"), dark, |move t| Msg.Set("conv.${i}.from_age".clone(), move t))
+                    field_box(mut v, "to_age", "To age", text_of(s, "conv.${i}.to_age", "${s.plan.roth_conversions[i].to_age}"), error_of(s, "conv.${i}.to_age"), dark, |move t| Msg.Set("conv.${i}.to_age".clone(), move t))
+                    choice_tabs(mut v, "kind", "Amount rule", CONV_KIND_LABELS, kind_i, dark, tk, |ix| Msg.Set("conv.${i}.kind".clone(), std.text.show(ix)))
+                    match s.plan.roth_conversions[i].amount {
+                        .FixedAmount { cents } => field_box(mut v, "amount", "Convert $/yr", text_of(s, "conv.${i}.amount", money_field_text(cents)), error_of(s, "conv.${i}.amount"), dark, |move t| Msg.Set("conv.${i}.amount".clone(), move t)),
+                        .FillBracket { rate } => field_box(mut v, "amount", "Fill bracket up to rate %", text_of(s, "conv.${i}.amount", pct_field_text(rate)), error_of(s, "conv.${i}.amount"), dark, |move t| Msg.Set("conv.${i}.amount".clone(), move t)),
+                    }
+                }
+            }
+        }
+        ui_button(mut v, "add_conv", "Add conversion rule", .Secondary, .Sm, dark, Msg.AddConversion)
+    }
 }
 
 /// FR-006 templates, FR-140 clone, FR-002 saved plans (rename, open, delete).
@@ -161,7 +211,17 @@ fn member_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.
             field_box(mut v, "salary", "Salary $/yr", text_of(s, "member.${i}.salary", money_field_text(s.plan.members[i].salary_cents)), error_of(s, "member.${i}.salary"), dark, |move t| Msg.Set("member.${i}.salary".clone(), move t))
             field_box(mut v, "growth", "Real raise %/yr", text_of(s, "member.${i}.growth", pct_field_text(s.plan.members[i].salary_growth_rate)), error_of(s, "member.${i}.growth"), dark, |move t| Msg.Set("member.${i}.growth".clone(), move t))
         }
+        if s.plan.country is .Us { member_us_rows(s, mut v, i, dark, tk) }
         if s.plan.country is .Ca { member_canada_rows(s, mut v, i, dark, tk) }
+    }
+}
+
+/// US member fields: Social Security benefit at full retirement age, claim age, benefit kind.
+fn member_us_rows(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
+    v.row("us1", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
+        field_box(mut v, "ss_amount", "Social Security $/yr at FRA (0 = none)", text_of(s, "member.${i}.ss_amount", money_field_text(s.plan.members[i].ss_amount_at_fra_cents)), error_of(s, "member.${i}.ss_amount"), dark, |move t| Msg.Set("member.${i}.ss_amount".clone(), move t))
+        field_box(mut v, "ss_claim_age", "SS claim age (62-70)", text_of(s, "member.${i}.ss_claim_age", "${s.plan.members[i].ss_claim_age}"), error_of(s, "member.${i}.ss_claim_age"), dark, |move t| Msg.Set("member.${i}.ss_claim_age".clone(), move t))
+        choice_tabs(mut v, "ss_kind", "Benefit type", SS_KIND_LABELS, ss_kind_index(s.plan.members[i].ss_benefit_kind), dark, tk, |ix| Msg.Set("member.${i}.ss_kind".clone(), std.text.show(ix)))
     }
 }
 
@@ -617,8 +677,9 @@ fn tax_sim_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) 
             field_box(mut v, "state_rate", "Flat state tax rate %", text_of(s, "tax.state_rate", pct_field_text(s.plan.tax.state_tax_rate)), error_of(s, "tax.state_rate"), dark, |move t| Msg.Set("tax.state_rate".clone(), move t))
         }
         if s.plan.country is .Ca {
-            v.row("r_ca", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+            v.row("r_ca", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
                 field_box_hint(mut v, "prior_income", "Prior-year income $ (OAS clawback)", "Blank = none", text_of(s, "tax.prior_income", opt_money_text(s.plan.tax.prior_year_income_cents)), error_of(s, "tax.prior_income"), dark, |move t| Msg.Set("tax.prior_income".clone(), move t))
+                switch_box(mut v, "splitting", "Taxed as a couple — even income split", s.plan.tax.income_splitting, dark, tk, Msg.Toggle("tax.splitting".clone()))
             }
         }
         v.row("r2", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>

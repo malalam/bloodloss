@@ -29,6 +29,8 @@ pub fn apply(mut s: State, move msg: Msg) {
         .DelRule(i) => del_rule(mut s, i)
         .AddStep => add_step(mut s)
         .DelStep(i) => del_step(mut s, i)
+        .AddConversion => add_conversion(mut s)
+        .DelConversion(i) => del_conversion(mut s, i)
         .AddMember => add_member(mut s)
         .DelMember(i) => del_member(mut s, i)
         .LoadDemo => {
@@ -270,6 +272,7 @@ fn set_field(mut s: State, key: str, value: str) {
         "asset" => apply_asset(mut s, key, parts, value)
         "rule" => apply_rule(mut s, key, parts, value)
         "saved" => apply_saved(mut s, key, parts, value)
+        "conv" => apply_conv(mut s, key, parts, value)
         _ => {}
     }
     // Only re-project when a compute-affecting value actually changed: label edits and
@@ -306,6 +309,12 @@ fn toggle_field(mut s: State, key: str) {
         }
         "asset" => {
             if ix < s.plan.physical_assets.len() { s.plan.physical_assets[ix].disabled = !s.plan.physical_assets[ix].disabled }
+        }
+        "conv" => {
+            if ix < s.plan.roth_conversions.len() { s.plan.roth_conversions[ix].enabled = !s.plan.roth_conversions[ix].enabled }
+        }
+        "tax" => {
+            s.plan.tax.income_splitting = !s.plan.tax.income_splitting
         }
         "market" => {
             match s.plan.glide_path {
@@ -485,6 +494,14 @@ fn apply_tax(mut s: State, key: str, parts: Vec<str>, text: str) {
             .Some(v) => s.plan.tax.prior_year_income_cents = v
             .None => {}
         }
+        "splitting" => {
+            match text.trim() {
+                "true" => s.plan.tax.income_splitting = true
+                "false" => s.plan.tax.income_splitting = false
+                _ => {}
+            }
+            clear_error(mut s, key)
+        }
         _ => {}
     }
 }
@@ -566,6 +583,18 @@ fn apply_member(mut s: State, key: str, parts: Vec<str>, text: str) {
         }
         "oas_start_age" => match int_or_err(mut s, key, text, 65, 70) {
             .Some(a) => s.plan.members[ix].oas_start_age = a.to_u8()
+            .None => {}
+        }
+        "ss_amount" => match money_or_err(mut s, key, text, 0) {
+            .Some(c) => s.plan.members[ix].ss_amount_at_fra_cents = c
+            .None => {}
+        }
+        "ss_claim_age" => match int_or_err(mut s, key, text, 62, 70) {
+            .Some(a) => s.plan.members[ix].ss_claim_age = a.to_u8()
+            .None => {}
+        }
+        "ss_kind" => match enum_ix(mut s, key, text, 3u64) {
+            .Some(v) => match ss_kind_at(v) { .Some(k) => s.plan.members[ix].ss_benefit_kind = k, .None => {} }
             .None => {}
         }
         _ => {}
@@ -1115,6 +1144,77 @@ fn del_member(mut s: State, i: u64) {
     if i >= s.plan.members.len() || s.plan.members.len() <= 1u64 { return }
     let old = std.mem.take(mut s.plan.members)
     s.plan.members = without(mut old, i)
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+/// Roth conversion rules (FR-079): account ids, age range, amount rule.
+fn apply_conv(mut s: State, key: str, parts: Vec<str>, text: str) {
+    let ix = (parse_uint(parts[1]) ?? std.u64.MAX)
+    if ix >= s.plan.roth_conversions.len() { return }
+    let field = parts[2].clone()
+    match field {
+        "from" => match enum_ix(mut s, key, text, s.plan.accounts.len()) {
+            .Some(v) => s.plan.roth_conversions[ix].from_account_id = s.plan.accounts[v].id.clone()
+            .None => {}
+        }
+        "to" => match enum_ix(mut s, key, text, s.plan.accounts.len()) {
+            .Some(v) => s.plan.roth_conversions[ix].to_account_id = s.plan.accounts[v].id.clone()
+            .None => {}
+        }
+        "from_age" => match int_or_err(mut s, key, text, 0, 120) {
+            .Some(a) => s.plan.roth_conversions[ix].from_age = a.to_u8()
+            .None => {}
+        }
+        "to_age" => match int_or_err(mut s, key, text, 0, 120) {
+            .Some(a) => s.plan.roth_conversions[ix].to_age = a.to_u8()
+            .None => {}
+        }
+        "kind" => match enum_ix(mut s, key, text, 2u64) {
+            .Some(v) => {
+                let old = s.plan.roth_conversions[ix].amount
+                s.plan.roth_conversions[ix].amount = if v == 0u64 {
+                    .FixedAmount { cents: match old { .FixedAmount { cents } => cents, _ => 0 } }
+                } else {
+                    .FillBracket { rate: match old { .FillBracket { rate } => rate, _ => 0.12 } }
+                }
+                let ak = "conv.${ix}.amount"
+                drop_draft(mut s, ak)
+                clear_error(mut s, ak)
+            }
+            .None => {}
+        }
+        "amount" => {
+            match s.plan.roth_conversions[ix].amount {
+                .FixedAmount { .. } => match money_or_err(mut s, key, text, 0) {
+                    .Some(c) => s.plan.roth_conversions[ix].amount = .FixedAmount { cents: c }
+                    .None => {}
+                }
+                .FillBracket { .. } => match rate_or_err(mut s, key, text, 0.0, 50.0) {
+                    .Some(r) => s.plan.roth_conversions[ix].amount = .FillBracket { rate: r }
+                    .None => {}
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn add_conversion(mut s: State) {
+    let n = s.plan.roth_conversions.len() + 1u64
+    let ret = match s.plan.members.get_cloned(0) { .Some(m) => m.retirement_age, .None => 65u8 }
+    s.plan.roth_conversions.push(planner.core.RothConversion {
+        id: "conv_${n}", from_account_id: "".clone(), to_account_id: "".clone(),
+        from_age: ret, to_age: ret, amount: .FixedAmount { cents: 0 }, enabled: true,
+    })
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn del_conversion(mut s: State, i: u64) {
+    if i >= s.plan.roth_conversions.len() { return }
+    let old = std.mem.take(mut s.plan.roth_conversions)
+    s.plan.roth_conversions = without(mut old, i)
     drop_feedback(mut s)
     recompute(mut s)
 }
