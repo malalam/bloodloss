@@ -176,7 +176,7 @@ test "oracle: early-withdrawal penalty rates and RMD table spot checks" {
 // Hand-computed from the CRA 2026 tables / ESDC benefit rules; the arithmetic and sources for
 // every case are in fixtures/ca-tax/cases.json.
 
-priv fn ca_facts(province: planner.ca.Province, income_cents: i64) -> planner.ca.TaxFacts {
+priv fn ca_facts(province: planner.core.Province, income_cents: i64) -> planner.ca.TaxFacts {
     planner.ca.TaxFacts { year: 2026, province: province, other_ordinary_income_cents: income_cents, inflation_index: 1.0 }
 }
 

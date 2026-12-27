@@ -44,24 +44,10 @@ fn primary_age_year(plan: planner.core.Plan, year: i32) -> u8 {
     diff.to_u8()
 }
 
-/// The province of residence of the primary member (planner.core.Province -> planner.ca.Province).
-fn ca_province(plan: planner.core.Plan) -> planner.ca.Province {
-    let p: planner.core.Province = if plan.members.len() > 0 { plan.members[0].province } else { .Ontario }
-    match p {
-        .Alberta => .Alberta,
-        .BritishColumbia => .BritishColumbia,
-        .Manitoba => .Manitoba,
-        .NewBrunswick => .NewBrunswick,
-        .NewfoundlandAndLabrador => .NewfoundlandAndLabrador,
-        .NorthwestTerritories => .NorthwestTerritories,
-        .NovaScotia => .NovaScotia,
-        .Nunavut => .Nunavut,
-        .Ontario => .Ontario,
-        .PrinceEdwardIsland => .PrinceEdwardIsland,
-        .Quebec => .Quebec,
-        .Saskatchewan => .Saskatchewan,
-        .Yukon => .Yukon,
-    }
+/// The province of residence of the primary member (planner.core.Province, shared by
+/// planner.ca after the duplicate enum removal).
+fn ca_province(plan: planner.core.Plan) -> planner.core.Province {
+    if plan.members.len() > 0 { plan.members[0].province } else { .Ontario }
 }
 
 /// planner.ca facts for the tax year in progress, from the year-to-date accumulators.
