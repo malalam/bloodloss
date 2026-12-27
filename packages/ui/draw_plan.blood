@@ -7,6 +7,7 @@ fn plural(n: u64, one: str, many: str) -> str {
 }
 
 pub fn draw_inputs(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+    draw_plans_bar(s, mut v, dark, tk)
     v.col_ix(0u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
         let o = section_open(s, 0u64)
         section_head(mut v, 0u64, "Profile & timeline", profile_summary(s), o, dark)
@@ -46,6 +47,34 @@ pub fn draw_inputs(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Them
         let o = section_open(s, 7u64)
         section_head(mut v, 7u64, "Tax & simulation", tax_summary(s), o, dark)
         if o { tax_sim_form(s, mut v, dark, tk) }
+    }
+}
+
+/// FR-006 templates, FR-140 clone, FR-002 saved plans (rename, open, delete).
+fn draw_plans_bar(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+    let _ = tk
+    v.col("plans_bar", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+        v.row("tpl_row", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.label_styled("New from template", st_caption(mut v, dark))
+            ui_button(mut v, "tpl_standard", "Standard", .Secondary, .Sm, dark, Msg.Template(0u64))
+            ui_button(mut v, "tpl_early", "Early retirement", .Secondary, .Sm, dark, Msg.Template(1u64))
+            ui_button(mut v, "tpl_minimal", "Minimal", .Secondary, .Sm, dark, Msg.Template(2u64))
+            v.space()
+            ui_button(mut v, "clone", "Clone plan", .Ghost, .Sm, dark, Msg.ClonePlan)
+        }
+        if s.plans.len() > 0u64 {
+            let card = st_card_flat(mut v, dark)
+            v.col("saved", ui.Box { style: card, gap: 6.0 }) { mut v =>
+                v.label_styled("Saved plans — ${s.plans.len()} (this session)", st_caption(mut v, dark))
+                for i in 0..s.plans.len() {
+                    v.row_ix(i, ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
+                        field_box(mut v, "name", "Plan name", text_of(s, "saved.${i}.name", s.plans[i].name), error_of(s, "saved.${i}.name"), dark, |move t| Msg.Set("saved.${i}.name".clone(), move t))
+                        ui_button(mut v, "open", "Open", .Secondary, .Sm, dark, Msg.OpenPlan(i))
+                        remove_button(mut v, "del", "Delete", dark, Msg.DeletePlan(i))
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -538,9 +567,24 @@ fn market_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
             field_box(mut v, "cash_return", "Cash return %", text_of(s, "market.cash_return", pct_field_text(s.plan.market.cash_return)), error_of(s, "market.cash_return"), dark, |move t| Msg.Set("market.cash_return".clone(), move t))
             field_box(mut v, "inflation", "Inflation %", text_of(s, "market.inflation", pct_field_text(s.plan.market.inflation)), error_of(s, "market.inflation"), dark, |move t| Msg.Set("market.inflation".clone(), move t))
         }
-        v.label_styled("Fixed-return simulations use these nominal returns; the stochastic and historical modes use the simulation settings.", st_muted(mut v, dark))
-        let _ = tk
+        v.label_styled("Nominal total returns and yields; the simulation mode and seed live in Tax & simulation.", st_muted(mut v, dark))
+        ui_divider(mut v, "div_glide", dark)
+        v.row("r_glide", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
+            switch_box(mut v, "glide_path", "Bond glide path (shift to the target allocation by an age)", s.plan.glide_path is .Some(_), dark, tk, Msg.Toggle("market.glide".clone()))
+            if s.plan.glide_path is .Some(_) {
+                field_box(mut v, "glide_target", "Target bonds % at end age", text_of(s, "market.glide_target", pct_field_text(glide_target(s.plan.glide_path) / 100.0)), error_of(s, "market.glide_target"), dark, |move t| Msg.Set("market.glide_target".clone(), move t))
+                field_box(mut v, "glide_age", "Reach target at age", text_of(s, "market.glide_age", "${glide_age(s.plan.glide_path)}"), error_of(s, "market.glide_age"), dark, |move t| Msg.Set("market.glide_age".clone(), move t))
+            }
+        }
     }
+}
+
+fn glide_target(g: Option<planner.core.GlidePath>) -> f64 {
+    match g { .Some(x) => x.target_bond_percent, .None => 0.0 }
+}
+
+fn glide_age(g: Option<planner.core.GlidePath>) -> u8 {
+    match g { .Some(x) => x.end_age, .None => 65u8 }
 }
 
 // ---- tax & simulation -------------------------------------------------------------------------

@@ -38,6 +38,7 @@ fn draw_import_dialog(s: State, plan: planner.core.Plan, mut v: ui.View<Msg>, da
     })
     let lines = preview_lines(plan)
     v.col("import_backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center, style: scrim }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CancelImport)
         v.col("import_dialog", ui.Box { w: .Fixed { pt: 600.0 }, h: .Hug, gap: 8.0, style: card }) { mut v =>
             v.label_styled("Load this plan?", st_title(mut v, dark))
             for i in 0..lines.len() {

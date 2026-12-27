@@ -124,6 +124,7 @@ fn ui_switch(mut v: ui.View<Msg>, key: str, label: str, checked: bool, dark: boo
     })
     v.row(key, ui.Box { style: row_st, w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
         v.on_click(move msg)
+        v.describe_switch(checked)
         if !label.is_empty() { v.label_styled(label, st_muted(mut v, dark)) }
         let track_st = v.style(ui.Style {
             bg: .Some(if checked { t.accent } else { t.surface2 }),

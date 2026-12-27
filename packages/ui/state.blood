@@ -50,6 +50,8 @@ pub struct State {
     pub scenario: u64 = 1
     /// FR-136 explain panel: which key figure is open (see `explain_metric`), `.None` = closed.
     pub explain: Option<u64> = .None
+    /// FR-002/FR-140 saved plan copies (session-scoped): clone a plan, rename it, open or delete it.
+    pub plans: Vec<planner.core.Plan> = []
     /// Safe-area insets for the top bar: the native macOS window reserves room for the traffic
     /// lights (top strip + left inset); the web build leaves both at zero.
     pub inset_top: f32 = 0.0
@@ -98,6 +100,14 @@ pub enum Msg {
     /// FR-136: open the derivation panel for key figure `k`; `ExplainClose` closes it.
     Explain(u64),
     ExplainClose,
+    /// FR-006: start from template `k` of planner.core.templates() (0 Standard, 1 Early retirement, 2 Minimal).
+    Template(u64),
+    /// FR-140: save a copy (clone) of the active plan into the plans list.
+    ClonePlan,
+    /// FR-002: swap the active plan with saved copy `k` (the previous active plan takes its slot).
+    OpenPlan(u64),
+    /// FR-002: delete saved copy `k`.
+    DeletePlan(u64),
     /// Open one Monte Carlo trial's single path (`DrillTrial(trial index)`).
     DrillTrial(u32),
     /// Open the trial behind a final-balance percentile: 0 = P10, 1 = P50, 2 = P90.

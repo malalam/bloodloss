@@ -36,11 +36,49 @@ pub fn apply(mut s: State, move msg: Msg) {
             s.status = "Loaded the demo plan"
         }
         .Reset => {
-            let p = planner.core.Plan {}
+            // FR-006 reset defaults: fresh minimal plan, keeping the country and theme.
+            let country = s.plan.country
+            let p = planner.core.minimal_plan()
+            p.country = country
             p.name = "My plan"
-            p.members = [planner.core.Member { birth_year: 1986, retirement_age: 65, life_expectancy: 90 }]
             replace_plan(mut s, move p)
-            s.status = "Started a new plan"
+            s.scenario = 1u64
+            s.tab = .Plan
+            s.status = "Started a new plan (country and theme kept)"
+        }
+        .Template(ix) => {
+            let templates = planner.core.templates()
+            if ix < templates.len() {
+                let chosen = templates[ix].clone()
+                let name = chosen.name.clone()
+                replace_plan(mut s, move chosen)
+                s.scenario = 1u64
+                s.tab = .Plan
+                s.status = "Loaded template \"${name}\""
+            }
+        }
+        .ClonePlan => {
+            let copy = s.plan.clone()
+            copy.name = "${copy.name} (copy)"
+            s.plans.push(move copy)
+            s.status = "Saved a copy of the plan"
+        }
+        .OpenPlan(ix) => {
+            if ix < s.plans.len() {
+                let incoming = s.plans[ix].clone()
+                let outgoing = s.plan.clone()
+                s.plans[ix] = move outgoing
+                replace_plan(mut s, move incoming)
+                s.status = "Opened \"${s.plan.name}\""
+            }
+        }
+        .DeletePlan(ix) => {
+            if ix < s.plans.len() {
+                let old = std.mem.take(mut s.plans)
+                s.plans = without(mut old, ix)
+                drop_draft(mut s, "saved.${ix}.name")
+                s.status = "Deleted a saved plan"
+            }
         }
         .Save => s.status = "Saving is available in the desktop app"
         .Load => s.status = "Loading is available in the desktop app"
@@ -231,6 +269,7 @@ fn set_field(mut s: State, key: str, value: str) {
         "debt" => apply_debt(mut s, key, parts, value)
         "asset" => apply_asset(mut s, key, parts, value)
         "rule" => apply_rule(mut s, key, parts, value)
+        "saved" => apply_saved(mut s, key, parts, value)
         _ => {}
     }
     // Only re-project when a compute-affecting value actually changed: label edits and
@@ -267,6 +306,12 @@ fn toggle_field(mut s: State, key: str) {
         }
         "asset" => {
             if ix < s.plan.physical_assets.len() { s.plan.physical_assets[ix].disabled = !s.plan.physical_assets[ix].disabled }
+        }
+        "market" => {
+            match s.plan.glide_path {
+                .Some(_) => s.plan.glide_path = .None
+                .None => s.plan.glide_path = .Some(planner.core.GlidePath { target_bond_percent: 60.0, end_age: 65u8 })
+            }
         }
         "rule" => {
             if ix < s.plan.contribution_rules.len() {
@@ -324,6 +369,13 @@ fn apply_plan(mut s: State, key: str, parts: Vec<str>, text: str) {
         }
         _ => {}
     }
+}
+
+/// Saved-copy fields (FR-002): currently only the name.
+fn apply_saved(mut s: State, key: str, parts: Vec<str>, text: str) {
+    let ix = (parse_uint(parts[1]) ?? std.u64.MAX)
+    if ix >= s.plans.len() { return }
+    if parts[2] == "name" { s.plans[ix].name = text.clone(); clear_error(mut s, key) }
 }
 
 fn apply_spend(mut s: State, key: str, parts: Vec<str>, text: str) {
@@ -394,6 +446,26 @@ fn apply_market(mut s: State, key: str, parts: Vec<str>, text: str) {
         "bond_yield" => match rate_or_err(mut s, key, text, 0.0, 20.0) { .Some(r) => s.plan.market.bond_yield = r, .None => {} }
         "cash_return" => match rate_or_err(mut s, key, text, -20.0, 40.0) { .Some(r) => s.plan.market.cash_return = r, .None => {} }
         "inflation" => match rate_or_err(mut s, key, text, -10.0, 20.0) { .Some(r) => s.plan.market.inflation = r, .None => {} }
+        "glide_target" => match rate_or_err(mut s, key, text, 0.0, 100.0) {
+            .Some(r) => {
+                ensure_glide(mut s)
+                match s.plan.glide_path {
+                    .Some(g) => s.plan.glide_path = .Some(planner.core.GlidePath { target_bond_percent: r * 100.0, end_age: g.end_age }),
+                    .None => {}
+                }
+            }
+            .None => {}
+        }
+        "glide_age" => match int_or_err(mut s, key, text, 30, 110) {
+            .Some(a) => {
+                ensure_glide(mut s)
+                match s.plan.glide_path {
+                    .Some(g) => s.plan.glide_path = .Some(planner.core.GlidePath { target_bond_percent: g.target_bond_percent, end_age: a.to_u8() }),
+                    .None => {}
+                }
+            }
+            .None => {}
+        }
         _ => {}
     }
 }
@@ -1045,4 +1117,11 @@ fn del_member(mut s: State, i: u64) {
     s.plan.members = without(mut old, i)
     drop_feedback(mut s)
     recompute(mut s)
+}
+
+fn ensure_glide(mut s: State) {
+    match s.plan.glide_path {
+        .Some(_) => {}
+        .None => s.plan.glide_path = .Some(planner.core.GlidePath { target_bond_percent: 60.0, end_age: 65u8 })
+    }
 }

@@ -243,10 +243,18 @@ test "load demo and reset replace the plan and clear feedback" {
     let s = initial_state()
     apply(mut s, .Set("plan.name".clone(), "Mine".clone()))
     apply(mut s, .Set("plan.start_year".clone(), "bad".clone()))
+    apply(mut s, .Theme)
+    apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    let dark_before = s.dark
     apply(mut s, .Reset)
     assert s.plan.name == "My plan"
-    assert s.plan.accounts.len() == 0u64
+    assert s.plan.accounts.len() == 1u64
+    assert s.plan.members.len() == 1u64
     assert s.errors.len() == 0u64 && s.drafts.len() == 0u64
+    // reset keeps country and theme, resets the view-only scenario
+    assert s.plan.country is .Ca
+    assert s.dark == dark_before
+    assert s.scenario == 1u64
     apply(mut s, .LoadDemo)
     assert s.plan.name == "Demo plan"
     assert s.plan.accounts.len() == 4u64
@@ -741,4 +749,92 @@ test "results chrome stamps the run: nominal dollars, rules id, scenario, mode" 
     assert scenario_name(s.scenario) == "Conservative"
     apply(mut s, .Set("plan.country".clone(), "1".clone()))
     assert s.projection.context.rules_id == "ca-2026.v1"
+}
+
+test "templates picker, clone plan, rename, open and delete (FR-006, FR-140, FR-002)" {
+    let s = initial_state()
+    apply(mut s, .Template(1u64))
+    assert s.plan.name != "Minimal plan"
+    assert s.has_projection
+    assert s.plan.spending.mode is .Amount
+    apply(mut s, .Template(2u64))
+    assert s.plan.name == "Minimal plan"
+    apply(mut s, .Template(9u64))
+    assert s.plan.name == "Minimal plan"
+    apply(mut s, .Template(0u64))
+    assert s.plan.accounts.len() == 4u64
+    // clone active plan into the plans list
+    assert s.plans.len() == 0u64
+    apply(mut s, .ClonePlan)
+    assert s.plans.len() == 1u64
+    assert s.plans[0u64].name == "Demo plan (copy)"
+    // rename the saved copy
+    apply(mut s, .Set("saved.0.name".clone(), "Retire at 60".clone()))
+    assert s.plans[0u64].name == "Retire at 60"
+    // edit the active plan, then open the copy: active and slot swap
+    apply(mut s, .Set("plan.name".clone(), "Active plan".clone()))
+    apply(mut s, .OpenPlan(0u64))
+    assert s.plan.name == "Retire at 60"
+    assert s.plans[0u64].name == "Active plan"
+    assert s.has_projection
+    // delete the saved copy
+    apply(mut s, .DeletePlan(0u64))
+    assert s.plans.len() == 0u64
+    apply(mut s, .OpenPlan(5u64))
+    assert s.plan.name == "Retire at 60"
+    // the plans bar renders with template buttons and a saved row
+    apply(mut s, .ClonePlan)
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(bar) = scene.rect_of(ui.key("root").child("main").child("body").child("split").child("inputs").child("plans_bar")) else { assert false; return }
+    assert bar.h > 40.0
+}
+
+test "bond glide path toggle and fields (FR-029)" {
+    let s = demo_state()
+    assert s.plan.glide_path is .None
+    apply(mut s, .Toggle("market.glide".clone()))
+    match s.plan.glide_path {
+        .Some(g) => {
+            assert g.target_bond_percent == 60.0
+            assert g.end_age == 65u8
+        }
+        .None => assert false
+    }
+    apply(mut s, .Set("market.glide_target".clone(), "80".clone()))
+    apply(mut s, .Set("market.glide_age".clone(), "70".clone()))
+    match s.plan.glide_path {
+        .Some(g) => {
+            assert std.f64.abs(g.target_bond_percent - 80.0) < 1e-9
+            assert g.end_age == 70u8
+        }
+        .None => assert false
+    }
+    assert s.has_projection
+    apply(mut s, .Set("market.glide_age".clone(), "10".clone()))
+    assert error_of(s, "market.glide_age") != ""
+    apply(mut s, .Toggle("market.glide".clone()))
+    assert s.plan.glide_path is .None
+}
+
+test "Escape closes the explain and import dialogs" {
+    let s = demo_state()
+    s.explain = .Some(0u64)
+    let shell = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    scene.input_with(mut s, .Key { key: ui.KeyIn.Escape, mods: ui.Mods {} }, draw, web_on)
+    assert s.explain is .None
+    let t = demo_state()
+    stage_import(mut t, encode_plan(planner.core.minimal_plan()))
+    assert t.pending is .Some(_)
+    let scene2 = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene2.prefer(.Instant)
+    let _ = scene2.step_with(t, mut shell, ui.OutlineText {}, draw)
+    scene2.input_with(mut t, .Key { key: ui.KeyIn.Escape, mods: ui.Mods {} }, draw, web_on)
+    assert t.pending is .None
+    assert t.plan.accounts.len() == 4u64
 }

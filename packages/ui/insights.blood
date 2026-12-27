@@ -312,6 +312,7 @@ fn draw_explain_dialog(s: State, k: u64, mut v: ui.View<Msg>, dark: bool, tk: ui
     })
     let e = explain_metric(s, k)
     v.col("explain_backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center, style: scrim }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.ExplainClose)
         v.col("explain_dialog", ui.Box { w: .Fixed { pt: 600.0 }, h: .Hug, gap: 8.0, style: card }) { mut v =>
             v.label_styled(e.title, st_title(mut v, dark))
             v.label_styled(e.value, st_metric(mut v, dark))
