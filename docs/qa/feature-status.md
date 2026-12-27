@@ -117,10 +117,7 @@ QA tests that pass today:
 |---|---|---|---|---|
 | D1 | thing1 (engine) | medium (numeric drift, wrong phase) | **resolved** (engine 0.2.0) | Annual Amount-mode spending, salary, expense streams and DollarAmount rules were divided by 12 and rounded per month ($20,000/yr became $20,000.04/yr) and a 12–20c residual shortfall flipped the phase to Bankrupt. QA position: annual totals must reconcile exactly. Engine now uses `monthly_slice(annual, month)` so the 12 postings sum to the annual figure; zero-return-savings-drawdown, retirement-spend-down-order and shortfall-bankruptcy pass at tolerance 0. |
 | D7 | thing1 + architect + lead | low (definition) | **resolved** (engine 0.2.0) | `analyze.success` required `final_balance > 0`, so a plan that funded every year and ended at exactly $0 was reported as failure. Now `success = reached retirement && total_shortfall == 0` (see the engine comment); the zero-return-savings-drawdown and retirement-spend-down-order fixtures pin success = true with a zero final balance. |
-| D5 | lead + architect | low (definition) | **resolved** (engine 16da60e) | `YearRow.contributions_cents` = employee + employer + leftover routed to savings through the leftover rule at year end (after the tax reserve paid the tax): employer-match pins 8,838,000c/yr (= 10,000 + 7,000 + 71,380) and lifetime 44,190,000c = the 2030 total balance; single-401k growth pins 2,555,000c/yr (200,000 deferral + 2,355,000 net surplus). The definition is now stated in the engine comments and in the fixtures. |
-| D2 | lead + core + engine | — | **resolved** (core 43f0ec6) | Percent convention: `flat_salary_percent` / `MatchTier.up_to_salary_percent` are percent points (3.0 = 3%), documented in the model; `demo_us` aligned. |
-| D3 | lead (core) | — | **resolved** (core 43f0ec6) | `validate` allows an already-retired plan (retirement_age at or below the current age); only `retirement_age > life_expectancy` is an error. |
-| D4 | lead (core) | — | **resolved** (core 43f0ec6) | Recurring income/expense may leave `end` empty (= lifelong). |
+| D5 | architect (decided) | low (definition) | **resolved — decision recorded in DECISIONS.md / ARCHITECTURE.md** | `YearRow.contributions_cents` stays "total deposits into accounts" = employee rule contributions + employer contributions + surplus saved via leftover Save, including RMD proceeds rerouted to the Extra savings bucket. It is an *account inflows / contributions+savings* aggregate, NOT qualified or statutory retirement-plan contributions: `AccountYear.employer_cents` stays separate, statutory limit checks use eligible employee contributions only, and UI/methodology label/explain the aggregate. No oracle change: employer-match pins 8,838,000c/yr (= 10,000 employee + 7,000 employer + 71,380 saved) and lifetime 44,190,000c; rmd / rmd-with-returns pin RMD proceeds counted as contributions (813,008c ... 2,674,578c); single-401k growth pins 2,555,000c/yr (200,000 deferral + 2,355,000 saved). |
 | D6 | thing1 (engine) | info | note | `withdrawal_start_age` is not enforced (by design per current engine notes); the `rmd` fixture deliberately sets 80 on the IRA to prove an RMD is still due at 75 (FR-074/FR-076). |
 
 ## Fixtures (`fixtures/`)
@@ -162,8 +159,10 @@ delegates to it, so the CLI, the UI and the QA fixtures read the same numbers. D
 (see D7); portfolio at retirement = closing balance of the last accumulation year, or the plan's
 opening portfolio when retirement starts with the plan; bankruptcy age = age of the first Bankrupt
 row; lifetime taxes/penalties = sums of row taxes; lifetime growth = sum of AccountYear growth;
-lifetime contributions = sum of row `contributions_cents` (employee + employer + leftover saved,
-see D5); lifetime withdrawals = sum of row `withdrawals_cents`; retirement spending = sum of
+lifetime contributions = sum of row `contributions_cents` — total deposits into accounts: employee
+rule contributions + employer + surplus saved via leftover Save (RMD proceeds rerouted to Extra
+savings included), not statutory retirement-plan contributions (D5 decision); lifetime
+withdrawals = sum of row `withdrawals_cents`; retirement spending = sum of
 `spending_target_cents` over every non-Accumulation row (Bankrupt rows included).
 
 CLI boundary (architect's review): `packages/cli/lib.blood` is pure (argv parsing, formatting,
@@ -238,7 +237,7 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-079 | P2 | Roth conversions: user-entered conversions and strategy modes (bracket-fill to top of a chosen bracket, fixed … | ⬜ not started | P2 Roth conversions. |
 | FR-080 | P1 | Portfolio sufficiency: (a) show "portfolio at retirement / portfolio today" with real equivalent and … | ◐ partial | planner.cli metrics = planner.engine.analyze: portfolio at retirement, final balance (+ today's dollars), success, bankruptcy age, retirement spending (funded Retirement rows) verified against the hand-worked sample and all 10 fixtures; portfolio-needed / sustainable-withdrawal / per-account depletion not started. |
 | FR-081 | P0 | Sequencing/ordering of phases: phase each year is Accumulation / Retirement / Bankrupt (sticky SWR … | ✅ verified | phases verified: Accumulation -> Retirement at age 40/65 in fixtures; Bankrupt from the first short year (shortfall-bankruptcy 2028 age 67). |
-| FR-082 | P0 | Excess income / surplus handling: repay prior shortfall from surplus first, then contribute per contribution … | ◐ partial | leftover Save verified (rmd, employer-match, single-401k growth) and leftover Spend (unpaid-tax-residual, short-return-path); shortfall carry repaid from later surplus not QA-verified. |
+| FR-082 | P0 | Excess income / surplus handling: repay prior shortfall from surplus first, then contribute per contribution … | ◐ partial | leftover Save verified (rmd, rmd-with-returns, employer-match, single-401k growth) and leftover Spend (unpaid-tax-residual, short-return-path); leftover at year end comes from the tax reserve after tax is paid; leftover-saved amounts count in contributions_cents per the D5 decision; shortfall carry repaid from later surplus not QA-verified. |
 | FR-090 | P0 | Federal ordinary income tax from versioned, citable bracket tables by filing status (Single, MFJ, HOH), … | ✅ verified | independent QA oracles pass: 2026 single brackets at 10%/12% boundaries (taxable 1,240,000 -> 124,000; 1,241,000 -> 124,120 with marginal 0.12); settle case $20,000 ordinary + $30,000 SS -> 92,500 tax; employer-match fixture pins tax of 1,862,000/yr through the engine (income tax 1,097,000 + FICA). |
 | FR-091 | P0 | Standard deduction (by filing status, indexed) applied before brackets, greedily to ordinary income then … | ✅ verified | oracle: 2026 standard deduction Single 16,100 / MFJ 32,200 / HOH 24,150; applied before brackets in the settle oracle; zero-tax results in capital-gains-basis and rmd rely on it. |
 | FR-092 | P2 | Itemized deductions (P2): mortgage interest, SALT cap, charitable, medical above AGI floor; `max(standard, … | ⬜ not started | P2. |
@@ -326,6 +325,6 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 - [x] D1 fixed (engine 0.2.0 monthly_slice) -> `blood test packages/qa`: 24 passed, 0 failed.
 - [x] D7 decided -> `analyze.success = reached && no shortfall`; zero-return-savings-drawdown / retirement-spend-down-order pin success = true at $0 final.
 - [x] convergence test un-skipped (project_fixed_detailed settlement notes) -> passes over all 10 fixtures.
-- [ ] D5 decided -> align `contributions_cents` / `lifetime_contributions` and the employer-match fixture.
+- [x] D5 decided by architect: contributions_cents = total deposits to accounts (employee + employer + leftover Save, RMD reroutes included); employer-match / rmd / rmd-with-returns / single-401k fixtures already pin it, no oracle change.
 - [x] smoke build `packages/ui`, `apps/native`, `apps/web` + headless UI tests (28 passed on 5d9d5ac) — done; interactive/visual walkthrough still open.
 - [x] Monte Carlo: QA seeded-MC invariants + `planner.cli mc` (summary and `--json`) — done (25 QA tests, 33 CLI tests, 0 skipped).
