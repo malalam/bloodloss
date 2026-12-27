@@ -22,16 +22,21 @@ on verification, QA's record wins. QA snapshot merged: `5d9d5ac` (193 passed; cl
 headless; 10 fixtures; D1–D5, D7 resolved; D6 info note; native 2,333,709 B, wasm 1,615,885 B;
 perf 0.12 s single / 0.79 s 500 MC runs).
 
-Last updated: commit `f79a729` (engine `16da60e` / `c288870`, 0.2.0; `us-federal-2026.v1`,
-`ca-2026.v1`; UI `5d9d5ac`, CLI `278ed7d`). `blood check` ok; **`blood test` 193 picked → 193
-passed, 0 failed, 0 skipped**.
+Last updated: commit `358ebce` (engine `16da60e` / `c288870`, 0.2.0; `us-federal-2026.v1`,
+`ca-2026.v1`; UI `5d9d5ac`, CLI `278ed7d`; QA Canada oracles 358ebce). `blood check` ok;
+**`blood test` 201 picked → 201 passed, 0 failed, 0 skipped**.
 
-**Canada status (lead 2026-12-27):** `planner.ca` is implemented (24 tests: federal + 13
-provinces/territories, CPP/OAS, RRIF minimums, limits; `ca-2026.v1`) and **thing1 is integrating
-it into the engine now** — until that lands the engine still rejects `country = Ca`
-(`unsupported-country:ca`) and FR-110…117 / FR-075 rows say so. `docs/methodology.md` §11
-documents the implemented rules. UI redesign by thing3 is in progress — `docs/user-guide.md`
-will be refreshed after thing3's before/after notes.
+**Canada status (lead 2026-12-27):** `planner.ca` is implemented (24 owner tests: federal + 13
+provinces/territories, CPP/OAS, RRIF minimums, limits; `ca-2026.v1`) and **QA added independent
+Canada rule oracles in `358ebce`** (`fixtures/ca-tax/cases.json` with arithmetic + CRA/ESDC
+sources: federal brackets + BPA, Ontario surtax tiers + health premium, Quebec abatement, couple
+even-split, CPP early/late, OAS deferral/75+/clawback, RRIF minimums, 2026 limits). **thing1 is
+integrating `planner.ca` into the engine now** — until that lands the engine still rejects
+`country = Ca` (`unsupported-country:ca`) and FR-072 / FR-110…117 / FR-075 engine columns say so.
+`docs/methodology.md` §11 documents the implemented rules. The QA verdict column for these CA FRs
+still shows `⬜ not started` from QA's `5d9d5ac` snapshot — it will flip when thing4 refreshes
+`docs/qa/feature-status.md` for the `358ebce` oracles. UI redesign by thing3 is in progress —
+`docs/user-guide.md` will be refreshed after thing3's before/after notes.
 
 **Persistence scope — DECIDED: browser persistence DEFERRED, native-only for now** (lead,
 2026-12-27; architect `18f7baf`): D-008 reads "native local PlanStore is in M0; browser
