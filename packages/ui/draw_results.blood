@@ -5,11 +5,12 @@ namespace planner.ui
 pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
     let _ = tk
     v.scroll("results", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
-        draw_metric_cards(s, mut v, dark)
-        draw_plan_issues(s, mut v, dark)
         if !s.has_projection {
-            draw_empty_projection(mut v, dark)
+            draw_empty_projection(s, mut v, dark)
+            draw_plan_issues(s, mut v, dark)
         } else {
+            draw_metric_cards(s, mut v, dark)
+            draw_plan_issues(s, mut v, dark)
             let w = full_chart_width(vp)
             draw_portfolio_chart(s, mut v, dark, w)
             draw_cashflow_chart(s, mut v, dark, w)
@@ -387,7 +388,7 @@ pub fn draw_methodology_tab(s: State, mut v: ui.View<Msg>, dark: bool) {
             bullet(mut v, "m2", "Contributions follow your rules in rank order. A fixed amount is contributed in monthly increments, a percent-of-surplus rule takes that share of what is left after earlier rules, and an employer formula adds its flat share plus its match tiers (capped when you set a cap).", dark)
             bullet(mut v, "m3", "In retirement, withdrawals follow the engine's withdrawal order; Social Security, pensions and other income streams pay from their start time points, growing or staying flat according to the inflation switch.", dark)
             bullet(mut v, "m4", "Spending is either a withdrawal rate applied to the portfolio at retirement, or an annual amount in today's dollars (with optional age-based steps) grossed up for tax.", dark)
-            bullet(mut v, "m4b", "This build projects fixed returns only: one deterministic path from the market assumptions. Stochastic, historical and Monte Carlo modes are not offered in the UI yet.", dark)
+            bullet(mut v, "m4b", "This screen shows the deterministic fixed-return projection from the market assumptions. The engine can also run Monte Carlo and stochastic projections (CLI), and plans that ask for historical backtests or Canadian rules are rejected with a message instead of simulated.", dark)
             bullet(mut v, "m5", "Early-withdrawal penalties, RMDs and contribution limits come from the year-versioned United States federal rule tables (planner.us); every tax year cites its source year. Canadian rules are not in this build.", dark)
             v.label_styled("Dollars and rates", st_h2(mut v, dark))
             bullet(mut v, "m6", "The ledger is nominal: figures include inflation. Headline cards show compact nominal values; the currency symbol is ${sym}.", dark)
@@ -400,7 +401,7 @@ pub fn draw_methodology_tab(s: State, mut v: ui.View<Msg>, dark: bool) {
             }
             para(mut v, "m8", runline, dark)
             para(mut v, "m9", "Headline cards and totals come from planner.engine.analyze(plan, projection); the Plan check list comes from planner.core.validate(plan). The UI adds up no financial figures of its own.", dark)
-            para(mut v, "m10", "Not modelled in this build: Canadian rules, state-by-state tax detail beyond the flat state rate, estate and gift tax, AMT, and stochastic / historical / Monte Carlo returns.", dark)
+            para(mut v, "m10", "Not modelled in this build: Canadian rules (rejected with a message), historical return data, state-by-state tax detail beyond the flat state rate, estate and gift tax, and AMT.", dark)
         }
     }
 }

@@ -28,6 +28,8 @@ pub struct State {
     pub metrics: planner.core.Metrics = planner.core.Metrics {}
     /// Plan-level findings from `planner.core.validate` (shown as the Plan check list).
     pub issues: Vec<planner.core.Issue> = []
+    /// Why the engine cannot project this plan (planner.engine.unsupported_reason), "" when it can.
+    pub blocked: str = ""
     pub has_projection: bool = false
     /// A decoded plan waiting for the user to confirm the import preview.
     pub pending: Option<planner.core.Plan> = .None
@@ -83,11 +85,23 @@ pub fn initial_state() -> State {
 /// Recompute the projection, headline metrics and plan check after any plan change. The
 /// projection and metrics come from `planner.engine`; the UI never computes financial figures.
 pub fn recompute(mut s: State) {
-    let p = planner.engine.project_fixed(s.plan)
-    s.has_projection = p.rows.len() > 0
-    s.projection = move p
-    s.metrics = planner.engine.analyze(s.plan, s.projection)
     s.issues = planner.core.validate(s.plan)
+    match planner.engine.unsupported_reason(s.plan) {
+        .Some(why) => {
+            // Rejected plan: no rows, no metrics. The screens show `blocked` instead of a table.
+            s.blocked = why
+            s.projection = planner.core.Projection {}
+            s.metrics = planner.core.Metrics {}
+            s.has_projection = false
+        }
+        .None => {
+            s.blocked = ""
+            let p = planner.engine.project_fixed(s.plan)
+            s.has_projection = p.rows.len() > 0
+            s.projection = move p
+            s.metrics = planner.engine.analyze(s.plan, s.projection)
+        }
+    }
 }
 
 /// Decode plan text and put it behind the import preview. Nothing is replaced until the user

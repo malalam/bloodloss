@@ -112,7 +112,7 @@ fn draw_summary_column(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.
     draw_metric_cards(s, mut v, dark)
     draw_plan_issues(s, mut v, dark)
     if !s.has_projection {
-        draw_empty_projection(mut v, dark)
+        draw_empty_projection(s, mut v, dark)
         return
     }
     let w = summary_chart_width(vp)
@@ -122,7 +122,16 @@ fn draw_summary_column(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.
     let _ = tk
 }
 
-fn draw_empty_projection(mut v: ui.View<Msg>, dark: bool) {
+fn draw_empty_projection(s: State, mut v: ui.View<Msg>, dark: bool) {
+    if !s.blocked.is_empty() {
+        let st = st_card(mut v, dark)
+        v.col("blocked", ui.Box { style: st, gap: 6.0 }) { mut v =>
+            v.label_styled("This plan cannot be projected in this build", st_h2(mut v, dark))
+            v.label_styled(s.blocked, st_warn(mut v, dark))
+            v.label_styled("Nothing was simulated. Fix the plan (country, simulation mode) and the projection will run again.", st_muted(mut v, dark))
+        }
+        return
+    }
     v.col("empty", ui.Box { style: st_card(mut v, dark), gap: 6.0 }) { mut v =>
         v.label_styled("No projection yet", st_h2(mut v, dark))
         v.label_styled("The projection engine returned no rows for this plan. Check the timeline and accounts, then edit any field to recompute.", st_body(mut v, dark))

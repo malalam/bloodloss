@@ -216,7 +216,7 @@ fn set_field(mut s: State, key: str, value: str) {
     }
     // Only re-project when a compute-affecting value actually changed: label edits and
     // rejected edits leave the projection and metrics alone.
-    let cosmetic = key == "plan.name" || key == "plan.country"
+    let cosmetic = key == "plan.name"
     if !cosmetic && error_of(s, key) == "" { recompute(mut s) }
 }
 

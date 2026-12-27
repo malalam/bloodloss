@@ -515,7 +515,7 @@ fn tax_sim_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) 
         }
         v.col("sim_note", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
             v.label_styled("Simulation mode", st_field_label(mut v, dark))
-            v.label_styled("Fixed returns — this build runs only the deterministic fixed-return projection. Monte Carlo and historical backtest modes are not offered yet.", st_muted(mut v, dark))
+            v.label_styled("Fixed returns — this screen projects the deterministic fixed-return path. Historical backtest modes are not available in this build.", st_muted(mut v, dark))
         }
     }
 }

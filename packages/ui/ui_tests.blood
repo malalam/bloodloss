@@ -340,3 +340,36 @@ test "a plan with no rows shows the empty projection note on the results tab" {
     let .Some(note) = scene.rect_of(ui.key("root").child("main").child("body").child("results").child("empty")) else { assert false; return }
     assert note.h > 20.0
 }
+
+test "a rejected plan shows the blocked message instead of a results table" {
+    let s = demo_state()
+    assert s.blocked == "" && s.has_projection
+    apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    assert s.blocked != ""
+    assert !s.has_projection
+    assert s.projection.rows.len() == 0u64
+    assert s.metrics.final_balance_cents == 0
+    s.tab = .Results
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(card) = scene.rect_of(ui.key("root").child("main").child("body").child("results").child("blocked")) else { assert false; return }
+    assert card.h > 20.0
+    apply(mut s, .Set("plan.country".clone(), "0".clone()))
+    assert s.blocked == ""
+    assert s.has_projection
+}
+
+test "a plan asking for historical returns is rejected visibly and recovers" {
+    let s = demo_state()
+    s.plan.simulation.mode = .HistoricalReturns
+    recompute(mut s)
+    assert s.blocked != ""
+    assert !s.has_projection
+    assert s.projection.rows.len() == 0u64
+    s.plan.simulation.mode = .FixedReturns
+    recompute(mut s)
+    assert s.blocked == ""
+    assert s.has_projection
+}
