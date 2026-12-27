@@ -38,8 +38,8 @@ FINAL snapshot at `a7a0747` + QA commits (CLI country-aware CSV labels; 13-provi
 | Suite | Result |
 |---|---|
 | `blood check` (workspace) | ok |
-| `blood test` (whole workspace) | 350 picked · **350 passed · 0 failed · 0 skipped** |
-| `blood test packages/cli` | 34 passed, 0 failed |
+| `blood test` (whole workspace) | 352 picked · **352 passed · 0 failed · 0 skipped** |
+| `blood test packages/cli` | 36 passed, 0 failed |
 | `blood test packages/qa` | 80 passed, 0 failed, 0 skipped |
 | `blood test packages/ui` (headless UI, thing3) | 52 passed, 0 failed |
 | `blood run planner.cli.main -- run fixtures/zero-return-savings-drawdown/plan.json` | exact: 5 rows, $20,000/yr, balances 80k/60k/40k/20k/0, success yes |
@@ -282,7 +282,8 @@ the oracle tests in the same file: `fixtures/ss-taxation` (US) and `fixtures/ca-
 |---|---|
 | `example` | cli test + manual: prints `planner.core.demo_us()` pretty JSON (valid, age 35, 401k + Roth IRA + taxable + savings, salary, expenses, retirement 65, life 90) |
 | `validate <plan.json>` | cli tests (valid example; duplicate id; schema_version 2; broken JSON; life-expectancy cross-check) + manual |
-| `run <plan.json>` (text) | cli tests: header, start/retirement/end line, rules line, exact yearly table columns, metrics lines; manual end-to-end on every fixture |
+| `run <plan.json>` (text) | cli tests: header, start/retirement/end line, rules line (incl. `scenario <label>`), exact yearly table columns, metrics lines; manual end-to-end on every fixture |
+| `--scenario conservative\|expected\|optimistic` (on `run` and `export-csv`, default expected) | cli tests: parse (default / each value / case-tolerant first letter), unknown or missing value → usage error exit 2; `with_default_scenario` applied to a copy before projecting (Conservative final < Expected < Optimistic on the demo plan); text header says `scenario <label>`; CSV metadata line `# scenario: <label>`; `export-csv --scenario` equals `run --csv --scenario`; manual: `run … --scenario conservative`, `export-csv … --scenario conservative` |
 | `run <plan.json> --json` | cli test: output decodes back as `planner.core.Projection` |
 | `run <plan.json> --csv` | cli test: BOM + header + metadata block |
 | `export-csv <plan.json> <out.csv>` | cli test (same text as `run --csv`); manual: writes file, prints `wrote <path>` |
@@ -409,7 +410,7 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-121 | P0 (fixed) / P1 (MC + historical) | Return providers (pluggable): (a) fixed/deterministic; (b) stochastic seeded — per-asset volatilities, … | ✅ verified | (a) fixed/deterministic verified by fixtures + determinism invariant; (b) seeded stochastic verified (project_stochastic repeats per seed/trial, differs across trials, Philox raw-word vectors in engine tests); (c) historical backtest rejected visibly (no licensed dataset in this build) — as scoped. |
 | FR-122 | P1 | Simulation modes: fixed returns · single stochastic · single historical · Monte Carlo stochastic · Monte … | ✅ verified | mode dispatch verified: FixedReturns -> project_fixed; StochasticReturns -> project_single / project_stochastic trial 0; MonteCarloStochastic -> project_many (25 QA/CLI checks); mismatched entry points rejected with tags; historical modes rejected (data pending). |
 | FR-123 | P1 | Deterministic RNG contract: engine-independent, seeded, versioned generator; path identity independent of … | ◐ partial | Philox4x32-10 contract + raw-word vectors live in packages/engine/rng.blood / mc_tests; QA verifies the observable consequence (same seed -> byte-identical MultiSummary, different seed -> different, same (seed, trial) -> identical projection); raw-word parity re-check by QA pending. |
-| FR-124 | P1 | Return scenarios (Conservative / Expected / Optimistic): shift every return by configurable spreads (default … | ◐ partial | planner.engine.with_return_scenario / scenario_shift / scenario_label verified by a QA test: Conservative -2 pts (stock 5%, bond 2% with bond_yield capped at the shifted return, cash 1%, inflation unchanged), Optimistic +2 pts, Expected unchanged, -99% return floor and 0 yields at an extreme spread, caller plan untouched, Conservative vs Optimistic outcomes differ. UI scenario switch and export provenance stamping not verified. |
+| FR-124 | P1 | Return scenarios (Conservative / Expected / Optimistic): shift every return by configurable spreads (default … | ✅ verified | verified: engine (with_return_scenario / with_default_scenario / project_scenario / scenario_shift / scenario_label: Conservative -2 pts with bond_yield capped, Optimistic +2 pts, Expected unchanged, -99% floor, caller plan untouched; project_scenario(.Expected) == project_single; Conservative <= Expected <= Optimistic), CLI (--scenario conservative/expected/optimistic on run text/--json/--csv and export-csv; header line `scenario <label>`; CSV metadata `# scenario: <label>`; unknown value exit 2), UI (scenario switch + footer stamp, headless tests). |
 | FR-125 | P1 | Parallel execution: run Monte Carlo chunks in a worker pool (cores − 1), merge in a worker, progress count, … | ⏸ deferred | deferred by decision: the sequential project_many is deterministic and runs 500 simulations in ~0.8 s including process start (measured), so worker-pool parallelism and cancellation are an accepted limitation for now. |
 | FR-126 | P2 | Editable volatility/correlation assumptions (the references hard-code them). | ⬜ not started | P2. |
 | FR-130 | P0 | Single-run key metrics: success, retirement age, years to retirement, portfolio at retirement, final … | ◐ partial | planner.cli.metrics_of delegates to planner.engine.analyze and is verified against the hand-worked sample and pinned by all 10 fixtures (retirement age, years to retirement, portfolio at retirement, final balance, bankruptcy age, lifetime taxes/penalties/growth/contributions/withdrawals, shortfall, retirement spending); required portfolio / sustainable withdrawal not started. |
@@ -468,7 +469,7 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
     non-zero capital-gains inclusion fixture, CA indexation at inflation > 0, a mid-horizon
     CPP/OAS start age, and a full CA projection for provinces other than Ontario (only the
     first-year tax is compared per province).
-14. FR-124 scenarios: engine functions verified; UI switch + footer stamp exist (headless UI tests),
+14. FR-124 scenarios: engine functions, the CLI --scenario flag and the CSV/header scenario label are verified; UI switch + footer stamp exist (headless UI tests),
     not walked through. FR-048: row fields verified; UI columns exist (headless tests).
 15. Not yet QA-verified despite landing: FR-104/045 engine opt-in Medicare premiums + ACA credit
     (98bb41a; rule-level oracles exist), US catch-up/HSA/415(c) limit tables, UI interactive flows

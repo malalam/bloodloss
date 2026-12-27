@@ -20,8 +20,8 @@ pub enum Invocation {
     Version,
     Example,
     Validate { path: str },
-    Run { path: str, format: Format },
-    ExportCsv { path: str, out_path: str },
+    Run { path: str, format: Format, scenario: planner.engine.ReturnScenario },
+    ExportCsv { path: str, out_path: str, scenario: planner.engine.ReturnScenario },
     Mc { path: str, sims: Option<u32>, seed: Option<u64>, json: bool },
     Usage { message: str },
 }
@@ -44,11 +44,17 @@ pub fn usage_text() -> str {
     s.push("                                        (age 35, 401k + Roth IRA + taxable, salary,\n")
     s.push("                                        expenses, retirement 65, life expectancy 90)\n")
     s.push("  validate <plan.json>                  Check a plan document; lists every problem found\n")
-    s.push("  run <plan.json> [--json | --csv]      Run the fixed-return projection and print a\n")
-    s.push("                                        summary, yearly table and metrics\n")
+    s.push("  run <plan.json> [--json | --csv] [--scenario S]\n")
+    s.push("                                        Run the projection and print a summary, yearly\n")
+    s.push("                                        table and metrics\n")
     s.push("                                          --json   print the Projection as JSON instead\n")
     s.push("                                          --csv    print the yearly rows as CSV instead\n")
-    s.push("  export-csv <plan.json> <out.csv>      Write the yearly rows CSV to a file\n")
+    s.push("                                          --scenario S  return scenario applied to the\n")
+    s.push("                                                    plan's return assumptions before the\n")
+    s.push("                                                    projection: conservative | expected |\n")
+    s.push("                                                    optimistic (default expected)\n")
+    s.push("  export-csv <plan.json> <out.csv> [--scenario S]\n")
+    s.push("                                        Write the yearly rows CSV to a file\n")
     s.push("  mc <plan.json> [--sims N] [--seed S] [--json]\n")
     s.push("                                        Seeded Monte Carlo: probability of success,\n")
     s.push("                                        percentiles, bankruptcy and tax-residual stats\n")
@@ -87,41 +93,82 @@ priv fn parse_validate_args(rest: Vec<str>) -> Invocation {
     .Validate { path: p }
 }
 
+/// Parse a --scenario value: conservative | expected | optimistic (case-insensitive first letter
+/// accepted too). Unknown values are rejected by the callers as a usage error (exit 2).
+pub fn parse_scenario(value: str) -> Option<planner.engine.ReturnScenario> {
+    if value == "conservative" || value == "Conservative" { return .Some(.Conservative) }
+    if value == "expected" || value == "Expected" { return .Some(.Expected) }
+    if value == "optimistic" || value == "Optimistic" { return .Some(.Optimistic) }
+    .None
+}
+
 priv fn parse_run_args(rest: Vec<str>) -> Invocation {
-    if rest.len() == 0 { return .Usage { message: "run needs a plan file: planner.cli run <plan.json> [--json | --csv]" } }
+    if rest.len() == 0 { return .Usage { message: "run needs a plan file: planner.cli run <plan.json> [--json | --csv] [--scenario conservative|expected|optimistic]" } }
     let path = ""
     let has_path = false
     let format = Format.Text
     let chose = false
-    for a in rest {
+    let scenario = planner.engine.ReturnScenario.Expected
+    loop (i: u64 = 0) {
+        if i >= rest.len() { break }
+        let a = rest[i].clone()
         if a == "--json" || a == "--csv" {
             let want = if a == "--json" { Format.Json } else { Format.Csv }
             if chose && format != want { return .Usage { message: "choose one output format: --json or --csv" } }
             format = want
             chose = true
-        } else if a.starts_with("-") {
-            return .Usage { message: "unknown option for run: $a" }
-        } else if has_path {
-            return .Usage { message: "run takes one plan file" }
-        } else {
-            path = a.clone()
-            has_path = true
+            continue(i + 1)
         }
+        if a == "--scenario" {
+            if i + 1 >= rest.len() { return .Usage { message: "--scenario needs a value: conservative, expected or optimistic" } }
+            let raw = rest[i + 1].clone()
+            let pick = parse_scenario(raw)
+            if pick is .Some(sc) {
+                scenario = sc
+            } else {
+                let shown = rest[i + 1].clone()
+                return .Usage { message: "--scenario must be conservative, expected or optimistic, got $shown" }
+            }
+            continue(i + 2)
+        }
+        if a.starts_with("-") {
+            return .Usage { message: "unknown option for run: $a" }
+        }
+        if has_path { return .Usage { message: "run takes one plan file" } }
+        path = a.clone()
+        has_path = true
+        continue(i + 1)
     }
-    if !has_path { return .Usage { message: "run needs a plan file: planner.cli run <plan.json> [--json | --csv]" } }
-    .Run { path, format }
+    if !has_path { return .Usage { message: "run needs a plan file: planner.cli run <plan.json> [--json | --csv] [--scenario conservative|expected|optimistic]" } }
+    .Run { path, format, scenario }
 }
 
 priv fn parse_export_args(rest: Vec<str>) -> Invocation {
     let positional: Vec<str> = []
-    for a in rest {
-        if a.starts_with("-") { return .Usage { message: "export-csv takes no options, got $a" } }
+    let scenario = planner.engine.ReturnScenario.Expected
+    loop (i: u64 = 0) {
+        if i >= rest.len() { break }
+        let a = rest[i].clone()
+        if a == "--scenario" {
+            if i + 1 >= rest.len() { return .Usage { message: "--scenario needs a value: conservative, expected or optimistic" } }
+            let raw = rest[i + 1].clone()
+            let pick = parse_scenario(raw)
+            if pick is .Some(sc) {
+                scenario = sc
+            } else {
+                let shown = rest[i + 1].clone()
+                return .Usage { message: "--scenario must be conservative, expected or optimistic, got $shown" }
+            }
+            continue(i + 2)
+        }
+        if a.starts_with("-") { return .Usage { message: "export-csv takes no options other than --scenario, got $a" } }
         positional.push(a.clone())
+        continue(i + 1)
     }
     if positional.len() != 2 {
-        return .Usage { message: "export-csv needs a plan file and an output path: planner.cli export-csv <plan.json> <out.csv>" }
+        return .Usage { message: "export-csv needs a plan file and an output path: planner.cli export-csv <plan.json> <out.csv> [--scenario conservative|expected|optimistic]" }
     }
-    .ExportCsv { path: positional[0].clone(), out_path: positional[1].clone() }
+    .ExportCsv { path: positional[0].clone(), out_path: positional[1].clone(), scenario }
 }
 
 priv fn parse_mc_args(rest: Vec<str>) -> Invocation {
@@ -344,9 +391,10 @@ pub fn render_metrics(plan: planner.core.Plan, proj: planner.core.Projection) ->
 }
 
 /// The full readable report: header, yearly table, metrics.
-pub fn render_summary(plan: planner.core.Plan, proj: planner.core.Projection) -> str {
+pub fn render_summary(plan: planner.core.Plan, proj: planner.core.Projection, scenario: planner.engine.ReturnScenario) -> str {
     let out = ""
     out.push("BloodLoss projection — ${plan.name}\n")
+    let scen = planner.engine.scenario_label(scenario)
     let start_year = std.text.show(proj.context.start_year)
     let end_year = std.text.show(proj.context.end_year)
     let start_age = std.text.show(proj.context.start_age)
@@ -356,7 +404,7 @@ pub fn render_summary(plan: planner.core.Plan, proj: planner.core.Projection) ->
     let rules = proj.context.rules_id
     let engine = planner.engine.engine_version()
     out.push("Start ${start_year} (age ${start_age}) · retirement age ${ret_age} · plan end age ${end_age} · years ${start_year}–${end_year}\n")
-    out.push("Rules: ${rules} · engine ${engine} · ${rows_n} year rows\n")
+    out.push("Rules: ${rules} · engine ${engine} · scenario ${scen} · ${rows_n} year rows\n")
     if proj.rows.len() == 0 {
         out.push("\n(no rows: the projection is empty — the plan timeline has no simulated months)\n")
     } else {
@@ -478,7 +526,7 @@ pub fn account_balances_cell(r: planner.core.YearRow) -> str {
 /// Year rows as CSV per FR-152: UTF-8 BOM, CRLF, header first, raw numbers, then a blank line
 /// and a `# key: value` metadata block. Field quoting is Blood's `csv.write_field`. Deterministic
 /// (no timestamp).
-pub fn projection_csv(plan: planner.core.Plan, proj: planner.core.Projection) -> str {
+pub fn projection_csv(plan: planner.core.Plan, proj: planner.core.Projection, scenario: planner.engine.ReturnScenario) -> str {
     let out = std.bytes.Bytes.new()
     // UTF-8 BOM
     out.push_byte(0xEF)
@@ -535,6 +583,8 @@ pub fn projection_csv(plan: planner.core.Plan, proj: planner.core.Projection) ->
     append_meta(mut out, "country: ${country}")
     append_meta(mut out, "currency: ${currency}")
     append_meta(mut out, "rules_id: ${rules}")
+    let scen = planner.engine.scenario_label(scenario)
+    append_meta(mut out, "scenario: ${scen}")
     append_meta(mut out, "start_year: ${sy}")
     append_meta(mut out, "end_year: ${ey}")
     append_meta(mut out, "rows: ${rows_n}")
@@ -616,14 +666,17 @@ pub fn cmd_validate_json(plan_json: str) -> Outcome {
     Outcome { stdout: out }
 }
 
-pub fn cmd_run_json(plan_json: str, format: Format) -> Outcome {
+pub fn cmd_run_json(plan_json: str, format: Format, scenario: planner.engine.ReturnScenario) -> Outcome {
     let plan = match decode_plan(plan_json) {
         .Ok(p) => p,
         .Err(msg) => return Outcome { stderr: "error: ${msg}", code: 1 },
     }
     let issues = collect_issues(plan.clone())
     if issues.len() > 0 { return issues_outcome(issues) }
-    let proj = planner.engine.project_single(plan.clone())
+    // FR-124: a return scenario is a view-only shift of the plan's return assumptions (default
+    // Expected leaves the plan untouched); it is applied to a copy before projecting.
+    let effective = planner.engine.with_default_scenario(plan.clone(), scenario)
+    let proj = planner.engine.project_single(effective)
     // A rejected run comes back with no rows and a rejection tag in rules_id (never a silent
     // empty projection): report it as an error with the reason.
     let rid = proj.context.rules_id.clone()
@@ -635,8 +688,8 @@ pub fn cmd_run_json(plan_json: str, format: Format) -> Outcome {
             let text = std.json.encode_pretty(proj)
             Outcome { stdout: "${text}\n" }
         }
-        .Csv => Outcome { stdout: projection_csv(plan, proj) }
-        .Text => Outcome { stdout: render_summary(plan, proj) }
+        .Csv => Outcome { stdout: projection_csv(plan, proj, scenario) }
+        .Text => Outcome { stdout: render_summary(plan, proj, scenario) }
     }
 }
 
@@ -655,8 +708,8 @@ pub fn rejection_message(tag: str, mode: planner.core.SimulationMode) -> str {
     "error: this plan cannot be projected: ${tag}"
 }
 
-pub fn cmd_export_csv_json(plan_json: str) -> Outcome {
-    cmd_run_json(plan_json, .Csv)
+pub fn cmd_export_csv_json(plan_json: str, scenario: planner.engine.ReturnScenario) -> Outcome {
+    cmd_run_json(plan_json, .Csv, scenario)
 }
 
 /// Readable Monte Carlo summary (FR-131): probability of success with its denominator, chance

@@ -26,13 +26,13 @@ priv fn run_invocation(inv: Invocation) -> Outcome needs { std.sys.Host } {
             .Ok(text) => cmd_validate_json(text),
             .Err(o) => o,
         },
-        .Run { path, format } => match read_text_file(path) {
-            .Ok(text) => cmd_run_json(text, format),
+        .Run { path, format, scenario } => match read_text_file(path) {
+            .Ok(text) => cmd_run_json(text, format, scenario),
             .Err(o) => o,
         },
-        .ExportCsv { path, out_path } => match read_text_file(path) {
+        .ExportCsv { path, out_path, scenario } => match read_text_file(path) {
             .Ok(text) => {
-                let res = cmd_export_csv_json(text)
+                let res = cmd_export_csv_json(text, scenario)
                 if res.code != 0 { return res }
                 match write_text_file(out_path, res.stdout) {
                     .Ok(_) => Outcome { stdout: "wrote ${out_path}\n" },

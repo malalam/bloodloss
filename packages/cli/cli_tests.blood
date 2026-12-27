@@ -76,10 +76,10 @@ test "parse_args: validate" {
 }
 
 test "parse_args: run flags" {
-    assert planner.cli.parse_args(["run", "p.json"]) is .Run { path: "p.json", format: .Text }
-    assert planner.cli.parse_args(["run", "p.json", "--json"]) is .Run { path: "p.json", format: .Json }
-    assert planner.cli.parse_args(["run", "--csv", "p.json"]) is .Run { path: "p.json", format: .Csv }
-    assert planner.cli.parse_args(["run", "p.json", "--json", "--json"]) is .Run { path: "p.json", format: .Json }
+    assert planner.cli.parse_args(["run", "p.json"]) is .Run { path: "p.json", format: .Text, scenario: .Expected }
+    assert planner.cli.parse_args(["run", "p.json", "--json"]) is .Run { path: "p.json", format: .Json, scenario: .Expected }
+    assert planner.cli.parse_args(["run", "--csv", "p.json"]) is .Run { path: "p.json", format: .Csv, scenario: .Expected }
+    assert planner.cli.parse_args(["run", "p.json", "--json", "--json"]) is .Run { path: "p.json", format: .Json, scenario: .Expected }
     // two different format flags, an unknown flag, a second path, or no path are usage errors
     assert planner.cli.parse_args(["run", "p.json", "--json", "--csv"]) is .Usage { .. }
     assert planner.cli.parse_args(["run", "p.json", "--verbose"]) is .Usage { .. }
@@ -88,7 +88,7 @@ test "parse_args: run flags" {
 }
 
 test "parse_args: export-csv and mc" {
-    assert planner.cli.parse_args(["export-csv", "p.json", "out.csv"]) is .ExportCsv { path: "p.json", out_path: "out.csv" }
+    assert planner.cli.parse_args(["export-csv", "p.json", "out.csv"]) is .ExportCsv { path: "p.json", out_path: "out.csv", scenario: .Expected }
     assert planner.cli.parse_args(["export-csv", "p.json"]) is .Usage { .. }
     assert planner.cli.parse_args(["export-csv", "p.json", "o.csv", "x"]) is .Usage { .. }
     let m = planner.cli.parse_args(["mc", "p.json", "--sims", "200", "--seed", "42"])
@@ -204,7 +204,7 @@ test "render_table shows the bankrupt row" {
 
 test "render_summary contains the header, table and metrics lines" {
     let plan = planner.core.Plan { name: "Sample plan" }
-    let text = planner.cli.render_summary(plan, sample_projection())
+    let text = planner.cli.render_summary(plan, sample_projection(), .Expected)
     assert text.contains("BloodLoss projection — Sample plan\n")
     assert text.contains("Start 2026 (age 35) · retirement age 37 · plan end age 38 · years 2026–2029\n")
     assert text.contains("Rules: test-rules · engine ")
@@ -219,7 +219,7 @@ test "render_summary contains the header, table and metrics lines" {
 
 test "render_summary on an empty projection says the engine is a stub" {
     let plan = planner.core.Plan { name: "Empty" }
-    let text = planner.cli.render_summary(plan, planner.core.Projection {})
+    let text = planner.cli.render_summary(plan, planner.core.Projection {}, .Expected)
     assert text.contains("(no rows: the projection is empty — the plan timeline has no simulated months)")
     assert text.contains("Success                    no")
 }
@@ -254,7 +254,7 @@ test "projection_csv: BOM, header, exact row, metadata block, CRLF" {
         ]
         context: planner.core.RunContext { start_year: 2026, end_year: 2027, start_age: 35, retirement_age: 37, end_age: 36, rules_id: "test-rules" }
     }
-    let csv = planner.cli.projection_csv(plan, proj)
+    let csv = planner.cli.projection_csv(plan, proj, .Expected)
     // UTF-8 BOM then the header record
     assert csv.starts_with("\u{FEFF}Year,Age,Phase,Total Balance (cents),Total Balance (real cents),Inflation Factor,")
     // real = 1_234_567 / 2.0 = 617_283.5 -> 617_284 (nearest, ties away)
@@ -342,14 +342,14 @@ test "validate: broken JSON and broken fields give clear errors (exit 1)" {
 }
 
 test "run: text output on the example plan (engine stub gives a 0-row projection)" {
-    let out = planner.cli.cmd_run_json(planner.cli.cmd_example().stdout, .Text)
+    let out = planner.cli.cmd_run_json(planner.cli.cmd_example().stdout, .Text, .Expected)
     assert out.code == 0
     assert out.stdout.starts_with("BloodLoss projection — Demo plan\n")
     assert out.stdout.contains("\nMetrics\n")
 }
 
 test "run --json prints a Projection document that decodes back" {
-    let out = planner.cli.cmd_run_json(planner.cli.cmd_example().stdout, .Json)
+    let out = planner.cli.cmd_run_json(planner.cli.cmd_example().stdout, .Json, .Expected)
     assert out.code == 0
     let proj = std.json.decode<planner.core.Projection>(out.stdout) catch { _ => { assert false; return } }
     // whatever the engine returns, the number of rows is a number and the JSON is a Projection
@@ -358,32 +358,32 @@ test "run --json prints a Projection document that decodes back" {
 }
 
 test "run --csv starts with the BOM and the header" {
-    let out = planner.cli.cmd_run_json(planner.cli.cmd_example().stdout, .Csv)
+    let out = planner.cli.cmd_run_json(planner.cli.cmd_example().stdout, .Csv, .Expected)
     assert out.code == 0
     assert out.stdout.starts_with("\u{FEFF}Year,Age,Phase,")
     assert out.stdout.contains("\r\n\r\n# BloodLoss yearly rows export v1\r\n")
 }
 
 test "run rejects an invalid plan without calling the engine" {
-    let out = planner.cli.cmd_run_json("{\"name\":\"Bad\",\"members\":[]}", .Text)
+    let out = planner.cli.cmd_run_json("{\"name\":\"Bad\",\"members\":[]}", .Text, .Expected)
     assert out.code == 1
     assert out.stderr.contains("error: members: Add at least one member")
 }
 
 test "run reports rejected projections (historical mode, Monte Carlo mode) instead of an empty table" {
     let hist = "{\"name\":\"Hist\",\"members\":[{\"name\":\"P\",\"birth_year\":1991,\"retirement_age\":65,\"life_expectancy\":90}],\"accounts\":[{\"id\":\"s\",\"name\":\"Savings\",\"kind\":\"Savings\",\"balance_cents\":100000}],\"simulation\":{\"mode\":\"HistoricalReturns\"}}"
-    let out = planner.cli.cmd_run_json(hist, .Text)
+    let out = planner.cli.cmd_run_json(hist, .Text, .Expected)
     assert out.code == 1
     assert out.stderr.contains("historical")
     assert out.stderr.contains("unsupported-simulation-mode:historical")
     assert out.stdout.is_empty()
     // a Canadian plan now runs end to end
     let ca = "{\"name\":\"CA\",\"country\":\"Ca\",\"members\":[{\"name\":\"P\",\"birth_year\":1961,\"retirement_age\":65,\"life_expectancy\":70}],\"accounts\":[{\"id\":\"s\",\"name\":\"TFSA\",\"kind\":\"Tfsa\",\"balance_cents\":1000000}]}"
-    let ca_out = planner.cli.cmd_run_json(ca, .Text)
+    let ca_out = planner.cli.cmd_run_json(ca, .Text, .Expected)
     assert ca_out.code == 0
     assert ca_out.stdout.contains("Rules: ca-2026.v1")
     let mc = "{\"name\":\"MC\",\"members\":[{\"name\":\"P\",\"birth_year\":1991,\"retirement_age\":65,\"life_expectancy\":90}],\"accounts\":[{\"id\":\"s\",\"name\":\"Savings\",\"kind\":\"Savings\",\"balance_cents\":100000}],\"simulation\":{\"mode\":\"MonteCarloStochastic\"}}"
-    let mc_out = planner.cli.cmd_run_json(mc, .Text)
+    let mc_out = planner.cli.cmd_run_json(mc, .Text, .Expected)
     assert mc_out.code == 1
     assert mc_out.stderr.contains("planner.cli mc")
     // the same plan runs through mc
@@ -459,8 +459,8 @@ test "help text lists every command" {
 
 test "export-csv command equals run --csv" {
     let json = planner.cli.cmd_example().stdout
-    let a = planner.cli.cmd_export_csv_json(json.clone())
-    let b = planner.cli.cmd_run_json(json, .Csv)
+    let a = planner.cli.cmd_export_csv_json(json.clone(), .Expected)
+    let b = planner.cli.cmd_run_json(json, .Csv, .Expected)
     assert a.code == 0 && b.code == 0
     assert a.stdout == b.stdout
 }
@@ -474,7 +474,7 @@ test "validate: a plan document over 1 MB is rejected (FR-151 import size guard)
     assert out.stderr.contains("plan document is")
     assert out.stderr.contains("the limit is 1 MB")
     // the same gate protects run and mc (no engine call on an oversized document)
-    let run = planner.cli.cmd_run_json("", .Text)
+    let run = planner.cli.cmd_run_json("", .Text, .Expected)
     assert run.code == 1
     assert run.stderr.contains("not a valid plan JSON")
 }
@@ -505,15 +505,70 @@ test "csv header labels follow the plan country (State Tax/AGI vs Provincial Tax
         if i != 11 && i != 16 { assert us[i] == ca[i] }
     }
     // the US example plan's CSV keeps the US labels; a Canadian plan's CSV switches them
-    let us_csv = planner.cli.cmd_run_json(planner.cli.cmd_example().stdout, .Csv)
+    let us_csv = planner.cli.cmd_run_json(planner.cli.cmd_example().stdout, .Csv, .Expected)
     assert us_csv.code == 0
     assert us_csv.stdout.contains("Year,Age,Phase,Total Balance (cents),Total Balance (real cents),Inflation Factor,Income (cents),Expenses (cents),Contributions (cents),Withdrawals (cents),Tax Gross Income (cents),Tax AGI (cents),Tax Taxable Income (cents),Federal Tax (cents),Capital Gains Tax (cents),NIIT (cents),State Tax (cents),Payroll Tax (cents)")
     let ca_plan = "{\"name\":\"CA\",\"country\":\"Ca\",\"members\":[{\"name\":\"P\",\"birth_year\":1961,\"retirement_age\":65,\"life_expectancy\":70}],\"accounts\":[{\"id\":\"s\",\"name\":\"TFSA\",\"kind\":\"Tfsa\",\"balance_cents\":1000000}],\"spending\":{\"mode\":\"Amount\",\"annual_cents\":200000}}"
-    let ca_csv = planner.cli.cmd_run_json(ca_plan, .Csv)
+    let ca_csv = planner.cli.cmd_run_json(ca_plan, .Csv, .Expected)
     assert ca_csv.code == 0
     assert ca_csv.stdout.contains("Tax Gross Income (cents),Net Income (cents),Tax Taxable Income (cents),Federal Tax (cents),Capital Gains Tax (cents),NIIT (cents),Provincial Tax (cents),Payroll Tax (cents)")
     assert !ca_csv.stdout.contains("State Tax (cents)")
     assert !ca_csv.stdout.contains("Tax AGI (cents)")
     assert ca_csv.stdout.contains("# country: Canada\r\n")
     assert ca_csv.stdout.contains("# rules_id: ca-2026.v1\r\n")
+}
+
+test "parse_args: --scenario on run and export-csv (default expected)" {
+    assert planner.cli.parse_args(["run", "p.json", "--scenario", "conservative"]) is .Run { path: "p.json", format: .Text, scenario: .Conservative }
+    assert planner.cli.parse_args(["run", "--scenario", "optimistic", "p.json", "--json"]) is .Run { path: "p.json", format: .Json, scenario: .Optimistic }
+    assert planner.cli.parse_args(["run", "p.json", "--scenario", "expected"]) is .Run { path: "p.json", format: .Text, scenario: .Expected }
+    assert planner.cli.parse_args(["run", "p.json", "--scenario", "Conservative"]) is .Run { path: "p.json", format: .Text, scenario: .Conservative }
+    assert planner.cli.parse_args(["export-csv", "p.json", "o.csv", "--scenario", "optimistic"]) is .ExportCsv { path: "p.json", out_path: "o.csv", scenario: .Optimistic }
+    assert planner.cli.parse_args(["export-csv", "p.json", "o.csv"]) is .ExportCsv { path: "p.json", out_path: "o.csv", scenario: .Expected }
+    // unknown or missing scenario values are usage errors (exit 2)
+    assert planner.cli.parse_args(["run", "p.json", "--scenario", "aggressive"]) is .Usage { .. }
+    assert planner.cli.parse_args(["run", "p.json", "--scenario"]) is .Usage { .. }
+    assert planner.cli.parse_args(["export-csv", "p.json", "o.csv", "--scenario", "sideways"]) is .Usage { .. }
+    assert planner.cli.parse_args(["export-csv", "p.json", "o.csv", "--scenario"]) is .Usage { .. }
+    assert planner.cli.parse_scenario("conservative") == .Some(.Conservative)
+    assert planner.cli.parse_scenario("expected") == .Some(.Expected)
+    assert planner.cli.parse_scenario("optimistic") == .Some(.Optimistic)
+    assert planner.cli.parse_scenario("nope").is_none()
+}
+
+test "run --scenario: the scenario is applied to the projection and stated in text and CSV" {
+    let json = planner.cli.cmd_example().stdout
+    // text header names the scenario (default Expected)
+    let t0 = planner.cli.cmd_run_json(json.clone(), .Text, .Expected)
+    assert t0.code == 0
+    assert t0.stdout.contains("scenario Expected")
+    let tc = planner.cli.cmd_run_json(json.clone(), .Text, .Conservative)
+    assert tc.code == 0
+    assert tc.stdout.contains("scenario Conservative")
+    let to = planner.cli.cmd_run_json(json.clone(), .Text, .Optimistic)
+    assert to.code == 0
+    assert to.stdout.contains("scenario Optimistic")
+    // CSV metadata line states the scenario
+    let csv0 = planner.cli.cmd_export_csv_json(json.clone(), .Expected)
+    assert csv0.code == 0 && csv0.stdout.contains("# scenario: Expected\r\n")
+    let csvc = planner.cli.cmd_export_csv_json(json.clone(), .Conservative)
+    assert csvc.code == 0 && csvc.stdout.contains("# scenario: Conservative\r\n")
+    assert csvc.stdout != csv0.stdout
+    // the scenario shifts the returns: conservative final < expected final < optimistic final
+    let p0 = std.json.decode<planner.core.Projection>(planner.cli.cmd_run_json(json.clone(), .Json, .Expected).stdout) catch { _ => { assert false; return } }
+    let pc = std.json.decode<planner.core.Projection>(planner.cli.cmd_run_json(json.clone(), .Json, .Conservative).stdout) catch { _ => { assert false; return } }
+    let po = std.json.decode<planner.core.Projection>(planner.cli.cmd_run_json(json.clone(), .Json, .Optimistic).stdout) catch { _ => { assert false; return } }
+    let n0 = p0.rows.len() - 1
+    let nc = pc.rows.len() - 1
+    let no = po.rows.len() - 1
+    assert p0.rows.len() == pc.rows.len() && pc.rows.len() == po.rows.len()
+    assert pc.rows[nc].total_balance_cents < p0.rows[n0].total_balance_cents
+    assert p0.rows[n0].total_balance_cents < po.rows[no].total_balance_cents
+    // two runs at Expected are identical (the scenario application is deterministic and view-only)
+    let p0b = planner.cli.cmd_run_json(json.clone(), .Json, .Expected)
+    assert p0b.stdout == planner.cli.cmd_run_json(json.clone(), .Json, .Expected).stdout
+    // export-csv with a scenario equals run --csv with the same scenario
+    let a = planner.cli.cmd_export_csv_json(json.clone(), .Optimistic)
+    let b = planner.cli.cmd_run_json(json, .Csv, .Optimistic)
+    assert a.code == 0 && b.code == 0 && a.stdout == b.stdout
 }
