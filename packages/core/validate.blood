@@ -1,0 +1,151 @@
+/// Plan validation: returns human-readable issues. An empty list means the plan is valid.
+namespace planner.core
+
+@derive(Show)
+pub struct Issue { pub field: str, pub message: str }
+
+priv fn issue(field: str, message: str) -> Issue { Issue { field: field.clone(), message: message.clone() } }
+
+pub fn validate(plan: Plan) -> Vec<Issue> {
+    let issues: Vec<Issue> = []
+    if plan.members.len() == 0 {
+        issues.push(issue("members", "Add at least one member (the primary)"))
+        return issues
+    }
+    let primary = plan.members[0]
+    let start_age = Member.age_at(primary, plan.start_year, plan.start_month)
+    if start_age < 18 || start_age > 100 {
+        issues.push(issue("members[0].birth_year", "Current age must be between 18 and 100"))
+    }
+    if primary.life_expectancy < 50 || primary.life_expectancy > 110 {
+        issues.push(issue("members[0].life_expectancy", "Life expectancy must be between 50 and 110"))
+    }
+    if primary.life_expectancy <= start_age {
+        issues.push(issue("members[0].life_expectancy", "Life expectancy must be greater than current age"))
+    }
+    if primary.retirement_age < start_age {
+        issues.push(issue("members[0].retirement_age", "Retirement age must be at least the current age"))
+    }
+    if primary.retirement_age >= primary.life_expectancy && primary.life_expectancy > start_age {
+        issues.push(issue("members[0].retirement_age", "Retirement age must be below life expectancy"))
+    }
+    if primary.salary_cents < 0 {
+        issues.push(issue("members[0].salary_cents", "Salary cannot be negative"))
+    }
+    if plan.start_month < 1 || plan.start_month > 12 {
+        issues.push(issue("start_month", "Start month must be 1..12"))
+    }
+    // accounts
+    let account_ids: Vec<str> = []
+    for a in plan.accounts {
+        if a.id.is_empty() { issues.push(issue("accounts", "Account id cannot be empty")) }
+        if account_ids.contains(a.id) { issues.push(issue("accounts", "Duplicate account id: ${a.id}")) }
+        account_ids.push(a.id.clone())
+        if a.balance_cents < 0 { issues.push(issue("account ${a.id}", "Balance cannot be negative")) }
+        if a.percent_bonds < 0.0 || a.percent_bonds > 100.0 {
+            issues.push(issue("account ${a.id}", "Bond allocation must be between 0 and 100"))
+        }
+        if !account_matches_country(a.kind, plan.country) {
+            issues.push(issue("account ${a.id}", "${a.kind.label()} is not a ${plan.country} account type"))
+        }
+        if a.cost_basis_cents is .Some(cb) && (cb < 0 || cb > a.balance_cents) {
+            issues.push(issue("account ${a.id}", "Cost basis must be between 0 and the balance"))
+        }
+        if a.contribution_basis_cents is .Some(cb) && (cb < 0 || cb > a.balance_cents) {
+            issues.push(issue("account ${a.id}", "Contribution basis must be between 0 and the balance"))
+        }
+    }
+    // incomes
+    let income_ids: Vec<str> = []
+    for s in plan.incomes {
+        if income_ids.contains(s.id) { issues.push(issue("incomes", "Duplicate income id: ${s.id}")) }
+        income_ids.push(s.id.clone())
+        if s.amount_cents <= 0 { issues.push(issue("income ${s.id}", "Amount must be greater than zero")) }
+        if s.withholding_rate < 0.0 || s.withholding_rate > 0.5 {
+            issues.push(issue("income ${s.id}", "Withholding must be between 0% and 50%"))
+        }
+        if s.frequency != .OneTime && s.end is .None {
+            issues.push(issue("income ${s.id}", "Recurring income needs an end time point"))
+        }
+    }
+    // expenses
+    for e in plan.expenses {
+        if e.amount_cents < 0 { issues.push(issue("expense ${e.id}", "Amount cannot be negative")) }
+        if e.frequency != .OneTime && e.end is .None {
+            issues.push(issue("expense ${e.id}", "Recurring expense needs an end time point"))
+        }
+    }
+    // debts
+    for d in plan.debts {
+        if d.balance_cents < 0 { issues.push(issue("debt ${d.id}", "Balance cannot be negative")) }
+        if d.apr < 0.0 || d.apr > 0.4 { issues.push(issue("debt ${d.id}", "APR must be between 0% and 40%")) }
+        if d.monthly_payment_cents < 0 { issues.push(issue("debt ${d.id}", "Monthly payment cannot be negative")) }
+    }
+    // physical assets
+    for pa in plan.physical_assets {
+        if pa.purchase_price_cents <= 0 { issues.push(issue("asset ${pa.id}", "Purchase price must be greater than zero")) }
+        if pa.payment is .Loan { down_payment_cents: down, loan_balance_cents: loan, apr: apr, monthly_payment_cents: pay } {
+            if down < 0 || loan <= 0 { issues.push(issue("asset ${pa.id}", "Loan amount must be positive and down payment non-negative")) }
+            if down + loan != pa.purchase_price_cents {
+                issues.push(issue("asset ${pa.id}", "Down payment + loan balance must equal the purchase price"))
+            }
+            if apr < 0.0 || apr > 0.25 { issues.push(issue("asset ${pa.id}", "Loan APR must be between 0% and 25%")) }
+            if pay <= 0 { issues.push(issue("asset ${pa.id}", "Monthly loan payment must be greater than zero")) }
+        }
+    }
+    // contribution rules
+    let rule_ids: Vec<str> = []
+    for r in plan.contribution_rules {
+        if rule_ids.contains(r.id) { issues.push(issue("contribution_rules", "Duplicate rule id: ${r.id}")) }
+        rule_ids.push(r.id.clone())
+        if !account_ids.contains(r.account_id) {
+            issues.push(issue("rule ${r.id}", "Account ${r.account_id} does not exist"))
+        }
+        if r.amount is .DollarAmount { cents: c } && c <= 0 {
+            issues.push(issue("rule ${r.id}", "Dollar amount must be greater than zero"))
+        }
+        if r.amount is .PercentRemaining { percent: p } && (p < 0.0 || p > 100.0) {
+            issues.push(issue("rule ${r.id}", "Percent of surplus must be between 0 and 100"))
+        }
+        if r.income_id is .Some(iid) && !income_ids.contains(iid) {
+            issues.push(issue("rule ${r.id}", "Income ${iid} does not exist"))
+        }
+        if r.max_balance_cents is .Some(mb) && mb <= 0 {
+            issues.push(issue("rule ${r.id}", "Max balance must be greater than zero"))
+        }
+    }
+    // market assumptions
+    if plan.market.stock_yield > plan.market.stock_return {
+        issues.push(issue("market.stock_yield", "Stock yield cannot exceed total stock return"))
+    }
+    if plan.market.bond_yield > plan.market.bond_return {
+        issues.push(issue("market.bond_yield", "Bond yield cannot exceed total bond return"))
+    }
+    if plan.market.inflation < 0.0 || plan.market.inflation > 0.2 {
+        issues.push(issue("market.inflation", "Inflation must be between 0% and 20%"))
+    }
+    // spending
+    if plan.spending.mode == .WithdrawalRate && (plan.spending.withdrawal_rate <= 0.0 || plan.spending.withdrawal_rate > 0.2) {
+        issues.push(issue("spending.withdrawal_rate", "Withdrawal rate must be between 0% and 20%"))
+    }
+    if plan.spending.mode == .Amount && plan.spending.annual_cents < 0 {
+        issues.push(issue("spending.annual_cents", "Annual spending cannot be negative"))
+    }
+    // simulation settings
+    if plan.simulation.sims < 1 || plan.simulation.sims > 10_000 {
+        issues.push(issue("simulation.sims", "Number of simulations must be between 1 and 10000"))
+    }
+    if plan.simulation.seed == 0 || plan.simulation.seed > 99999 {
+        issues.push(issue("simulation.seed", "Seed must be between 1 and 99999"))
+    }
+    issues
+}
+
+pub fn account_matches_country(kind: AccountKind, country: Country) -> bool {
+    match country {
+        .Us => match kind { .Rrsp | .EmployerRrsp | .Tfsa | .Rrif | .Lira | .Lif | .Fhsa | .NonRegistered => false, _ => true }
+        .Ca => match kind { .Savings | .TaxableBrokerage | .Traditional401k | .Traditional403b | .TraditionalIra | .Hsa | .Roth401k | .Roth403b | .RothIra => false, _ => true }
+    }
+}
+
+pub fn Country.label(c: Country) -> str { match c { .Us => "United States", .Ca => "Canada" } }

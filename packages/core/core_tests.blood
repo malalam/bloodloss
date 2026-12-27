@@ -52,3 +52,25 @@ test "plan json roundtrip" {
     assert back.accounts[0].kind == .Traditional401k && back.market.stock_return == 0.07
     assert back.simulation.mode == .FixedReturns && back.spending.mode == .WithdrawalRate
 }
+
+test "demo plan is valid and json-roundtrips" {
+    let plan = planner.core.demo_us()
+    let issues = planner.core.validate(plan)
+    if issues.len() > 0 { dbg(issues[0].field.clone()); dbg(issues[0].message.clone()) }
+    assert issues.len() == 0
+    let text = std.json.encode(plan)
+    let back = std.json.decode<planner.core.Plan>(text) ?? planner.core.Plan {}
+    assert back.accounts.len() == 4 && back.contribution_rules.len() == 3
+    assert back.contribution_rules[0].employer is .Some(_)
+    let m = planner.core.minimal_plan()
+    assert planner.core.validate(m).len() == 0
+}
+
+test "validation catches bad input" {
+    let plan = planner.core.minimal_plan()
+    plan.members[0].retirement_age = 120
+    plan.accounts[0].balance_cents = -5
+    plan.market.stock_yield = 0.9
+    let issues = planner.core.validate(plan)
+    assert issues.len() >= 3
+}

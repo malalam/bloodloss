@@ -1,0 +1,53 @@
+/// Built-in demo plans and fresh-plan constructors used by the UI, CLI and fixtures.
+namespace planner.core
+
+/// A realistic single-person US plan: age 35 in 2026, 401(k) with employer match, Roth IRA,
+/// taxable brokerage, savings, salary, living expenses, retiring at 65 to age 90.
+pub fn demo_us() -> Plan {
+    Plan {
+        name: "Demo plan"
+        country: .Us
+        start_year: 2026
+        start_month: 1
+        members: [Member { name: "Primary", birth_year: 1991, birth_month: 1, retirement_age: 65, life_expectancy: 90, salary_cents: 12_000_000, salary_growth_rate: 0.01 }]
+        strategy: .FixedAge { age: 65 }
+        accounts: [
+            Account { id: "acct-401k", name: "401(k)", kind: .Traditional401k, balance_cents: 18_000_000, percent_bonds: 20.0 }
+            Account { id: "acct-roth", name: "Roth IRA", kind: .RothIra, balance_cents: 4_500_000, contribution_basis_cents: .Some(3_000_000), percent_bonds: 10.0 }
+            Account { id: "acct-taxable", name: "Brokerage", kind: .TaxableBrokerage, balance_cents: 6_000_000, cost_basis_cents: .Some(4_500_000), percent_bonds: 20.0 }
+            Account { id: "acct-savings", name: "Savings", kind: .Savings, balance_cents: 2_500_000 }
+        ]
+        incomes: []
+        expenses: [
+            Expense { id: "exp-living", name: "Living expenses", amount_cents: 6_000_000, frequency: .Yearly, start: .Start, end: .Some(.Retirement), inflation_adjusted: true }
+        ]
+        contribution_rules: [
+            ContributionRule {
+                id: "rule-401k", account_id: "acct-401k", rank: 0
+                amount: .DollarAmount { cents: 2_350_000 }
+                employer: .Some(EmployerFormula { match_tiers: [MatchTier { rate: 1.0, up_to_salary_percent: 0.03 }, MatchTier { rate: 0.5, up_to_salary_percent: 0.05 }] })
+            }
+            ContributionRule { id: "rule-roth", account_id: "acct-roth", rank: 1, amount: .DollarAmount { cents: 750_000 } }
+            ContributionRule { id: "rule-taxable", account_id: "acct-taxable", rank: 2, amount: .PercentRemaining { percent: 50.0 } }
+        ]
+        leftover: .Save
+        spending: SpendingSettings { mode: .WithdrawalRate, withdrawal_rate: 0.04 }
+        market: MarketAssumptions {}
+        tax: TaxSettings { filing_status: .Single, state_tax_rate: 0.05 }
+        simulation: SimulationSettings {}
+    }
+}
+
+/// The smallest valid plan: one member, one savings account, no income, no expenses.
+pub fn minimal_plan() -> Plan {
+    Plan {
+        name: "Minimal plan"
+        country: .Us
+        start_year: 2026
+        start_month: 1
+        members: [Member { name: "Primary", birth_year: 1991, birth_month: 1, retirement_age: 65, life_expectancy: 90 }]
+        strategy: .FixedAge { age: 65 }
+        accounts: [Account { id: "acct-savings", name: "Savings", kind: .Savings, balance_cents: 1_000_000 }]
+        spending: SpendingSettings { mode: .WithdrawalRate, withdrawal_rate: 0.04 }
+    }
+}
