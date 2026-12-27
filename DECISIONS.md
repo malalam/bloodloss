@@ -7,7 +7,7 @@ Status key: **Confirmed** reflects the project brief; **Open** requires an expli
 - **Status:** Confirmed — all application/model/engine/CLI/UI logic in Blood.
 - **Decision:** One Blood calculation engine is shared by the native desktop, browser/Wasm and CLI applications. The web target may retain the minimum HTML/JavaScript host glue required by Blood's ui.web Wasm surface; it must not duplicate planner logic in JavaScript.
 - **UI:** A single planner.ui package owns shared state, messages, draw and update/reducer. Native uses ui.app.run; web uses ui.web.Surface with that shared view/update path; headless tests exercise the same functions.
-- **Chrome/theme:** Keep the inset top bar in the shared draw tree and use semantic palette tokens from planner.ui.look. Native window traffic lights remain host chrome; if content is drawn under the title bar, the host passes a logical ChromeInsets value into shared state. Web supplies safe-area values from its host; do not fork the UI draw tree by platform.
+- **Chrome/theme:** Keep the inset top bar in the shared draw tree and use semantic palette tokens from planner.ui.look. Native window traffic lights remain host chrome; current State carries inset_top/inset_left (macOS host sets 36pt/78pt, web uses zero). If content-under-titlebar or mobile safe areas evolve, group these as a logical ChromeInsets value supplied by each host; do not fork the UI draw tree by platform. Verify the native inset against ui.app.run's actual titlebar content area.
 - **Why:** One deterministic implementation, no language bridge for the engine, native and browser targets from the same package graph. Accept the pre-alpha compiler/toolchain risk; pin/test the Blood version.
 
 ## D-002 — License and source provenance
