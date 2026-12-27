@@ -183,11 +183,11 @@ browser (Wasm); light/dark theme.
 | Projection engine 0.2.0 — US + Canada, tax reserve pays the year's tax first, FixedAge + sticky SwrTarget trigger, withdrawal strategies, Roth employer sub-account, contribution end age, savings/withdrawal rates, scenarios, fixed/stochastic/Monte Carlo, RNG, settlement notes, metrics | **Works** — `engine_tests.blood` + `mc_tests.blood` (incl. Philox raw-word vectors, 8 Canada tests, withdrawal-strategy / employer sub-account / contribution-end-age tests); physical assets, withdrawal-start-age enforcement and multi-member not implemented |
 | CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`, `mc`) | **Works** — `packages/cli` tests; `mc` prints the Monte Carlo summary or `--json` |
 | UI: screens, native app, browser build | **On `main`** — Fixed / Stochastic / Monte Carlo modes, MC cards + fan chart + yearly bands table, tax settlement notes, Monte Carlo all-simulations table (sortable) + trial drill-down, Plan check, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
-| QA fixtures + invariants | **On `main`** — 15 plan fixtures (incl. 5 Canada acceptance fixtures) + rule-only US SS oracles (`ss-taxation`) and Canada rule oracles (`ca-tax`) + invariants (`docs/qa/feature-status.md` refreshed at `d7a3005`), green except the 1 UI test noted above |
+| QA fixtures + invariants | **On `main`** — 17 plan fixtures (incl. 6 Canada acceptance fixtures) + rule-only US SS oracles (`ss-taxation`) and Canada rule oracles (`ca-tax`) + invariants (`docs/qa/feature-status.md` refreshed at `2fdd849`: 26 ✅ / 54 ◐ / 40 ⬜) |
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Works in `planner.ca` and in the engine** (`a20c746`: CA facts/settle, FR-072 order, RRIF/RRSP minimums, CPP/OAS, limits; `rules_id` `ca-2026.v1`); UI still offers US only |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`8a0e2a2`) | `blood check` ok; `blood test`: 243 picked, 242 passed, **1 failed** (UI headless test still using a Canada plan as its "rejected" example — thing3 updating), 0 skipped |
+| `blood check` / `blood test` (`48613be`) | `blood check` ok; `blood test`: 259 picked, 258 passed, 0 failed, **1 refused** (QA FR-124 scenario test argument count — thing4 fixing), 0 skipped |
 
 ## Known limitations
 

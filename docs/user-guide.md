@@ -2,10 +2,10 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `44827be` (engine 0.2.0 + Canada + scenarios): the shared screens
-(`packages/ui`), the native desktop entry (`apps/native`) and the browser build (`apps/web`,
-Wasm) are on `main`; `blood check` passes; `blood test` → 229 picked, 228 passed, 1 failed
-(UI headless test still using a Canada plan as its "rejected" example — thing3 updating),
+Status at commit `48613be` (engine 0.2.0 + Canada + scenarios): the shared screens (`packages/ui`),
+the native desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm) are on
+`main`; `blood check` passes; `blood test` → 259 picked, 258 passed, 0 failed, 1 refused (a QA
+test calling the FR-124 scenario helper with 3 args while it now takes 4 — thing4 fixing),
 0 skipped.
 
 **Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
@@ -115,10 +115,12 @@ assets, rules) an **Off** toggle that disables the item without deleting it.
 ### 3.1 Profile & timeline
 
 - **Start year** and **Start month (1-12)** — the first simulated month; the plan's "today".
-- **Country** — read-only: "United States — US federal rules only in this build" (the UI offers
-  US plans only; the engine and CLI can run Canada plans — `ca-2026.v1`, §11.2 of the
-  methodology — but the country switch/reset and Canadian fields (`province`, CPP/OAS) are not
-  in these screens yet).
+- **Country (tax rules)** — tabs **United States / Canada** (the plan's `country`; the rules id
+  becomes `us-federal-2026.v1` or `ca-2026.v1`). With **Canada** selected, each member card adds
+  the Canadian fields: **Province (Dec 31)** (dropdown of the 13 provinces/territories),
+  **CPP $/yr at 65 (0 = none)**, **CPP start age (60-70)**, **OAS $/yr at 65 (0 = none)**,
+  **OAS start age (65-70)**. Couple ("taxed as a couple", even split) = **Filing status: Married
+  filing jointly**. Account kinds must match the country (a US plan cannot hold RRSPs etc.).
 - **Leftover** — what to do with unclaimed surplus: **Save** (first Savings account or an
   automatic Extra savings bucket) or **Spend**.
 - **Retirement strategy** — tabs **Fixed retirement age** (with the age field) or **SWR target**
@@ -128,6 +130,22 @@ assets, rules) an **Off** toggle that disables the item without deleting it.
   **Retirement age**, **Life expectancy**, **Salary $/yr** (today's dollars), **Real raise %/yr**.
   The first member is the primary: ages, retirement and life-expectancy time points and the
   simulation horizon refer to it.
+
+### 3.1a "Prepare your simulation" checklist and warnings
+
+A **Prepare your simulation — N of M ready** card lists the checklist items with a hint for any
+missing one: **Timeline** (add a member: birth year, retirement age, life expectancy),
+**Filing status** (in Tax & simulation), **Account** (add at least one account in Accounts),
+**Income** (add a salary or an income stream, e.g. Social Security), **Expenses** (add an expense
+or set retirement spending).
+
+When the plan has a shortfall, a warning callout explains it in plain language with fix
+suggestions: "Portfolio runs out at age N — total shortfall $X" or "Spending shortfall of $X —
+some years cannot be fully funded" (Monte Carlo: "N of M runs fell short (P% probability of
+success)"), with suggestions such as "Retire two or more years later than age N", "Lower the
+target withdrawal rate below R%", "Spend less in retirement: lower the withdrawal rate below R%"
+or "…lower the annual amount (currently $X)", "Add a contribution rule in Contribution rules"
+and "Contribute more, or add a contribution rule with a higher amount or % of surplus".
 
 ### 3.2 Accounts
 
@@ -348,13 +366,15 @@ summarises lifetime contributions, withdrawals, growth and taxes.
   instead of results (`unsupported_reason`). The Canada rules exist in `planner.ca` but the
   engine is not wired to them yet. A `MonteCarloStochastic` plan in the CLI `run` command is
   rejected too (use `mc`).
-- **Not modelled by the engine yet**: physical assets, the SWR-target retirement trigger,
-  withdrawal-start-age enforcement, multiple members (only the first is simulated), employer
-  money for a Roth 401(k) in a separate pre-tax sub-account, contribution-limit warnings for
-  non-Unlimited rules, itemized deductions, credits, IRMAA/ACA.
+- **Not modelled by the engine yet**: physical assets, withdrawal-start-age enforcement,
+  multiple members (only the first is simulated), contribution-limit warnings for non-Unlimited
+  rules, itemized deductions, credits beyond basic personal + age amounts, IRMAA/ACA. The engine
+  supports SwrTarget, withdrawal strategies, contribution end age, the Roth employer pre-tax
+  sub-account, return scenarios and age-65+ credits, but the screens do not expose all of them
+  yet (no withdrawal-strategy selector, no scenario switch).
 - **Debts**: monthly interest is capitalised for both simple and compound types.
-- **UI: US federal only** (state tax is a flat placeholder rate); the engine and CLI also run
-  Canada 2026 plans, but the UI has no country switch or Canadian fields yet.
+- **UI**: US or Canada 2026 via the Country (tax rules) tabs (US state tax is a flat placeholder
+  rate; Canada models basic personal + age credits only).
 - **Charts**: three nominal charts; fuller chart views and category tables are later slices.
 - **The app is early software** — expect changes; check `docs/features-status.md` (where code
   lives) and `docs/qa/feature-status.md` (QA's independent verification).

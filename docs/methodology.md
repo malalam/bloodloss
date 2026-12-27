@@ -12,9 +12,9 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
 > Last review: commit `8a0e2a2` (on engine `6f26f86`; `us-federal-2026.v1`, `ca-2026.v1`).
-> `blood check` ok; `blood test` → 243 picked: 242 passed, 1 failed (UI headless test "a rejected
-> plan shows the blocked message instead of a results table" still using a Canada plan as its
-> rejected example — thing3 updating), 0 skipped.
+> `blood check` ok; `blood test` → 259 picked: 258 passed, 0 failed, 1 refused (a QA FR-124
+> scenario test calling `with_return_scenario` with 3 args while it takes 4 — thing4 fixing),
+> 0 skipped.
 > Implemented: `planner.core` (Province + Member Canada fields, `WithdrawalStrategy` +
 > `Plan.withdrawal_strategy`, `Account.contribution_end_age` / `employer_contributions_roth`,
 > `TaxSettings.prior_year_income_cents`, YearRow `savings_rate`/`withdrawal_rate`, templates),
@@ -1271,18 +1271,17 @@ Verification (FR-183, QA-owned): independent hand-checked fixtures in `fixtures/
 (`plan.json` + `expected.json` with the hand arithmetic: zero-return-savings-drawdown,
 single-401k-contribution-growth, retirement-spend-down-order, rmd, rmd-with-returns,
 capital-gains-basis, employer-match, shortfall-bankruptcy, cash-vs-taxable-order,
-unpaid-tax-residual, the five Canada acceptance fixtures ca-savings-drawdown, ca-rrif-minimums,
-ca-cpp-oas, ca-tfsa-order, ca-contribution-limits, plus the rule-only cases `ss-taxation` (US)
-and `ca-tax` (Canada)) and row-level invariants in
+unpaid-tax-residual, the six Canada acceptance fixtures ca-savings-drawdown, ca-rrif-minimums,
+ca-cpp-oas, ca-tfsa-order, ca-contribution-limits, ca-retirement, plus the rule-only cases
+`ss-taxation` (US) and `ca-tax` (Canada)) and row-level invariants in
 `packages/qa/qa_tests.blood` (no negative balances, conservation, determinism, seeded Monte
 Carlo repeatability, settlement convergence, dividend-character and short-return-path oracles).
 QA's own verification record is [`docs/qa/feature-status.md`](qa/feature-status.md) (owner:
 thing4) — it says whether a requirement was independently verified; this page says how the
-calculation works. QA verification snapshot (`docs/qa/feature-status.md`, refreshed at `d7a3005` / snapshot `910d06a`
-with the 5 Canada engine fixtures; FR-072/075/110/113/114/115 verified in the engine): 24 ✅
-verified / 53 ◐ partial / 43 ⬜ not started across the 120 FRs QA covers. After the latest engine
-and UI commits (scenarios `998f328`, UI visual pass `44827be`) `blood check` ok; `blood test` →
-229 picked: **228 passed, 1 failed**, 0 skipped — the failure is the UI headless test "a rejected
-plan shows the blocked message instead of a results table" (still using a Canada plan as its
-"rejected" example; Canada now runs — thing3 updating). See `docs/features-status.md` for the
-FR-by-FR status.
+calculation works. QA verification snapshot (`docs/qa/feature-status.md`, refreshed at `2fdd849`: tax-review oracles
+for US NIIT/loss netting/Pub 915/SS/brackets/payroll and CA Manitoba 47k/100k + BPAMB, BPAF,
+Ontario reduction/surtax/OHP tiers, BC reduction, clawback prior-year, RRIF factors, 13
+provincial tables; `ca-retirement` fixture; FR-011/048 verified): 26 ✅ verified / 54 ◐ partial /
+40 ⬜ not started across the 120 FRs QA covers. After UI `48613be` (country selector + checklist)
+`blood check` ok; `blood test` → 259 picked: 258 passed, 0 failed, 1 refused (QA FR-124 scenario
+call arity — thing4 fixing). See `docs/features-status.md` for the FR-by-FR status.

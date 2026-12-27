@@ -838,8 +838,8 @@ commit `325d810`) and `planner.core.minimal_plan()`; `planner.core.templates()` 
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace (243 picked, 242 passed, 1 failed at `8a0e2a2` — the one failure is a UI
-  headless test still using a Canada plan as its "rejected" example). Suites:
+  the whole workspace (259 picked, 258 passed, 0 failed, 1 refused at `48613be` — the refusal is
+  the QA FR-124 scenario test's argument count). Suites:
   `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
   `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests
   and return-scenario tests) + `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`,
@@ -851,10 +851,10 @@ commit `325d810`) and `planner.core.minimal_plan()`; `planner.core.templates()` 
   fixtures (`planner.qa.fixture_names()`): `zero-return-savings-drawdown`,
   `single-401k-contribution-growth`, `retirement-spend-down-order`, `rmd`, `rmd-with-returns`,
   `capital-gains-basis`, `employer-match`, `shortfall-bankruptcy`, `cash-vs-taxable-order`,
-  `unpaid-tax-residual`, five Canada acceptance fixtures (`ca-savings-drawdown`,
-  `ca-rrif-minimums`, `ca-cpp-oas`, `ca-tfsa-order`, `ca-contribution-limits`; commit `910d06a`),
-  plus the rule-only `ss-taxation/cases.json` (US Social Security oracles) and
-  `ca-tax/cases.json` (Canada rule oracles, `358ebce`). Row-level invariants (no negative
+  `unpaid-tax-residual`, six Canada acceptance fixtures (`ca-savings-drawdown`,
+  `ca-rrif-minimums`, `ca-cpp-oas`, `ca-tfsa-order`, `ca-contribution-limits`, `ca-retirement`;
+  commits `910d06a` / `2fdd849`), plus the rule-only `ss-taxation/cases.json` (US Social Security
+  oracles) and `ca-tax/cases.json` (Canada rule oracles, `358ebce`). Row-level invariants (no negative
   balances, conservation, determinism, seeded Monte Carlo repeatability, settlement convergence)
   live in `packages/qa/lib.blood` / `qa_tests.blood`. QA's verification record is
   [`docs/qa/feature-status.md`](qa/feature-status.md).
