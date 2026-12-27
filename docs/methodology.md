@@ -686,7 +686,9 @@ withdrawals (ordinary income, no penalty).
 
 ### 8.4 Early-withdrawal penalties **[implemented]**
 
-Country-dispatched: US — `planner.us.early_penalty_rate(kind, age)`: 10% for
+Country-dispatched (`e2adc76`): `penalty_rate(plan, kind, age)` routes every `take()` penalty
+site to `planner.us.early_penalty_rate` (US) or `planner.ca.early_penalty_rate` (CA, always 0).
+US: 10% for
 Traditional/Roth 401(k)/403(b)/IRA at integer age < 60; 20% for HSA at age < 65; 0 otherwise.
 Canada — always 0 (no early-withdrawal penalty). The engine applies the US rate to US
 withdrawals including tax-funded withdrawals; it
