@@ -142,17 +142,24 @@ pub fn draw_metric_cards(s: State, mut v: ui.View<Msg>, dark: bool) {
     let lasts_tone: u64 = if !has { 0u64 } else if m.bankruptcy_age > 0u8 { 2u64 } else { 1u64 }
     let spend_sub = if has { "per year in retirement (nominal)" } else { "" }
     let taxes_sub = if has { "incl. ${planner.core.format_compact(m.lifelong_penalties_cents, sym)} penalties" } else { "" }
+    v.label_styled("Click a card for its formula and derivation", st_muted(mut v, dark))
     v.row("cards", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-        metric_card(mut v, "c_retire", "Portfolio at retirement", retired_val, ret_sub, 0u64, dark)
-        metric_card(mut v, "c_lasts", "Lasts to", lasts_val, lasts_sub, lasts_tone, dark)
-        metric_card(mut v, "c_spend", "Retirement spending", spend_val, spend_sub, 0u64, dark)
-        metric_card(mut v, "c_taxes", "Lifetime taxes", taxes_val, taxes_sub, 0u64, dark)
+        metric_card(mut v, "c_retire", "Portfolio at retirement", retired_val, ret_sub, 0u64, dark, 0u64)
+        metric_card(mut v, "c_lasts", "Lasts to", lasts_val, lasts_sub, lasts_tone, dark, 1u64)
+        metric_card(mut v, "c_spend", "Retirement spending", spend_val, spend_sub, 0u64, dark, 2u64)
+        metric_card(mut v, "c_taxes", "Lifetime taxes", taxes_val, taxes_sub, 0u64, dark, 3u64)
     }
 }
 
-fn metric_card(mut v: ui.View<Msg>, key: str, title: str, value: str, sub: str, tone: u64, dark: bool) {
-    let st = st_card(mut v, dark)
+fn metric_card(mut v: ui.View<Msg>, key: str, title: str, value: str, sub: str, tone: u64, dark: bool, fig: u64) {
+    let t = pal_of(dark)
+    let st = v.style(ui.Style {
+        bg: .Some(t.surface), radius: 12.0, pad: ui.Insets.all(16.0),
+        hover_bg: .Some(ui.Color.over_srgb(t.surface, t.accent, 0.07)),
+        pressed_bg: .Some(ui.Color.over_srgb(t.surface, t.accent, 0.12)),
+    })
     v.col(key, ui.Box { style: st, w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+        v.on_click(Msg.Explain(fig))
         v.label_styled(title, st_caption(mut v, dark))
         v.text("v", value, st_metric(mut v, dark))
         let sub_st = if tone == 1u64 { st_ok(mut v, dark) } else if tone == 2u64 { st_danger(mut v, dark) } else if tone == 3u64 { st_warn(mut v, dark) } else { st_muted(mut v, dark) }
@@ -507,6 +514,15 @@ pub fn draw_methodology_tab(s: State, mut v: ui.View<Msg>, dark: bool) {
             v.label_styled("Dollars and rates", st_h2(mut v, dark))
             bullet(mut v, "m6", "The ledger is nominal: figures include inflation. Headline cards show compact nominal values; the currency symbol is ${sym}.", dark)
             bullet(mut v, "m7", "Rates you type are percentages: 4.5 means 4.5%. Bond share is a percentage 0–100; the rest is stocks.", dark)
+            v.label_styled("How each headline is derived", st_h2(mut v, dark))
+            bullet(mut v, "mf1", "Portfolio at retirement = sum of enabled account balances at the start of the calendar year retirement begins (end of the last accumulation year; the opening portfolio when retirement starts with the plan).", dark)
+            bullet(mut v, "mf2", "Lasts to / success: a plan succeeds when it reaches the retirement age and has no spending shortfall in any year; zero final balance after a full spend-down is still a success. Runs short reports the age a year ends with total balance ≤ 0 and a shortfall > 0.", dark)
+            bullet(mut v, "mf3", "Retirement spending = mean of the spending targets accrued in retirement years (withdrawal rate × portfolio at retirement, or the annual amount, then inflated; plus any age-based steps).", dark)
+            bullet(mut v, "mf4", "Lifetime taxes = sum over tax years of federal + capital gains + NIIT + state/provincial + payroll + penalties.", dark)
+            bullet(mut v, "mf5", "Monte Carlo: probability of success = successful runs ÷ runs; chance of bankruptcy = runs that went Bankrupt in any year ÷ runs; final balances are percentiles across runs (Pn = index ⌊n/100 × runs⌋ of the ascending values).", dark)
+            v.label_styled("Build constants", st_h2(mut v, dark))
+            let constants = "Engine ${planner.engine.engine_version()} · US rules ${planner.us.rules_id()} · CA rules ${planner.ca.rules_id()} · default return scenario spread ±${planner.core.format_rate(planner.engine.DEFAULT_SCENARIO_SPREAD, 1)} pts"
+            para(mut v, "mf6", constants, dark)
             v.label_styled("This run", st_h2(mut v, dark))
             let runline = if s.has_projection {
                 "Years ${ctx.start_year}–${ctx.end_year} · ages ${ctx.start_age}–${ctx.end_age} · retirement age ${ctx.retirement_age} · rules \"${ctx.rules_id}\" · engine ${planner.engine.engine_version()}"
@@ -668,11 +684,12 @@ pub fn draw_mc_cards(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg
     let sub_bank = if cb > 0.0 { "bankruptcy age ${mc.min_bankruptcy_age}–${mc.max_bankruptcy_age}" } else { "no run ran out of money".clone() }
     let sub_final = "P10 ${planner.core.format_compact(mc.p10_final_balance_cents, sym)} · P90 ${planner.core.format_compact(mc.p90_final_balance_cents, sym)}"
     let sub_tax = "mean at retirement ${planner.core.format_compact(mc.mean_portfolio_at_retirement_cents, sym)}"
+    v.label_styled("Click a card for its formula and derivation", st_muted(mut v, dark))
     v.row("mc_cards", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-        metric_card(mut v, "c_prob", "Probability of success", pct_text(ps), sub_ok, tone, dark)
-        metric_card(mut v, "c_bank", "Chance of bankruptcy", pct_text(cb), sub_bank, tone_b, dark)
-        metric_card(mut v, "c_final", "Median final balance", planner.core.format_compact(mc.median_final_balance_cents, sym), sub_final, 0u64, dark)
-        metric_card(mut v, "c_tax", "Mean lifetime taxes", planner.core.format_compact(mc.mean_lifetime_taxes_cents, sym), sub_tax, 0u64, dark)
+        metric_card(mut v, "c_prob", "Probability of success", pct_text(ps), sub_ok, tone, dark, 4u64)
+        metric_card(mut v, "c_bank", "Chance of bankruptcy", pct_text(cb), sub_bank, tone_b, dark, 5u64)
+        metric_card(mut v, "c_final", "Median final balance", planner.core.format_compact(mc.median_final_balance_cents, sym), sub_final, 0u64, dark, 6u64)
+        metric_card(mut v, "c_tax", "Mean lifetime taxes", planner.core.format_compact(mc.mean_lifetime_taxes_cents, sym), sub_tax, 0u64, dark, 7u64)
     }
 }
 

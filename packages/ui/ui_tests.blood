@@ -695,3 +695,50 @@ test "Canadian prior-year income feeds the OAS clawback field" {
     assert s.plan.tax.prior_year_income_cents is .None
     assert s.has_projection
 }
+
+test "explain panel derives each key figure from engine outputs (FR-136)" {
+    let s = demo_state()
+    let e0 = explain_metric(s, 0u64)
+    assert e0.title == "Portfolio at retirement"
+    assert e0.steps.len() >= 3u64
+    assert !e0.formula.is_empty()
+    assert !e0.context.is_empty()
+    let e3 = explain_metric(s, 3u64)
+    assert e3.title == "Lifetime taxes"
+    assert e3.steps.len() >= 4u64
+    // Monte Carlo figures explain from the summary
+    apply(mut s, .Set("sim.sims".clone(), "16".clone()))
+    apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    let e4 = explain_metric(s, 4u64)
+    assert e4.title == "Probability of success"
+    assert e4.formula == "successes ÷ runs"
+    let e6 = explain_metric(s, 6u64)
+    assert e6.title == "Median final balance"
+    assert e6.steps.len() >= 3u64
+    // clicking a metric card opens the panel; Close hides it
+    let p = demo_state()
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(p, mut shell, ui.OutlineText {}, draw)
+    let id = ui.key("root").child("main").child("body").child("split").child("summary").child("cards").child("c_retire")
+    scene.input_with(mut p, .Activate { id }, draw, web_on)
+    assert p.explain == .Some(0u64)
+    let scene2 = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene2.prefer(.Instant)
+    let _ = scene2.step_with(p, mut shell, ui.OutlineText {}, draw)
+    let .Some(dlg) = scene2.rect_of(ui.key("root").child("explain_backdrop").child("explain_dialog")) else { assert false; return }
+    assert dlg.h > 60.0
+    apply(mut p, .ExplainClose)
+    assert p.explain is .None
+}
+
+test "results chrome stamps the run: nominal dollars, rules id, scenario, mode" {
+    let s = demo_state()
+    let ctx = s.projection.context
+    assert ctx.rules_id == "us-federal-2026.v1"
+    apply(mut s, .Scenario(0u64))
+    assert scenario_name(s.scenario) == "Conservative"
+    apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    assert s.projection.context.rules_id == "ca-2026.v1"
+}

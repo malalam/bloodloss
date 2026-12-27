@@ -23,6 +23,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             draw_footer(s, mut v, dark)
         }
         if s.pending is .Some(plan) { draw_import_dialog(s, plan, mut v, dark, tk) }
+        if s.explain is .Some(k) { draw_explain_dialog(s, k, mut v, dark, tk) }
     }
 }
 
@@ -99,7 +100,8 @@ fn draw_footer(s: State, mut v: ui.View<Msg>, dark: bool) {
         .MonteCarloStochastic => "Monte Carlo (${s.plan.simulation.sims} runs, seed ${s.plan.simulation.seed})".clone()
         .HistoricalReturns | .MonteCarloHistorical => "Historical backtest (unavailable)".clone()
     }
-    let line = "Planning estimates only — not tax, legal or investment advice.  Currency ${sym}  ·  ${country}  ·  Start ${s.plan.start_year}-${s.plan.start_month}  ·  ${mode}  ·  Scenario ${scenario_name(s.scenario)}"
+    let rules = if s.projection.context.rules_id.is_empty() { "-" } else { s.projection.context.rules_id }
+    let line = "Planning estimates only — not tax, legal or investment advice.  Nominal dollars (${sym})  ·  ${country}  ·  Start ${s.plan.start_year}-${s.plan.start_month}  ·  ${mode}  ·  Scenario ${scenario_name(s.scenario)}  ·  Rules ${rules}"
     v.row("footer", ui.Box { h: .Hug, pad: ui.Insets { left: 16.0, right: 16.0, top: 4.0, bottom: 8.0 } }) { mut v =>
         v.label_styled(line, st_muted(mut v, dark))
     }

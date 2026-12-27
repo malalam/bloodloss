@@ -141,3 +141,188 @@ pub fn draw_runout_warning(s: State, mut v: ui.View<Msg>, dark: bool) {
         }
     }
 }
+
+// ---- FR-136 explainability ---------------------------------------------------------------
+
+/// One key figure's derivation: what it is, the formula, and the steps taken from the engine's
+/// own outputs.
+pub struct Explain {
+    pub title: str = ""
+    pub value: str = ""
+    pub formula: str = ""
+    pub steps: Vec<str> = []
+    pub context: str = ""
+}
+
+fn sum_tax_component(s: State, which: u64) -> i64 {
+    let total: i64 = 0
+    let sc = s.scenario
+    let _ = sc
+    for r in s.projection.rows {
+        total += match which {
+            0u64 => r.taxes.federal_tax_cents
+            1u64 => r.taxes.capital_gains_tax_cents
+            2u64 => r.taxes.niit_cents
+            3u64 => r.taxes.state_tax_cents
+            4u64 => r.taxes.payroll_tax_cents
+            _ => r.taxes.penalties_cents
+        }
+    }
+    total
+}
+
+/// Derivation for key figure `k`:
+/// 0 portfolio at retirement, 1 lasts to, 2 retirement spending, 3 lifetime taxes,
+/// 4 probability of success, 5 chance of bankruptcy, 6 median final balance, 7 mean lifetime taxes.
+fn money(cents: i64, sym: str) -> str { planner.core.format_compact(cents, sym) }
+
+pub fn explain_metric(s: State, k: u64) -> Explain {
+    let e = Explain {}
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let mode_mc = s.mc is .Some(_)
+    e.context = "Return scenario: ${scenario_name(s.scenario)} · ${s.plan.simulation.mode}"
+    if mode_mc {
+        let .Some(mc) = s.mc.clone() else { return e }
+        e.context = "${e.context} · ${mc.runs} runs, seed ${mc.seed} · rules ${mc.rules_id}"
+        match k {
+            4u64 => {
+                e.title = "Probability of success"
+                e.value = pct_text(mc.probability_of_success)
+                e.formula = "successes ÷ runs"
+                e.steps.push("${mc.successes} of ${mc.runs} runs succeeded")
+                e.steps.push("A run succeeds when it reaches the retirement age and has no spending shortfall in any year (zero final balance after a full spend-down still counts)")
+                e.steps.push("The denominator is every requested run — none are dropped")
+            }
+            5u64 => {
+                e.title = "Chance of bankruptcy"
+                e.value = pct_text(mc.chance_of_bankruptcy)
+                e.formula = "runs that went Bankrupt in any year ÷ runs"
+                e.steps.push("A year is Bankrupt when it ends with total balance ≤ 0 and a shortfall > 0")
+                if mc.chance_of_bankruptcy > 0.0 {
+                    e.steps.push("Bankruptcy ages across those runs: ${mc.min_bankruptcy_age} to ${mc.max_bankruptcy_age} (mean ${planner.core.round_decimals(mc.mean_bankruptcy_age, 1)})")
+                } else {
+                    e.steps.push("No run went Bankrupt")
+                }
+            }
+            6u64 => {
+                e.title = "Median final balance"
+                e.value = "${money(mc.median_final_balance_cents, sym)}"
+                e.formula = "P50 (median) of the runs' ending balances"
+                e.steps.push("P10 ${money(mc.p10_final_balance_cents, sym)} · P50 ${money(mc.median_final_balance_cents, sym)} · P90 ${money(mc.p90_final_balance_cents, sym)}")
+                e.steps.push("Mean ending balance ${money(mc.mean_final_balance_cents, sym)} · range ${money(mc.final_balance_min_cents, sym)} to ${money(mc.final_balance_max_cents, sym)}")
+                e.steps.push("Runs behind the percentiles: P10 #${mc.p10_final_trial} · P50 #${mc.p50_final_trial} · P90 #${mc.p90_final_trial} (open them in the All simulations table)")
+            }
+            7u64 => {
+                e.title = "Mean lifetime taxes"
+                e.value = "${money(mc.mean_lifetime_taxes_cents, sym)}"
+                e.formula = "mean over runs of each run's lifetime taxes"
+                e.steps.push("Mean lifetime penalties ${money(mc.mean_lifetime_penalties_cents, sym)}")
+                e.steps.push("Mean portfolio at retirement ${money(mc.mean_portfolio_at_retirement_cents, sym)}")
+                if mc.runs_with_tax_residual > 0u32 {
+                    e.steps.push("${mc.runs_with_tax_residual} runs settled with unpaid tax beyond the $1 tolerance (largest ${planner.core.format_money(mc.max_tax_residual_cents, sym)})")
+                }
+            }
+            _ => {}
+        }
+        return e
+    }
+    let m = s.metrics
+    let ctx = s.projection.context
+    e.context = "${e.context} · rules ${ctx.rules_id}"
+    match k {
+        0u64 => {
+            e.title = "Portfolio at retirement"
+            e.value = money(m.portfolio_at_retirement_cents, sym)
+            e.formula = "sum of enabled account balances at the start of the calendar year retirement begins"
+            e.steps.push("Retirement age ${m.retirement_age} · ${m.years_to_retirement} years away · starts at age ${ctx.start_age} in ${ctx.start_year}")
+            let acc_bal: i64 = 0
+            let acc_year: i32 = 0
+            let acc_age: u8 = 0
+            for r in s.projection.rows {
+                if r.phase is .Accumulation { acc_bal = r.total_balance_cents; acc_year = r.year; acc_age = r.age }
+            }
+            if acc_year > 0 { e.steps.push("Last accumulation year: ${acc_year} (age ${acc_age}) ending balance ${money(acc_bal, sym)}") }
+            if s.plan.spending.mode is .WithdrawalRate {
+                let first = m.portfolio_at_retirement_cents.to_f64() * s.plan.spending.withdrawal_rate
+                e.steps.push("Withdrawal-rate spending draws ${planner.core.format_rate(s.plan.spending.withdrawal_rate, 1)}% of this: ${money(first.to_i64(), sym)} in the first retirement year")
+            }
+        }
+        1u64 => {
+            e.title = "Lasts to"
+            if m.bankruptcy_age > 0u8 {
+                e.value = "Runs short"
+            } else {
+                e.value = "Age ${ctx.end_age}"
+            }
+            e.formula = "success = reaches the retirement age and has no spending shortfall in any year"
+            e.steps.push("Plan horizon: ${ctx.start_year}–${ctx.end_year} (ages ${ctx.start_age}–${ctx.end_age})")
+            let short_years: u64 = 0
+            for r in s.projection.rows { if r.shortfall_cents > 0 { short_years += 1u64 } }
+            e.steps.push("Shortfall years: ${short_years} · total shortfall ${money(m.total_shortfall_cents, sym)}")
+            e.steps.push("Final balance ${money(m.final_balance_cents, sym)}")
+            e.steps.push("Success: ${if m.success { "yes" } else { "no" }}")
+        }
+        2u64 => {
+            e.title = "Retirement spending"
+            e.value = money(m.retirement_spending_cents, sym)
+            e.formula = "sum of the spending target accrued in retirement years ÷ number of retirement years"
+            let ret_years: u64 = 0
+            let first_year: i32 = 0
+            let first_target: i64 = 0
+            let last_year: i32 = 0
+            let last_target: i64 = 0
+            for r in s.projection.rows {
+                if r.phase is .Retirement {
+                    if ret_years == 0u64 { first_year = r.year; first_target = r.spending_target_cents }
+                    last_year = r.year
+                    last_target = r.spending_target_cents
+                    ret_years += 1u64
+                }
+            }
+            if ret_years > 0u64 {
+                e.steps.push("${ret_years} retirement years: ${first_year} ${money(first_target, sym)} → ${last_year} ${money(last_target, sym)} (nominal, rises with inflation)")
+            }
+            match s.plan.spending.mode {
+                .WithdrawalRate => e.steps.push("Withdrawal-rate mode: target = ${planner.core.format_rate(s.plan.spending.withdrawal_rate, 1)}% × portfolio at retirement, then inflated"),
+                .Amount => e.steps.push("Amount mode: target = the annual amount in today's dollars grossed up for tax, plus any age-based steps"),
+            }
+        }
+        3u64 => {
+            e.title = "Lifetime taxes"
+            e.value = money(m.lifelong_taxes_cents, sym)
+            e.formula = "sum of total_tax_cents over all tax years"
+            e.steps.push("Federal income tax ${money(sum_tax_component(s, 0u64), sym)} · capital gains ${money(sum_tax_component(s, 1u64), sym)}")
+            e.steps.push("NIIT ${money(sum_tax_component(s, 2u64), sym)} · state/provincial ${money(sum_tax_component(s, 3u64), sym)} · payroll ${money(sum_tax_component(s, 4u64), sym)}")
+            e.steps.push("Early-withdrawal penalties ${money(sum_tax_component(s, 5u64), sym)}")
+            e.steps.push("Rules: ${ctx.rules_id} — ${planner.core.validate(s.plan).len()} plan check issue(s)")
+        }
+        _ => {}
+    }
+    e
+}
+
+/// FR-136 modal: the derivation of one key figure, with a Close button.
+fn draw_explain_dialog(s: State, k: u64, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+    let _ = tk
+    let t = pal_of(dark)
+    let scrim = v.style(ui.Style { bg: .Some(t.scrim), overlay: true })
+    let card = v.style(ui.Style {
+        bg: .Some(t.surface), radius: 16.0, pad: ui.Insets.all(20.0),
+        shadow_blur: 32.0, shadow_dy: 10.0, shadow_alpha: 0.45,
+    })
+    let e = explain_metric(s, k)
+    v.col("explain_backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center, style: scrim }) { mut v =>
+        v.col("explain_dialog", ui.Box { w: .Fixed { pt: 600.0 }, h: .Hug, gap: 8.0, style: card }) { mut v =>
+            v.label_styled(e.title, st_title(mut v, dark))
+            v.label_styled(e.value, st_metric(mut v, dark))
+            v.label_styled("Formula: ${e.formula}", st_strong(mut v, dark))
+            for i in 0..e.steps.len() {
+                v.label_styled("•  ${e.steps[i]}", st_body(mut v, dark))
+            }
+            v.label_styled(e.context, st_muted(mut v, dark))
+            v.row("actions", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+                ui_button(mut v, "close", "Close", .Secondary, .Md, dark, Msg.ExplainClose)
+            }
+        }
+    }
+}

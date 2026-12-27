@@ -48,6 +48,8 @@ pub struct State {
     pub status: str = ""
     /// FR-124 return scenario (view-only, never saved into the plan): 0 Conservative, 1 Expected, 2 Optimistic.
     pub scenario: u64 = 1
+    /// FR-136 explain panel: which key figure is open (see `explain_metric`), `.None` = closed.
+    pub explain: Option<u64> = .None
     /// Safe-area insets for the top bar: the native macOS window reserves room for the traffic
     /// lights (top strip + left inset); the web build leaves both at zero.
     pub inset_top: f32 = 0.0
@@ -93,6 +95,9 @@ pub enum Msg {
     TrialDir,
     /// Pick the view-only return scenario: 0 Conservative, 1 Expected, 2 Optimistic.
     Scenario(u64),
+    /// FR-136: open the derivation panel for key figure `k`; `ExplainClose` closes it.
+    Explain(u64),
+    ExplainClose,
     /// Open one Monte Carlo trial's single path (`DrillTrial(trial index)`).
     DrillTrial(u32),
     /// Open the trial behind a final-balance percentile: 0 = P10, 1 = P50, 2 = P90.
