@@ -23,8 +23,9 @@ reference inventory. Start at the root [`README.md`](../README.md) if you are ne
 |---|---|
 | [`features.md`](features.md) | **Master specification**: unified, deduplicated requirement list FR‑001…FR‑187 with priorities (P0–P3), coverage against both references and the Boldin benchmark, conflict resolutions (C‑1…C‑12), delivery slices (M0–M4). |
 | [`use-cases.md`](use-cases.md) | Personas P1–P8 and 20 use cases UC‑01…UC‑20, each mapped to FRs with acceptance signals. |
-| [`../ARCHITECTURE.md`](../ARCHITECTURE.md) | Implementation architecture (from the architect session; the language decision is now **Blood** — the Rust/Wasm/TS wording in this file is historical, pending the architect's update). Module boundaries, engine API, testing/parity plan, milestones. |
-| [`../DECISIONS.md`](../DECISIONS.md) | Decision record D‑001…D‑009 with recommendations; D‑001 language is decided as Blood (the file text still shows the earlier Rust proposal, pending the architect's update); D‑002 licence/provenance, D‑003 household scope, D‑004 tax scope remain the open gates. |
+| [`../ARCHITECTURE.md`](../ARCHITECTURE.md) | Target architecture (architect): **Blood everywhere** (D-001 confirmed), package map (`core`, `us`, `ca`, `engine`, `reporting`, `ui`, `cli`, `apps/native`, `apps/web`, `fixtures`, `tests`), dependency direction, boundaries, testing plan, milestones. |
+| [`../DECISIONS.md`](../DECISIONS.md) | Decision log D-001…D-009: D-001 Blood everywhere (confirmed); D-002 licence/provenance, D-003 household scope, D-004 tax scope remain open gates; D-009 Boldin as benchmark only. |
+| [`design-review-001.md`](design-review-001.md) | Architect's design review 001 (records/links the Blood alignment). |
 | [`research/ignidash-features.md`](research/ignidash-features.md) | Behaviour inventory of `schelskedevco/ignidash` (IGN‑001…166) — reference only, never copied. |
 | [`research/mjcrepeau-retirement-planner-features.md`](research/mjcrepeau-retirement-planner-features.md) | Behaviour inventory of `mjcrepeau/retirement-planner` (MJC‑001…159) — reference only. |
 | [`research/boldin-features.md`](research/boldin-features.md) | Commercial benchmark notes on Boldin (BOLD‑001…028) + gap table. |
