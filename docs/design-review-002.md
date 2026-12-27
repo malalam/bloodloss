@@ -1,12 +1,12 @@
 # Design review 002 — Canada integration, couple scope and UI chrome
 
 Date: 2026-12-27
-Reviewed code snapshot: 3968e1d, with latest QA/docs sync dba606a (Blood 0.0.25)
+Reviewed code snapshot: 3051d88 (Blood 0.0.25; QA snapshot 352/352)
 Scope: review requested by lead. Recommendations are design findings; implementation remains with the owning agents.
 
 ## Executive recommendation
 
-**Must-fix/confirm before Canada M4 is called complete:** (1) update the stale core FilingStatus comment that says MFJ selects Canada splitting; engine now uses the explicit income_splitting field; (2) keep provincial tax/net-income labels country-aware through CLI, UI and reports; (3) validate/account for the primary-member-only province/benefit limitation; and (4) complete independent QA for every province/table rule before saying all 13 jurisdictions are verified. Early-penalty country dispatch, CPP/OAS result fields, OAS clawback mapping, and MultiSummary country/province context are now implemented.
+**Must-fix/confirm before Canada M4 is called complete:** (1) update the stale core FilingStatus comment that says MFJ selects Canada splitting; engine uses the explicit income_splitting field; (2) validate/document the primary-member-only province/benefit limitation; and (3) complete independent QA for every province/table rule before saying all 13 jurisdictions are verified. Provincial tax and net income now have country-aware CLI labels; early-penalty routing, CPP/OAS result fields, OAS clawback mapping, and MultiSummary country/province context are implemented.
 
 **Defer:** full per-spouse retirement timelines/ownership/limits and survivor or spousal-benefit optimization to V2. Keep the M4 Canadian even-split feature as a clearly labeled approximation. Keep FR-029/034/043/045 full-scope work in V2; narrow helpers already landed are partial P2 capability. Keep FR-124 as P1/M1 unless product scope is deliberately changed.
 
@@ -55,7 +55,7 @@ The engine still primarily simulates members[0] and owner indexes are not interp
 | FR-034 advanced pension/annuity tax treatments | P2 | Defer survivor fractions, annuity exclusion ratio and Simplified Method to V2. A plain pension stream, if in scope, is FR-031—not the advanced FR-034 planner. |
 | FR-043 detailed budgeting/categories | P2 | Defer to V2. |
 | FR-045 healthcare costs | P2 | Full healthcare (LTC and comprehensive Medicare/IRMAA/ACA planning) remains V2. Opt-in Medicare/IRMAA and ACA-credit helpers have landed as partial P2 capability; do not claim the full FR-045 planner. |
-| FR-124 return scenarios | P1 | Keep in M1. Conservative/Expected/Optimistic shifts and UI controls are implemented; selected scenario/spread still needs to be stamped into RunContext/CSV metadata per FR-124. Reclassify only by an explicit owner update to §4/use cases. |
+| FR-124 return scenarios | P1 | Keep in M1. Conservative/Expected/Optimistic shifts and UI controls are implemented; CLI run/export now accept --scenario and stamp the selected scenario in text/CSV metadata. Reclassify only by an explicit owner update to §4/use cases. |
 
 ## 5. Top-bar inset and palette-token review
 
@@ -74,4 +74,4 @@ The shared planner.ui draw/update architecture is correct. The UI uses a central
 
 ## Verification
 
-On snapshot dba606a, the docs/QA status reports 349 passed, 0 failed, 0 skipped. The last direct architect run on 3fe90f5 was also fully green (344/344). Re-run after later engine/UI changes; the earlier 6f26 CA-only stale test failure is no longer present.
+On snapshot 3051d88, blood check and blood test passed (352/352, no failures or skips). Re-run after later engine/UI changes; the earlier CA-only stale test failure is no longer present.
