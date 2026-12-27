@@ -1,0 +1,10 @@
+Package {
+    name: "planner.qa"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "planner.core", source: .Path { path: "../core" } }
+        Dep { name: "planner.engine", source: .Path { path: "../engine" } }
+        Dep { name: "planner.us", source: .Path { path: "../us" } }
+        Dep { name: "planner.cli", source: .Path { path: "../cli" } }
+    ]
+}

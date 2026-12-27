@@ -1,0 +1,61 @@
+{
+  "fixture": "zero-return-savings-drawdown",
+  "status": "pending-engine",
+  "tolerance_cents": 0,
+  "arithmetic": "Rows cover ages 65..69 (life expectancy 70 is the exclusive end: 60 months from 2026-01). Savings $100,000, zero return/inflation, spend $20,000/yr after tax. 100,000 / 20,000 = exactly 5 years: after year k the balance is 100,000 - 20,000k -> 80,000 / 60,000 / 40,000 / 20,000 / 0. No shortfall, so success = true with a zero final balance (an empty portfolio that met every year's spending is not a failure).",
+  "expect": {
+    "rows": 5,
+    "success": true,
+    "retirement_age": 65,
+    "years_to_retirement": 0,
+    "bankruptcy_age": 0,
+    "final_balance_cents": 0,
+    "lifetime_taxes_cents": 0,
+    "lifetime_penalties_cents": 0,
+    "lifetime_growth_cents": 0,
+    "lifetime_contributions_cents": 0,
+    "lifetime_withdrawals_cents": 10000000,
+    "total_shortfall_cents": 0,
+    "retirement_spending_cents": 10000000,
+    "years": [
+      {
+        "year": 2026,
+        "age": 65,
+        "phase": "Retirement",
+        "total_balance_cents": 8000000,
+        "withdrawals_cents": 2000000,
+        "shortfall_cents": 0,
+        "expenses_cents": 2000000
+      },
+      {
+        "year": 2027,
+        "age": 66,
+        "total_balance_cents": 6000000,
+        "withdrawals_cents": 2000000,
+        "shortfall_cents": 0
+      },
+      {
+        "year": 2028,
+        "age": 67,
+        "total_balance_cents": 4000000,
+        "withdrawals_cents": 2000000,
+        "shortfall_cents": 0
+      },
+      {
+        "year": 2029,
+        "age": 68,
+        "total_balance_cents": 2000000,
+        "withdrawals_cents": 2000000,
+        "shortfall_cents": 0
+      },
+      {
+        "year": 2030,
+        "age": 69,
+        "phase": "Retirement",
+        "total_balance_cents": 0,
+        "withdrawals_cents": 2000000,
+        "shortfall_cents": 0
+      }
+    ]
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "fixture": "retirement-spend-down-order",
+  "status": "pending-engine",
+  "tolerance_cents": 0,
+  "arithmetic": "Already retired at 65 (2026), rows cover ages 65..67 (life expectancy 68 exclusive). No RMD (born 1961 -> RMD age 75). Zero returns/inflation; spending $20,000/yr after tax. Balances: pre-tax $10,000, Roth $20,000 (basis $20,000), taxable $30,000 (basis $30,000). FR-071 order at 65+: bracket-fill pre-tax to the top of the 12% bracket but never more than the need -> 2026 takes the whole $10,000 pre-tax, then $10,000 Roth (Roth before taxable). 2027: $10,000 Roth (exhausts it), then $10,000 taxable. 2028: $20,000 taxable. All balances exactly 0 after 2028 with no shortfall -> success. No gains realised (basis ratio 1.0) and taxable income below the standard deduction -> tax $0 even with US rules live.",
+  "expect": {
+    "rows": 3,
+    "success": true,
+    "retirement_age": 65,
+    "years_to_retirement": 0,
+    "bankruptcy_age": 0,
+    "final_balance_cents": 0,
+    "lifetime_taxes_cents": 0,
+    "lifetime_penalties_cents": 0,
+    "lifetime_growth_cents": 0,
+    "lifetime_contributions_cents": 0,
+    "lifetime_withdrawals_cents": 6000000,
+    "total_shortfall_cents": 0,
+    "retirement_spending_cents": 6000000,
+    "years": [
+      {
+        "year": 2026,
+        "age": 65,
+        "phase": "Retirement",
+        "total_balance_cents": 4000000,
+        "withdrawals_cents": 2000000,
+        "shortfall_cents": 0,
+        "realized_gains_cents": 0,
+        "account_balances_cents": [
+          0,
+          1000000,
+          3000000
+        ]
+      },
+      {
+        "year": 2027,
+        "age": 66,
+        "total_balance_cents": 2000000,
+        "withdrawals_cents": 2000000,
+        "shortfall_cents": 0,
+        "realized_gains_cents": 0,
+        "account_balances_cents": [
+          0,
+          0,
+          2000000
+        ]
+      },
+      {
+        "year": 2028,
+        "age": 67,
+        "phase": "Retirement",
+        "total_balance_cents": 0,
+        "withdrawals_cents": 2000000,
+        "shortfall_cents": 0,
+        "realized_gains_cents": 0,
+        "account_balances_cents": [
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  }
+}

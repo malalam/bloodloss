@@ -1,0 +1,44 @@
+{
+  "fixture": "capital-gains-basis",
+  "status": "pending-engine",
+  "tolerance_cents": 12,
+  "arithmetic": "Taxable brokerage $100,000, cost basis $60,000 (basis ratio 0.60, gain ratio 0.40); already retired at 65, life expectancy 67 -> rows 2026-2027 (ages 65, 66); zero returns/inflation/yields; spend $20,000/yr. 2026: withdraw $20,000 -> realised gain 0.40 x 20,000 = $8,000, basis left 60,000 - 12,000 = 48,000 on 80,000 (ratio still 0.60); balance 80,000. 2027: gain $8,000; balance 60,000, basis 36,000. LTCG tax $0: no ordinary income and $8,000 of gains sits in the 0% band (top $49,450 single 2026). Tolerance 12c: monthly posting rounds the 12 monthly withdrawals and each month's basis slice (<= 1c per month).",
+  "expect": {
+    "rows": 2,
+    "success": true,
+    "retirement_age": 65,
+    "years_to_retirement": 0,
+    "bankruptcy_age": 0,
+    "final_balance_cents": 6000000,
+    "lifetime_taxes_cents": 0,
+    "lifetime_penalties_cents": 0,
+    "lifetime_growth_cents": 0,
+    "lifetime_contributions_cents": 0,
+    "lifetime_withdrawals_cents": 4000000,
+    "total_shortfall_cents": 0,
+    "retirement_spending_cents": 4000000,
+    "years": [
+      {
+        "year": 2026,
+        "age": 65,
+        "phase": "Retirement",
+        "total_balance_cents": 8000000,
+        "withdrawals_cents": 2000000,
+        "realized_gains_cents": 800000,
+        "account_balances_cents": [
+          8000000
+        ]
+      },
+      {
+        "year": 2027,
+        "age": 66,
+        "total_balance_cents": 6000000,
+        "withdrawals_cents": 2000000,
+        "realized_gains_cents": 800000,
+        "account_balances_cents": [
+          6000000
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,310 @@
+/// Independent QA oracle for BloodLoss: fixture expectations, row-level invariants and checks
+/// of the reported metrics against hand-computed fixture numbers.
+///
+/// Fixtures live in `fixtures/<name>/`: `plan.json` (a Plan) and `expected.json` (this file's
+/// `Expected` shape). `expected.json` carries the hand arithmetic that produced its numbers.
+namespace planner.qa
+
+/// Fixture names, in the order they are listed in docs/qa/feature-status.md.
+pub fn fixture_names() -> Vec<str> {
+    let v: Vec<str> = []
+    v.push("zero-return-savings-drawdown".clone())
+    v.push("single-401k-contribution-growth".clone())
+    v.push("retirement-spend-down-order".clone())
+    v.push("rmd".clone())
+    v.push("capital-gains-basis".clone())
+    v.push("employer-match".clone())
+    v.push("shortfall-bankruptcy".clone())
+    v
+}
+
+// ───────────────────────────── expected.json shapes ─────────────────────────────
+
+@derive(std.Json)
+pub struct YearExpect {
+    pub year: i32,
+    pub age: Option<u8> = .None,
+    pub phase: Option<str> = .None,
+    pub total_balance_cents: Option<i64> = .None,
+    pub total_balance_min_cents: Option<i64> = .None,
+    pub total_balance_max_cents: Option<i64> = .None,
+    pub withdrawals_cents: Option<i64> = .None,
+    pub shortfall_cents: Option<i64> = .None,
+    pub contributions_cents: Option<i64> = .None,
+    pub employer_cents: Option<i64> = .None,
+    pub realized_gains_cents: Option<i64> = .None,
+    pub income_cents: Option<i64> = .None,
+    pub expenses_cents: Option<i64> = .None,
+    pub total_tax_cents: Option<i64> = .None,
+    pub account_balances_cents: Option<Vec<i64>> = .None,
+    /// [min, max] per account index; entries beyond the row's account count are ignored.
+    pub account_balance_ranges_cents: Option<Vec<Vec<i64>>> = .None,
+}
+
+@derive(std.Json)
+pub struct Expect {
+    pub rows: Option<u64> = .None,
+    pub success: Option<bool> = .None,
+    pub retirement_age: Option<u8> = .None,
+    pub years_to_retirement: Option<u8> = .None,
+    pub bankruptcy_age: Option<u8> = .None,
+    pub final_balance_cents: Option<i64> = .None,
+    pub final_balance_min_cents: Option<i64> = .None,
+    pub final_balance_max_cents: Option<i64> = .None,
+    pub lifetime_taxes_cents: Option<i64> = .None,
+    pub lifetime_penalties_cents: Option<i64> = .None,
+    pub lifetime_growth_cents: Option<i64> = .None,
+    pub lifetime_growth_min_cents: Option<i64> = .None,
+    pub lifetime_growth_max_cents: Option<i64> = .None,
+    pub lifetime_contributions_cents: Option<i64> = .None,
+    pub lifetime_withdrawals_cents: Option<i64> = .None,
+    pub total_shortfall_cents: Option<i64> = .None,
+    pub retirement_spending_cents: Option<i64> = .None,
+    pub years: Vec<YearExpect> = [],
+}
+
+@derive(std.Json)
+pub struct Expected {
+    pub fixture: str,
+    pub status: str = "",
+    pub tolerance_cents: i64 = 0,
+    pub arithmetic: str = "",
+    pub expect: Expect,
+}
+
+// ───────────────────────────── small helpers ─────────────────────────────
+
+priv fn abs64(x: i64) -> i64 { if x < 0 { 0 - x } else { x } }
+
+priv fn near(got: i64, want: i64, tol: i64) -> bool { abs64(got - want) <= tol }
+
+priv fn check_eq(mut fails: Vec<str>, label: str, got: i64, want: i64, tol: i64) {
+    if !near(got, want, tol) { fails.push("${label}: got ${got}, want ${want} (tolerance ${tol})") }
+}
+
+priv fn check_range(mut fails: Vec<str>, label: str, got: i64, lo: i64, hi: i64) {
+    if got < lo || got > hi { fails.push("${label}: got ${got}, want within [${lo}, ${hi}]") }
+}
+
+priv fn check_bool(mut fails: Vec<str>, label: str, got: bool, want: bool) {
+    if got != want { fails.push("${label}: got ${got}, want ${want}") }
+}
+
+priv fn check_str(mut fails: Vec<str>, label: str, got: str, want: str) {
+    if got != want { fails.push("${label}: got '${got}', want '${want}'") }
+}
+
+/// Row-level checks that must hold for every projection, whatever the fixture:
+///   * total_balance_cents == sum of the row's account balances (exact)
+///   * no negative balance (total or per account)
+///   * total_tax_cents == federal + capital gains + NIIT + state + payroll + penalties
+///   * every row age is non-negative and years are consecutive
+pub fn row_invariants(proj: planner.core.Projection) -> Vec<str> {
+    let fails: Vec<str> = []
+    let n = proj.rows.len()
+    for i in 0..n {
+        let r = proj.rows[i]
+        let sum: i64 = 0
+        let neg = false
+        for a in r.accounts {
+            sum += a.balance_cents
+            if a.balance_cents < 0 { neg = true }
+        }
+        if sum != r.total_balance_cents {
+            fails.push("${r.year}: total_balance_cents ${r.total_balance_cents} != sum of account balances ${sum}")
+        }
+        if r.total_balance_cents < 0 { fails.push("${r.year}: negative total balance ${r.total_balance_cents}") }
+        if neg { fails.push("${r.year}: a negative account balance") }
+        let t = r.taxes
+        let parts = t.federal_tax_cents + t.capital_gains_tax_cents + t.niit_cents + t.state_tax_cents + t.payroll_tax_cents + t.penalties_cents
+        if parts != t.total_tax_cents {
+            fails.push("${r.year}: tax parts ${parts} != total_tax_cents ${t.total_tax_cents}")
+        }
+        if t.total_tax_cents < 0 { fails.push("${r.year}: negative total tax") }
+        if r.shortfall_cents < 0 { fails.push("${r.year}: negative shortfall") }
+        if i > 0 && r.year != proj.rows[i - 1].year + 1 {
+            fails.push("${r.year}: years are not consecutive after ${proj.rows[i - 1].year}")
+        }
+    }
+    fails
+}
+
+/// Money conservation per account and year: the balance shown at the end of a year equals last
+/// year's closing balance (the plan's opening balance for the first row) + contributions +
+/// employer money + growth - withdrawals, within `tolerance` cents per account (posting-rounding
+/// slack). Accounts absent from the previous row start from 0; accounts are matched by their
+/// `account` index; an account index beyond the plan's accounts (auto buckets) opens at 0.
+pub fn conservation_failures(plan: planner.core.Plan, proj: planner.core.Projection, tol_per_account: i64) -> Vec<str> {
+    let fails: Vec<str> = []
+    for i in 0..proj.rows.len() {
+        let r = proj.rows[i]
+        for a in r.accounts {
+            let prev: i64 = if i == 0 {
+                if a.account < plan.accounts.len() { plan.accounts[a.account].balance_cents } else { 0 }
+            } else {
+                let p = proj.rows[i - 1]
+                let v: i64 = 0
+                for pa in p.accounts { if pa.account == a.account { v = pa.balance_cents } }
+                v
+            }
+            let expected = prev + a.contributions_cents + a.employer_cents + a.growth_cents - a.withdrawals_cents
+            if !near(a.balance_cents, expected, tol_per_account) {
+                fails.push("${r.year} account ${a.account}: open ${prev} + contrib ${a.contributions_cents} + employer ${a.employer_cents} + growth ${a.growth_cents} - withdrawals ${a.withdrawals_cents} = ${expected}, but balance is ${a.balance_cents}")
+            }
+        }
+    }
+    fails
+}
+
+/// Rows must cover every age from the run context's start age to its end age inclusive.
+pub fn row_count_failures(proj: planner.core.Projection) -> Vec<str> {
+    let fails: Vec<str> = []
+    let n = proj.rows.len()
+    let want_n: u64 = if proj.context.end_age >= proj.context.start_age {
+        (proj.context.end_age - proj.context.start_age).to_u64() + 1
+    } else { 0 }
+    if n != want_n { fails.push("rows: got ${n}, want ${want_n} (ages ${proj.context.start_age}..=${proj.context.end_age})") }
+    let want_years: i64 = if proj.context.end_year >= proj.context.start_year {
+        (proj.context.end_year - proj.context.start_year).to_i64() + 1
+    } else { 0 }
+    if n.to_i64() != want_years { fails.push("rows: got ${n}, want ${want_years} (years ${proj.context.start_year}..=${proj.context.end_year})") }
+    if n > 0 {
+        if proj.rows[0].year != proj.context.start_year { fails.push("first row year ${proj.rows[0].year} != start_year ${proj.context.start_year}") }
+        if proj.rows[n - 1].year != proj.context.end_year { fails.push("last row year ${proj.rows[n - 1].year} != end_year ${proj.context.end_year}") }
+        if proj.rows[0].age != proj.context.start_age { fails.push("first row age ${proj.rows[0].age} != start_age ${proj.context.start_age}") }
+        if proj.rows[n - 1].age != proj.context.end_age { fails.push("last row age ${proj.rows[n - 1].age} != end_age ${proj.context.end_age}") }
+    }
+    fails
+}
+
+/// Metrics must follow from the rows: final balance is the last row's balance, lifetime taxes
+/// is the sum of rows' totals, and success is "no Bankrupt row and no shortfall".
+pub fn metrics_consistency_failures(proj: planner.core.Projection) -> Vec<str> {
+    let fails: Vec<str> = []
+    let m = planner.cli.metrics_of(proj)
+    let n = proj.rows.len()
+    if n == 0 {
+        if m.final_balance_cents != 0 { fails.push("empty projection has a final balance") }
+        return fails
+    }
+    let taxes: i64 = 0
+    let shortfall: i64 = 0
+    let saw_bankrupt = false
+    for r in proj.rows {
+        taxes += r.taxes.total_tax_cents
+        shortfall += r.shortfall_cents
+        if r.phase == .Bankrupt { saw_bankrupt = true }
+    }
+    check_eq(mut fails, "metrics.final_balance_cents vs last row", m.final_balance_cents, proj.rows[n - 1].total_balance_cents, 0)
+    check_eq(mut fails, "metrics.lifelong_taxes_cents vs sum of rows", m.lifelong_taxes_cents, taxes, 0)
+    check_eq(mut fails, "metrics.total_shortfall_cents vs sum of rows", m.total_shortfall_cents, shortfall, 0)
+    check_bool(mut fails, "metrics.success vs rows", m.success, !saw_bankrupt && shortfall == 0)
+    fails
+}
+
+// ───────────────────────────── fixture comparison ─────────────────────────────
+
+/// Compare a projection against a fixture's hand-computed expectations.
+pub fn check_projection(proj: planner.core.Projection, expected: Expected) -> Vec<str> {
+    let fails: Vec<str> = []
+    let e = expected.expect
+    let tol = expected.tolerance_cents
+    let m = planner.cli.metrics_of(proj)
+    let ctx = proj.context
+
+    if e.rows is .Some(want) { check_eq(mut fails, "rows", proj.rows.len().to_i64(), want.to_i64(), 0) }
+    if e.success is .Some(want) { check_bool(mut fails, "success", m.success, want) }
+    if e.retirement_age is .Some(want) {
+        check_eq(mut fails, "metrics.retirement_age", m.retirement_age.to_i64(), want.to_i64(), 0)
+        check_eq(mut fails, "context.retirement_age", ctx.retirement_age.to_i64(), want.to_i64(), 0)
+    }
+    if e.years_to_retirement is .Some(want) { check_eq(mut fails, "metrics.years_to_retirement", m.years_to_retirement.to_i64(), want.to_i64(), 0) }
+    if e.bankruptcy_age is .Some(want) { check_eq(mut fails, "metrics.bankruptcy_age", m.bankruptcy_age.to_i64(), want.to_i64(), 0) }
+    if e.final_balance_cents is .Some(want) { check_eq(mut fails, "metrics.final_balance_cents", m.final_balance_cents, want, tol) }
+    if e.final_balance_min_cents is .Some(lo) && e.final_balance_max_cents is .Some(hi) {
+        check_range(mut fails, "metrics.final_balance_cents", m.final_balance_cents, lo, hi)
+    }
+    if e.lifetime_taxes_cents is .Some(want) { check_eq(mut fails, "metrics.lifelong_taxes_cents", m.lifelong_taxes_cents, want, tol) }
+    if e.lifetime_penalties_cents is .Some(want) { check_eq(mut fails, "metrics.lifelong_penalties_cents", m.lifelong_penalties_cents, want, tol) }
+    if e.lifetime_growth_cents is .Some(want) { check_eq(mut fails, "metrics.lifetime_growth_cents", m.lifetime_growth_cents, want, tol) }
+    if e.lifetime_growth_min_cents is .Some(lo) && e.lifetime_growth_max_cents is .Some(hi) {
+        check_range(mut fails, "metrics.lifetime_growth_cents", m.lifetime_growth_cents, lo, hi)
+    }
+    if e.lifetime_contributions_cents is .Some(want) { check_eq(mut fails, "metrics.lifetime_contributions_cents", m.lifetime_contributions_cents, want, tol) }
+    if e.lifetime_withdrawals_cents is .Some(want) { check_eq(mut fails, "metrics.lifetime_withdrawals_cents", m.lifetime_withdrawals_cents, want, tol) }
+    if e.total_shortfall_cents is .Some(want) { check_eq(mut fails, "metrics.total_shortfall_cents", m.total_shortfall_cents, want, tol) }
+    if e.retirement_spending_cents is .Some(want) { check_eq(mut fails, "metrics.retirement_spending_cents", m.retirement_spending_cents, want, tol) }
+
+    for ye in e.years {
+        let found: Option<u64> = .None
+        for i in 0..proj.rows.len() {
+            if proj.rows[i].year == ye.year { found = .Some(i) }
+        }
+        if found is .Some(idx) {
+            let r = proj.rows[idx]
+            let yl = "${ye.year}"
+            if ye.age is .Some(want) { check_eq(mut fails, "${yl} age", r.age.to_i64(), want.to_i64(), 0) }
+            if ye.phase is .Some(want) { check_str(mut fails, "${yl} phase", planner.cli.phase_label(r.phase), want) }
+            if ye.total_balance_cents is .Some(want) { check_eq(mut fails, "${yl} total_balance_cents", r.total_balance_cents, want, tol) }
+            if ye.total_balance_min_cents is .Some(lo) && ye.total_balance_max_cents is .Some(hi) {
+                check_range(mut fails, "${yl} total_balance_cents", r.total_balance_cents, lo, hi)
+            }
+            if ye.withdrawals_cents is .Some(want) { check_eq(mut fails, "${yl} withdrawals_cents", r.withdrawals_cents, want, tol) }
+            if ye.shortfall_cents is .Some(want) { check_eq(mut fails, "${yl} shortfall_cents", r.shortfall_cents, want, tol) }
+            if ye.contributions_cents is .Some(want) { check_eq(mut fails, "${yl} contributions_cents", r.contributions_cents, want, tol) }
+            if ye.income_cents is .Some(want) { check_eq(mut fails, "${yl} income_cents", r.income_cents, want, tol) }
+            if ye.expenses_cents is .Some(want) { check_eq(mut fails, "${yl} expenses_cents", r.expenses_cents, want, tol) }
+            if ye.total_tax_cents is .Some(want) { check_eq(mut fails, "${yl} total_tax_cents", r.taxes.total_tax_cents, want, tol) }
+            let emp: i64 = 0
+            let gains: i64 = 0
+            for a in r.accounts {
+                emp += a.employer_cents
+                gains += a.realized_gains_cents
+            }
+            if ye.employer_cents is .Some(want) { check_eq(mut fails, "${yl} employer_cents", emp, want, tol) }
+            if ye.realized_gains_cents is .Some(want) { check_eq(mut fails, "${yl} realized_gains_cents", gains, want, tol) }
+            // account_balances_cents / account_balance_ranges_cents list a prefix of the row's
+            // accounts in plan order (the auto "Extra savings" bucket, when the plan creates one,
+            // comes after the plan's own accounts and may be left out).
+            let got: Vec<i64> = []
+            for a in r.accounts { got.push(a.balance_cents) }
+            if ye.account_balances_cents is .Some(want) {
+                if got.len() < want.len() {
+                    fails.push("${yl} account_balances_cents: got ${got.len()} accounts, want at least ${want.len()}")
+                } else {
+                    for k in 0..want.len() {
+                        check_eq(mut fails, "${yl} account[${k}] balance", got[k], want[k], tol)
+                    }
+                }
+            }
+            if ye.account_balance_ranges_cents is .Some(ranges) {
+                if got.len() < ranges.len() {
+                    fails.push("${yl} account_balance_ranges_cents: got ${got.len()} accounts, want at least ${ranges.len()}")
+                } else {
+                    for k in 0..ranges.len() {
+                        if ranges[k].len() == 2 {
+                            check_range(mut fails, "${yl} account[${k}] balance", got[k], ranges[k][0], ranges[k][1])
+                        } else {
+                            fails.push("${yl} account_balance_ranges_cents[${k}] needs [min, max]")
+                        }
+                    }
+                }
+            }
+        } else {
+            fails.push("${ye.year}: row missing from the projection")
+        }
+    }
+    fails
+}
+
+/// Every failure a fixture run must have none of: expectation mismatches, row invariants,
+/// conservation (1 cent per account of rounding slack) and row-count / metrics consistency.
+pub fn check_fixture_projection(plan: planner.core.Plan, proj: planner.core.Projection, expected: Expected) -> Vec<str> {
+    let fails: Vec<str> = []
+    for f in check_projection(proj, expected) { fails.push(f.clone()) }
+    for f in row_invariants(proj) { fails.push(f.clone()) }
+    for f in conservation_failures(plan, proj, 1) { fails.push(f.clone()) }
+    for f in row_count_failures(proj) { fails.push(f.clone()) }
+    for f in metrics_consistency_failures(proj) { fails.push(f.clone()) }
+    fails
+}

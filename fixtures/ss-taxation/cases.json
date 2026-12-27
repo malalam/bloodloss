@@ -1,0 +1,21 @@
+{
+  "fixture": "ss-taxation",
+  "source": "Taxable Social Security: IRC 86; IRS Pub 915 (2026) Worksheet 1; base amounts $25,000/$34,000 Single/HOH and $32,000/$44,000 MFJ are statutory and not indexed. 2026 standard deduction $16,100 Single (IRS Rev. Proc. 2025-32 sec. 4.14); 2026 single 10% bracket top $12,400 (sec. 4.01).",
+  "rules_id": "us-federal-2026.v1",
+  "cases": [
+    {"label": "Single PI 15k <= base1 25k", "filing_status": "Single", "social_security_cents": 3000000, "other_ordinary_cents": 0, "other_agi_cents": 0, "expect_taxable_ss_cents": 0},
+    {"label": "Single PI exactly 25k = base1", "filing_status": "Single", "social_security_cents": 3000000, "other_ordinary_cents": 1000000, "other_agi_cents": 1000000, "expect_taxable_ss_cents": 0},
+    {"label": "Single PI 30k between tiers", "filing_status": "Single", "social_security_cents": 3000000, "other_ordinary_cents": 1500000, "other_agi_cents": 1500000, "expect_taxable_ss_cents": 250000},
+    {"label": "Single PI 35k just over base2 34k", "filing_status": "Single", "social_security_cents": 3000000, "other_ordinary_cents": 2000000, "other_agi_cents": 2000000, "expect_taxable_ss_cents": 535000},
+    {"label": "Single PI 65k capped at 85% of benefits", "filing_status": "Single", "social_security_cents": 3000000, "other_ordinary_cents": 5000000, "other_agi_cents": 5000000, "expect_taxable_ss_cents": 2550000},
+    {"label": "MFJ PI 32k = base1", "filing_status": "Single-not-used", "social_security_cents": 4000000, "other_ordinary_cents": 1200000, "other_agi_cents": 1200000, "expect_taxable_ss_cents": 0, "mfj": true},
+    {"label": "MFJ PI 36k between tiers", "filing_status": "Single-not-used", "social_security_cents": 4000000, "other_ordinary_cents": 1600000, "other_agi_cents": 1600000, "expect_taxable_ss_cents": 200000, "mfj": true},
+    {"label": "MFJ PI 50k above base2 44k", "filing_status": "Single-not-used", "social_security_cents": 4000000, "other_ordinary_cents": 3000000, "other_agi_cents": 3000000, "expect_taxable_ss_cents": 1110000, "mfj": true}
+  ],
+  "settle_case": {
+    "label": "Single: $20,000 other ordinary income + $30,000 Social Security, 2026",
+    "facts": {"year": 2026, "filing_status": "Single", "other_ordinary_income_cents": 2000000, "social_security_cents": 3000000, "inflation_index": 1.0},
+    "expect": {"gross_income_cents": 5000000, "agi_cents": 2535000, "standard_deduction_cents": 1610000, "taxable_income_cents": 925000, "taxable_social_security_cents": 535000, "ordinary_taxable_income_cents": 925000, "preferential_taxable_income_cents": 0, "federal_income_tax_cents": 92500, "capital_gains_tax_cents": 0, "niit_cents": 0, "state_tax_cents": 0, "payroll_tax_cents": 0, "total_tax_cents": 92500, "marginal_rate": 0.10}
+  },
+  "arithmetic": "PI = other AGI + 50% of benefits. Single, SS 30,000: PI 15,000 -> 0. other 10,000: PI 25,000 = base1 -> 0. other 15,000: PI 30,000 -> 50% x (30,000-25,000) = 2,500 (capped at 50% of 30,000 = 15,000). other 20,000: PI 35,000 > 34,000 -> tier1 = min(15,000, 50% x (34,000-25,000)) = 4,500, excess 85% x (35,000-34,000) = 850 -> 5,350 (cap 85% x 30,000 = 25,500). other 50,000: PI 65,000 -> 4,500 + 85% x 31,000 = 30,850, capped at 25,500. MFJ base1 32,000, base2 44,000, SS 40,000: PI 32,000 -> 0; other 16,000: PI 36,000 -> 50% x 4,000 = 2,000; other 30,000: PI 50,000 -> tier1 = min(20,000, 50% x 12,000 = 6,000) = 6,000 + 85% x 6,000 = 5,100 -> 11,100 (cap 34,000). Settle case: AGI = 20,000 + 5,350 = 25,350; taxable = 25,350 - 16,100 = 9,250; all in the 10% bracket -> 925; marginal 10%; no payroll (no wages), no state, no NIIT."
+}

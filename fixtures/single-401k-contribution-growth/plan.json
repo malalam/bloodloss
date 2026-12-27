@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "name": "Single 401k contribution growth",
+  "country": "Us",
+  "start_year": 2026,
+  "start_month": 1,
+  "members": [
+    {
+      "name": "Primary",
+      "birth_year": 1991,
+      "birth_month": 1,
+      "retirement_age": 40,
+      "life_expectancy": 50,
+      "salary_cents": 8000000,
+      "salary_growth_rate": 0.0
+    }
+  ],
+  "strategy": {
+    "FixedAge": {
+      "age": 40
+    }
+  },
+  "accounts": [
+    {
+      "id": "401k",
+      "name": "401(k)",
+      "kind": "Traditional401k",
+      "balance_cents": 1000000,
+      "percent_bonds": 0.0,
+      "cost_basis_cents": null,
+      "contribution_basis_cents": null,
+      "withdrawal_start_age": null,
+      "expected_return": null,
+      "owner": 0,
+      "disabled": false
+    },
+    {
+      "id": "savings",
+      "name": "Savings",
+      "kind": "Savings",
+      "balance_cents": 0,
+      "percent_bonds": 0.0,
+      "cost_basis_cents": null,
+      "contribution_basis_cents": null,
+      "withdrawal_start_age": null,
+      "expected_return": null,
+      "owner": 0,
+      "disabled": false
+    }
+  ],
+  "incomes": [],
+  "expenses": [
+    {
+      "id": "living",
+      "name": "Living",
+      "amount_cents": 4000000,
+      "frequency": "Yearly",
+      "start": "Start",
+      "end": "Retirement",
+      "inflation_adjusted": true,
+      "growth_rate": 0.0,
+      "kind": "Essential",
+      "disabled": false
+    }
+  ],
+  "debts": [],
+  "physical_assets": [],
+  "contribution_rules": [
+    {
+      "id": "r-401k",
+      "account_id": "401k",
+      "rank": 0,
+      "amount": {
+        "DollarAmount": {
+          "cents": 200000
+        }
+      },
+      "max_balance_cents": null,
+      "income_id": null,
+      "employer": null,
+      "disabled": false
+    }
+  ],
+  "leftover": "Save",
+  "spending": {
+    "mode": "Amount",
+    "withdrawal_rate": 0.04,
+    "annual_cents": 0,
+    "steps": []
+  },
+  "market": {
+    "stock_return": 0.05,
+    "stock_yield": 0.0,
+    "bond_return": 0.05,
+    "bond_yield": 0.0,
+    "cash_return": 0.0,
+    "inflation": 0.0
+  },
+  "tax": {
+    "filing_status": "Single",
+    "state_tax_rate": 0.0
+  },
+  "simulation": {
+    "mode": "FixedReturns",
+    "seed": 9521,
+    "sims": 500,
+    "historical_start_year": null,
+    "historical_retirement_year": null
+  }
+}

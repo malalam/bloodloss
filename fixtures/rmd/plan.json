@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "name": "Required minimum distribution",
+  "country": "Us",
+  "start_year": 2026,
+  "start_month": 1,
+  "members": [
+    {
+      "name": "Primary",
+      "birth_year": 1951,
+      "birth_month": 1,
+      "retirement_age": 75,
+      "life_expectancy": 80,
+      "salary_cents": 0,
+      "salary_growth_rate": 0.0
+    }
+  ],
+  "strategy": {
+    "FixedAge": {
+      "age": 75
+    }
+  },
+  "accounts": [
+    {
+      "id": "ira",
+      "name": "Traditional IRA",
+      "kind": "TraditionalIra",
+      "balance_cents": 20000000,
+      "percent_bonds": 0.0,
+      "cost_basis_cents": null,
+      "contribution_basis_cents": null,
+      "withdrawal_start_age": 80,
+      "expected_return": null,
+      "owner": 0,
+      "disabled": false
+    }
+  ],
+  "incomes": [],
+  "expenses": [],
+  "debts": [],
+  "physical_assets": [],
+  "contribution_rules": [],
+  "leftover": "Save",
+  "spending": {
+    "mode": "Amount",
+    "withdrawal_rate": 0.04,
+    "annual_cents": 0,
+    "steps": []
+  },
+  "market": {
+    "stock_return": 0.0,
+    "stock_yield": 0.0,
+    "bond_return": 0.0,
+    "bond_yield": 0.0,
+    "cash_return": 0.0,
+    "inflation": 0.0
+  },
+  "tax": {
+    "filing_status": "Single",
+    "state_tax_rate": 0.0
+  },
+  "simulation": {
+    "mode": "FixedReturns",
+    "seed": 9521,
+    "sims": 500,
+    "historical_start_year": null,
+    "historical_retirement_year": null
+  }
+}

@@ -1,0 +1,284 @@
+/// QA suite: fixture integrity (runs today), US tax-rule oracles (runs today), and the
+/// engine-dependent acceptance / invariant tests (skipped while planner.engine is a stub).
+namespace planner.qa_tests
+
+// ───────────────────────────── fixture integrity (no engine needed) ─────────────────────────────
+
+test "fixtures: every fixture has a valid plan.json and a parseable expected.json" {
+    provide { std.sys.Host } {
+        for name in planner.qa.fixture_names() {
+            let plan_text = std.sys.Fs.read_text("fixtures/${name}/plan.json")?
+            let plan = std.json.decode<planner.core.Plan>(plan_text) catch { e => {
+                let msg = e.format()
+                dbg("${name}: plan.json does not decode: ${msg}")
+                assert false
+                return
+            } }
+            let issues = planner.cli.collect_issues(plan)
+            if issues.len() > 0 {
+                for i in issues {
+                    dbg("${name}: plan.json is invalid: ${i.field}: ${i.message}")
+                }
+            }
+            assert issues.len() == 0
+            let exp_text = std.sys.Fs.read_text("fixtures/${name}/expected.json")?
+            let expected = std.json.decode<planner.qa.Expected>(exp_text) catch { e => {
+                let msg = e.format()
+                dbg("${name}: expected.json does not decode: ${msg}")
+                assert false
+                return
+            } }
+            assert expected.fixture == name
+            assert expected.tolerance_cents >= 0
+            assert expected.arithmetic.len() > 0
+            // every expectation states at least one expected year row
+            assert expected.expect.years.len() > 0
+            // the plan's start year matches the first expected year
+            assert expected.expect.years[0].year == plan.start_year
+        }
+        // the tax-rule fixture exists and is valid JSON text
+        let cases = std.sys.Fs.read_text("fixtures/ss-taxation/cases.json")?
+        assert cases.contains("\"fixture\": \"ss-taxation\"")
+        assert cases.contains("\"rules_id\": \"us-federal-2026.v1\"")
+    }
+}
+
+test "fixtures: expected year rows agree with the plan timeline" {
+    provide { std.sys.Host } {
+        for name in planner.qa.fixture_names() {
+            let plan_text = std.sys.Fs.read_text("fixtures/${name}/plan.json")?
+            let plan = std.json.decode<planner.core.Plan>(plan_text)?
+            let exp_text = std.sys.Fs.read_text("fixtures/${name}/expected.json")?
+            let expected = std.json.decode<planner.qa.Expected>(exp_text)?
+            let m = plan.members[0]
+            let start_age = planner.core.Member.age_at(m, plan.start_year, plan.start_month)
+            // the projection covers 60 months per year of life from the start until the member
+            // reaches the life expectancy (exclusive), i.e. ages start_age ..= life_expectancy-1
+            let want_rows = (m.life_expectancy - start_age).to_i64()
+            if expected.expect.rows is .Some(n) { assert n.to_i64() == want_rows }
+            // expected years are strict ascending calendar years inside the timeline; a stated
+            // age is the start age plus the years since the plan start
+            let ys = expected.expect.years
+            assert ys.len().to_i64() >= 1
+            if ys.len().to_i64() > want_rows { dbg("${name}: more expected rows than the timeline has") }
+            assert ys.len().to_i64() <= want_rows
+            for i in 0..ys.len() {
+                let offset = (ys[i].year - plan.start_year).to_i64()
+                if offset < 0 || offset >= want_rows { dbg("${name}: expected year ${ys[i].year} is outside the timeline") }
+                assert offset >= 0 && offset < want_rows
+                if i > 0 { assert ys[i].year > ys[i - 1].year }
+                if ys[i].age is .Some(a) { assert a.to_i64() == start_age.to_i64() + offset }
+            }
+        }
+    }
+}
+
+// ───────────────────────────── US tax-rule oracles (run today) ─────────────────────────────
+
+priv fn facts_single(other_ordinary_cents: i64, ss_cents: i64) -> planner.us.TaxFacts {
+    planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: other_ordinary_cents, social_security_cents: ss_cents, inflation_index: 1.0 }
+}
+
+priv fn facts_mfj(other_ordinary_cents: i64, ss_cents: i64) -> planner.us.TaxFacts {
+    planner.us.TaxFacts { year: 2026, filing_status: .MarriedFilingJointly, other_ordinary_income_cents: other_ordinary_cents, social_security_cents: ss_cents, inflation_index: 1.0 }
+}
+
+/// IRC 86 tiers (single $25k/$34k, MFJ $32k/$44k, not indexed); IRS Pub 915 Worksheet 1.
+/// Arithmetic is in fixtures/ss-taxation/cases.json.
+test "fixture ss-taxation: taxable Social Security by provisional-income tier" {
+    // Single, $30,000 benefits: PI = other + $15,000
+    assert planner.us.taxable_social_security(.Single, 0, 3_000_000) == 0
+    assert planner.us.taxable_social_security(.Single, 1_000_000, 3_000_000) == 0            // PI 25,000 = base1
+    assert planner.us.taxable_social_security(.Single, 1_500_000, 3_000_000) == 250_000     // 50% x 5,000
+    assert planner.us.taxable_social_security(.Single, 2_000_000, 3_000_000) == 535_000     // 4,500 + 85% x 1,000
+    assert planner.us.taxable_social_security(.Single, 5_000_000, 3_000_000) == 2_550_000   // cap 85% x 30,000
+    // MFJ, $40,000 benefits: PI = other + $20,000
+    assert planner.us.taxable_social_security(.MarriedFilingJointly, 1_200_000, 4_000_000) == 0        // PI 32,000 = base1
+    assert planner.us.taxable_social_security(.MarriedFilingJointly, 1_600_000, 4_000_000) == 200_000  // 50% x 4,000
+    assert planner.us.taxable_social_security(.MarriedFilingJointly, 3_000_000, 4_000_000) == 1_110_000 // 600,000 + 85% x 600,000
+}
+
+test "fixture ss-taxation: full settle of $20,000 ordinary income + $30,000 Social Security (single, 2026)" {
+    let r = planner.us.settle(facts_single(2_000_000, 3_000_000))
+    assert r.gross_income_cents == 5_000_000
+    assert r.taxable_social_security_cents == 535_000
+    assert r.agi_cents == 2_535_000
+    assert r.standard_deduction_cents == 1_610_000
+    assert r.taxable_income_cents == 925_000
+    assert r.ordinary_taxable_income_cents == 925_000
+    assert r.preferential_taxable_income_cents == 0
+    // all of $9,250 sits in the 10% bracket (top $12,400 for 2026 single)
+    assert r.federal_income_tax_cents == 92_500
+    assert r.capital_gains_tax_cents == 0
+    assert r.niit_cents == 0
+    assert r.state_tax_cents == 0
+    assert r.payroll_tax_cents == 0
+    assert r.total_tax_cents == 92_500
+    assert r.marginal_rate == 0.10
+    // effective rate = 925 / 50,000 = 0.0185
+    assert r.effective_rate > 0.01849 && r.effective_rate < 0.01851
+}
+
+test "oracle: 2026 standard deduction and bracket boundaries (single, MFJ)" {
+    // Rev. Proc. 2025-32 sec. 4.14: Single $16,100, MFJ $32,200, HOH $24,150
+    assert planner.us.standard_deduction(.Single, 1.0) == 1_610_000
+    assert planner.us.standard_deduction(.MarriedFilingJointly, 1.0) == 3_220_000
+    assert planner.us.standard_deduction(.HeadOfHousehold, 1.0) == 2_415_000
+    // 2026 single bracket tops 12,400 (10%) / 50,400 (12%) / 105,700 (22%) / 201,775 (24%)
+    let f = planner.us.TaxFacts { year: 2026, filing_status: .Single, wages_cents: 0, other_ordinary_income_cents: 1_771_000, inflation_index: 1.0 }
+    // taxable = 17,710 - 16,100 = 1,610 = $16.10 -> 10% = $1.61 = 161 cents
+    let r1 = planner.us.settle(f)
+    assert r1.taxable_income_cents == 161_000
+    assert r1.federal_income_tax_cents == 16_100
+    // at the top of the 10% bracket: taxable 12,400 -> 1,240
+    let r2 = planner.us.settle(planner.us.TaxFacts { year: 2026, other_ordinary_income_cents: 2_850_000, inflation_index: 1.0 })
+    assert r2.taxable_income_cents == 1_240_000
+    assert r2.federal_income_tax_cents == 124_000
+    assert r2.marginal_rate == 0.10
+    // $10 (1,000c) into the 12% bracket: 1,241,000c taxable -> 124,000 + 12% x 1,000 = 124,120
+    let r3 = planner.us.settle(planner.us.TaxFacts { year: 2026, other_ordinary_income_cents: 2_851_000, inflation_index: 1.0 })
+    assert r3.taxable_income_cents == 1_241_000
+    assert r3.federal_income_tax_cents == 124_120
+    assert r3.marginal_rate == 0.12
+    // LTCG 0% band (single, top $49,450 taxable income): 8,000 of gains with no ordinary income -> 0 tax
+    let r4 = planner.us.settle(planner.us.TaxFacts { year: 2026, realized_ltcg_cents: 800_000, inflation_index: 1.0 })
+    assert r4.capital_gains_tax_cents == 0
+    assert r4.total_tax_cents == 0
+}
+
+test "oracle: early-withdrawal penalty rates and RMD table spot checks" {
+    // IRC 72(t): 10% before the engine's integer age 60 convention; HSA 20% before 65
+    assert planner.us.early_penalty_rate(.Traditional401k, 59) == 0.10
+    assert planner.us.early_penalty_rate(.Traditional401k, 60) == 0.0
+    assert planner.us.early_penalty_rate(.RothIra, 59) == 0.10
+    assert planner.us.early_penalty_rate(.Hsa, 64) == 0.20
+    assert planner.us.early_penalty_rate(.Hsa, 65) == 0.0
+    assert planner.us.early_penalty_rate(.TaxableBrokerage, 40) == 0.0
+    assert planner.us.early_penalty_rate(.Savings, 40) == 0.0
+    // Uniform Lifetime Table: 75 -> 24.6, 80 -> 20.2, 120 -> 2.0; none below 73
+    assert planner.us.rmd_divisor(72) == 0.0
+    assert planner.us.rmd_divisor(75) == 24.6
+    assert planner.us.rmd_divisor(80) == 20.2
+    assert planner.us.rmd_divisor(120) == 2.0
+    // SECURE 2.0 start age: 73 born before 1960, 75 born 1960 or later
+    assert planner.us.rmd_start_age(1959) == 73
+    assert planner.us.rmd_start_age(1960) == 75
+    // $200,000 at 75: 200,000 / 24.6 = 8,130.081 -> 8,130.08 = 813,008c
+    assert planner.us.rmd_cents(20_000_000, 75) == 813_008
+}
+
+// ───────────────────────────── engine acceptance fixtures (skipped until engine lands) ─────────────────────────────
+// Remove the @skip lines below as soon as planner.engine.project_fixed returns real rows
+// (owner: thing1). Every fixture is described in fixtures/<name>/expected.json.
+
+priv fn fixture_failures(name: str) -> Vec<str> needs { std.sys.Host } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let plan_text = std.sys.Fs.read_text("fixtures/${name}/plan.json")?
+    let plan = std.json.decode<planner.core.Plan>(plan_text)?
+    let exp_text = std.sys.Fs.read_text("fixtures/${name}/expected.json")?
+    let expected = std.json.decode<planner.qa.Expected>(exp_text)?
+    let proj = planner.engine.project_fixed(plan)
+    planner.qa.check_fixture_projection(plan, proj, expected)
+}
+
+priv fn assert_fixture(name: str) needs { std.sys.Host } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let fails = fixture_failures(name)?
+    if fails.len() > 0 {
+        for f in fails { dbg("${name}: ${f}") }
+    }
+    assert fails.is_empty()
+}
+
+test "fixture: zero-return-savings-drawdown" {
+    provide { std.sys.Host } { assert_fixture("zero-return-savings-drawdown")? }
+}
+
+test "fixture: single-401k-contribution-growth" {
+    provide { std.sys.Host } { assert_fixture("single-401k-contribution-growth")? }
+}
+
+test "fixture: retirement-spend-down-order" {
+    provide { std.sys.Host } { assert_fixture("retirement-spend-down-order")? }
+}
+
+test "fixture: rmd" {
+    provide { std.sys.Host } { assert_fixture("rmd")? }
+}
+
+test "fixture: capital-gains-basis" {
+    provide { std.sys.Host } { assert_fixture("capital-gains-basis")? }
+}
+
+test "fixture: employer-match" {
+    provide { std.sys.Host } { assert_fixture("employer-match")? }
+}
+
+test "fixture: shortfall-bankruptcy" {
+    provide { std.sys.Host } { assert_fixture("shortfall-bankruptcy")? }
+}
+
+// ───────────────────────────── invariants over every fixture (skipped until engine lands) ─────────────────────────────
+
+test "invariant: project_fixed is deterministic (same plan twice, identical JSON)" {
+    provide { std.sys.Host } {
+        for name in planner.qa.fixture_names() {
+            let plan_text = std.sys.Fs.read_text("fixtures/${name}/plan.json")?
+            let plan = std.json.decode<planner.core.Plan>(plan_text)?
+            let a = std.json.encode(planner.engine.project_fixed(plan.clone()))
+            let b = std.json.encode(planner.engine.project_fixed(plan.clone()))
+            if a != b { dbg("${name}: two runs of the same plan differ") }
+            assert a == b
+        }
+    }
+}
+
+test "invariant: no negative balances, totals equal account sums, tax parts add up, consecutive years" {
+    provide { std.sys.Host } {
+        for name in planner.qa.fixture_names() {
+            let plan_text = std.sys.Fs.read_text("fixtures/${name}/plan.json")?
+            let plan = std.json.decode<planner.core.Plan>(plan_text)?
+            let proj = planner.engine.project_fixed(plan)
+            let fails = planner.qa.row_invariants(proj)
+            for f in fails { dbg("${name}: ${f}") }
+            assert fails.is_empty()
+        }
+    }
+}
+
+test "invariant: money conservation per account and year (1 cent rounding slack)" {
+    provide { std.sys.Host } {
+        for name in planner.qa.fixture_names() {
+            let plan_text = std.sys.Fs.read_text("fixtures/${name}/plan.json")?
+            let plan = std.json.decode<planner.core.Plan>(plan_text)?
+            let proj = planner.engine.project_fixed(plan.clone())
+            let fails = planner.qa.conservation_failures(plan, proj, 1)
+            for f in fails { dbg("${name}: ${f}") }
+            assert fails.is_empty()
+        }
+    }
+}
+
+test "invariant: rows cover every age to life expectancy; metrics agree with rows" {
+    provide { std.sys.Host } {
+        for name in planner.qa.fixture_names() {
+            let plan_text = std.sys.Fs.read_text("fixtures/${name}/plan.json")?
+            let plan = std.json.decode<planner.core.Plan>(plan_text)?
+            let proj = planner.engine.project_fixed(plan)
+            let count_fails = planner.qa.row_count_failures(proj)
+            for f in count_fails { dbg("${name}: ${f}") }
+            assert count_fails.is_empty()
+            let metric_fails = planner.qa.metrics_consistency_failures(proj)
+            for f in metric_fails { dbg("${name}: ${f}") }
+            assert metric_fails.is_empty()
+        }
+    }
+}
+
+@skip("engine has no multi-run entry point yet (owner: thing1)")
+test "invariant: seeded Monte Carlo is repeatable for the same seed and differs across seeds" {
+    assert true
+}
+
+@skip("engine does not expose settlement iterations yet; re-enable when thing1 records passes/convergence (FR-101)")
+test "invariant: tax settlement converges within its documented pass limit" {
+    assert true
+}

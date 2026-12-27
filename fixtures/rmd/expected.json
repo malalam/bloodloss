@@ -1,0 +1,79 @@
+{
+  "fixture": "rmd",
+  "status": "pending-engine",
+  "tolerance_cents": 0,
+  "arithmetic": "Born 1951 (RMD start 73), age 75 in 2026, life expectancy 80 -> rows cover ages 75..79 (2026-2030). Traditional IRA $200,000, zero return/inflation, no spending; withdrawal_start_age 80 to prove an RMD is still due at 75 (FR-074). Uniform Lifetime divisors: 75->24.6, 76->23.7, 77->22.9, 78->22.0, 79->21.1. RMD = round(balance/divisor) to the cent: 200,000/24.6 = 8,130.08 (813,008c) -> 191,869.92; /23.7 = 8,095.78 (809,578c) -> 183,774.14; /22.9 = 8,025.07 (802,507c) -> 175,749.07; /22.0 = 7,988.59 (798,859c) -> 167,760.48; /21.1 = 7,950.73 (795,073c) -> 159,809.75. RMD cash is unspent (spending 0) so the leftover rule saves it in the 'Extra savings' bucket (account 1): cumulative 813,008 / 1,622,586 / 2,425,093 / 3,223,952 / 4,019,025; total balance stays $200,000. Each RMD is below the 2026 single standard deduction ($16,100) and no other income -> tax $0.",
+  "expect": {
+    "rows": 5,
+    "success": true,
+    "retirement_age": 75,
+    "years_to_retirement": 0,
+    "bankruptcy_age": 0,
+    "final_balance_cents": 20000000,
+    "lifetime_taxes_cents": 0,
+    "lifetime_penalties_cents": 0,
+    "lifetime_growth_cents": 0,
+    "lifetime_contributions_cents": 4019025,
+    "lifetime_withdrawals_cents": 4019025,
+    "total_shortfall_cents": 0,
+    "retirement_spending_cents": 0,
+    "years": [
+      {
+        "year": 2026,
+        "age": 75,
+        "phase": "Retirement",
+        "total_balance_cents": 20000000,
+        "withdrawals_cents": 813008,
+        "contributions_cents": 813008,
+        "account_balances_cents": [
+          19186992,
+          813008
+        ]
+      },
+      {
+        "year": 2027,
+        "age": 76,
+        "total_balance_cents": 20000000,
+        "withdrawals_cents": 809578,
+        "contributions_cents": 809578,
+        "account_balances_cents": [
+          18377414,
+          1622586
+        ]
+      },
+      {
+        "year": 2028,
+        "age": 77,
+        "total_balance_cents": 20000000,
+        "withdrawals_cents": 802507,
+        "contributions_cents": 802507,
+        "account_balances_cents": [
+          17574907,
+          2425093
+        ]
+      },
+      {
+        "year": 2029,
+        "age": 78,
+        "total_balance_cents": 20000000,
+        "withdrawals_cents": 798859,
+        "contributions_cents": 798859,
+        "account_balances_cents": [
+          16776048,
+          3223952
+        ]
+      },
+      {
+        "year": 2030,
+        "age": 79,
+        "total_balance_cents": 20000000,
+        "withdrawals_cents": 795073,
+        "contributions_cents": 795073,
+        "account_balances_cents": [
+          15980975,
+          4019025
+        ]
+      }
+    ]
+  }
+}

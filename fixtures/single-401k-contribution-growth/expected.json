@@ -1,0 +1,86 @@
+{
+  "fixture": "single-401k-contribution-growth",
+  "status": "pending-engine",
+  "tolerance_cents": 300,
+  "arithmetic": "401(k) $10,000 (100% stock) at 5%/yr nominal, $2,000/yr contributed in 12 monthly steps of $166.6667 for 5 years (ages 35-39 = 2026-2030; salary $80,000, living expense $40,000/yr until Retirement). Monthly rate r = 1.05^(1/12)-1 = 0.004074124. 401(k) bounds: contributions posted at month end, B <- B(1+r)+166.67: 2030 = 2,406,512.67, 2040 (final, 10 retirement years of 5% with no contributions) = 3,919,955; posted at month start, B <- (B+166.67)(1+r): 2030 = 2,411,115, 2040 = 3,927,445. Ranges below widen those bounds by ~400c. Extra savings (cash return 0): yearly leftover = salary 80,000 - living 40,000 - deferral 2,000 - tax (federal 8,330: taxable 80,000-2,000-16,100 = 61,900 -> 10% to 12,400 = 1,240 + 12% to 50,400 = 4,560 + 22% x 11,500 = 2,530; FICA 6.12%? 7.65% x 80,000 = 6,120) = 80,000-40,000-2,000-8,330-6,120 = 23,550/yr -> 5 x 23,550 = 117,750 by 2030, flat afterwards. Lifetime growth = final 401(k) - 1,000,000 initial - 1,000,000 contributions = 1,919,955..1,927,445.",
+  "expect": {
+    "rows": 15,
+    "success": true,
+    "retirement_age": 40,
+    "years_to_retirement": 5,
+    "bankruptcy_age": 0,
+    "lifetime_taxes_cents": 7225000,
+    "lifetime_penalties_cents": 0,
+    "lifetime_withdrawals_cents": 7225000,
+    "total_shortfall_cents": 0,
+    "retirement_spending_cents": 0,
+    "lifetime_growth_min_cents": 1919100,
+    "lifetime_growth_max_cents": 1928300,
+    "years": [
+      {
+        "year": 2026,
+        "age": 35,
+        "phase": "Accumulation",
+        "account_balance_ranges_cents": [
+          [
+            1254300,
+            1255600
+          ],
+          [
+            2325000,
+            2385000
+          ]
+        ]
+      },
+      {
+        "year": 2029,
+        "age": 38,
+        "phase": "Accumulation"
+      },
+      {
+        "year": 2030,
+        "age": 39,
+        "phase": "Accumulation",
+        "account_balance_ranges_cents": [
+          [
+            2406100,
+            2411500
+          ],
+          [
+            11745000,
+            11805000
+          ]
+        ]
+      },
+      {
+        "year": 2031,
+        "age": 40,
+        "phase": "Retirement",
+        "account_balance_ranges_cents": [
+          [
+            2526300,
+            2531900
+          ],
+          [
+            11745000,
+            11805000
+          ]
+        ]
+      },
+      {
+        "year": 2040,
+        "age": 49,
+        "account_balance_ranges_cents": [
+          [
+            3919100,
+            3928300
+          ],
+          [
+            11745000,
+            11805000
+          ]
+        ]
+      }
+    ]
+  }
+}
