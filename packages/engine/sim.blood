@@ -609,6 +609,18 @@ fn step_amount(plan: planner.core.Plan, ret_age: u8, age: u8) -> i64 {
 // Contribution waterfall
 // ---------------------------------------------------------------------------------------------
 
+/// Statutory contribution-limit group for a kind: 1 = 402(g) elective deferrals
+/// (401(k)/403(b) and their Roth variants share one limit), 2 = IRA (traditional + Roth share),
+/// 3 = HSA, 0 = no statutory limit.
+fn limit_group(kind: planner.core.AccountKind) -> u8 {
+    match kind {
+        .Traditional401k | .Traditional403b | .Roth401k | .Roth403b => 1,
+        .TraditionalIra | .RothIra => 2,
+        .Hsa => 3,
+        _ => 0,
+    }
+}
+
 /// Run the contribution rules in rank order against `cash` (the month's remaining surplus after
 /// regular outflows and shortfall repayment). Returns the leftover cash, which the caller routes
 /// through the leftover rule. Rules run only while the household is in accumulation.
@@ -637,8 +649,21 @@ fn run_contributions(mut st: Sim, plan: planner.core.Plan, cash: i64, t: u64, ag
             .DollarAmount { cents } => { desired = round_cents(cents.to_f64() * cpi / 12.0) }
             .PercentRemaining { percent } => { desired = round_cents(remaining.to_f64() * fclamp(percent, 0.0, 100.0) / 100.0) }
             .Unlimited => {
-                let lim = planner.us.contribution_limit(kind, age, year, tax_infl)
-                desired = imax(0, lim - st.slot_ytd[s].contributions)
+                let grp = limit_group(kind)
+                if grp == 0 {
+                    // No statutory limit for this kind (taxable, cash, ...): bounded only by the
+                    // remaining surplus, max_balance and the linked income below.
+                    desired = remaining
+                } else {
+                    // Shared-limit group: 402(g) deferrals (401k/403b + Roth variants), IRA, HSA.
+                    let lim = planner.us.contribution_limit(kind, age, year, tax_infl)
+                    let used: i64 = 0
+                    for a in 0..plan.accounts.len() {
+                        if plan.accounts[a].disabled { continue }
+                        if limit_group(plan.accounts[a].kind) == grp { used += st.slot_ytd[a].contributions }
+                    }
+                    desired = imax(0, lim - used)
+                }
             }
         }
         // Caps: available surplus, max balance, linked income.
