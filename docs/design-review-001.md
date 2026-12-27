@@ -109,6 +109,14 @@ Keep planner.core.result as a portable annual financial DTO shared by engine, UI
 4. M0 wants household schema but a single-member UI. Keep MFJ/even-split out unless D-003 explicitly accepts it. The model's owner indices currently make stable member identity a migration concern now.
 5. M1 includes historical backtest while D-007 defers dataset choice. Secure redistributable data before M1 acceptance or re-scope the history feature; do not borrow the references' datasets.
 
+## 7. Follow-up after engine-owner resolutions (latest inspected: 7f5d656)
+
+Implemented since the first review: typed unsupported-country and short-rate-path errors; a tagged rejected projection for unsupported plans/modes; detailed per-year settlement notes and Monte Carlo residual aggregates; cash/savings explicitly grouped within the taxable withdrawal step after Roth; annual-exact monthly proration; Philox4x32-10 RNG v1 and stochastic project_many. The dividend-character assumption is documented as “all stock yield is qualified”; this remains a limitation until a separate split is modeled.
+
+Still open from this review: project_fixed is callable for StochasticReturns/MonteCarloStochastic and generates fixed rates, while planner.ui.recompute still calls project_fixed for every selected mode; make the UI dispatch correctly or reject that entry/mode combination. MultiSummary reports percentile values but no representative trial IDs/metrics for FR-134 path drilldown. DetailedProjection/SettlementNote is not yet surfaced in the ordinary single-run Projection/UI result. UI still has a separate summarize implementation and web storage/import migration remains incomplete.
+
+Verification on 7f5d656: blood check refused the new healthy-path call in packages/qa/qa_tests.blood:346 because it does not handle project_with_rates' EngineError. blood test had 4 failures, 2 skips: CLI metrics_of expected 120,000 but got 60,000; CLI invalid-JSON expectation; QA cash-vs-taxable-order retirement spending expected 4.5M but got 3M; QA shortfall-bankruptcy expected 10M but got 4M. The former empty-UI-state test is now fixed. Two QA skip reasons still claim the MC/settlement APIs do not exist; re-enable/update those tests. Treat these as current blockers, not as approved changes to the independent oracle.
+
 ## Definition of done
 
 The stage definitions in ARCHITECTURE.md control. In short: Slice 0 has license/source/toolchain/contract decisions; M0 passes tests for fixed-return single-member US federal tax and a useful local native/web slice; M1 adds broader US and seeded/historical analysis with licensed history; M4 adds Canada only after authoritative province rules/data exist. M0 must ensure every supported input yields a complete result, and every unsupported country/provider/path is an explicit validation failure/warning rather than a silent empty projection. All UI metrics and charts come from one projection/reporting pipeline.
