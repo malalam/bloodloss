@@ -6,65 +6,65 @@ fn plural(n: u64, one: str, many: str) -> str {
     if n == 1u64 { "${n} ${one}" } else { "${n} ${many}" }
 }
 
-pub fn draw_inputs(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
-    draw_plans_bar(s, mut v, dark, tk)
+pub fn draw_inputs(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
+    draw_plans_bar(s, mut v, look, tk)
     v.col_ix(0u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
         let o = section_open(s, 0u64)
-        section_head(mut v, 0u64, "Profile & timeline", profile_summary(s), o, dark)
-        if o { profile_form(s, mut v, dark, tk) }
+        section_head(mut v, 0u64, "Profile & timeline", profile_summary(s), o, look)
+        if o { profile_form(s, mut v, look, tk) }
     }
     v.col_ix(1u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
         let o = section_open(s, 1u64)
-        section_head(mut v, 1u64, "Accounts", plural(s.plan.accounts.len(), "account", "accounts"), o, dark)
-        if o { accounts_form(s, mut v, dark, tk) }
+        section_head(mut v, 1u64, "Accounts", plural(s.plan.accounts.len(), "account", "accounts"), o, look)
+        if o { accounts_form(s, mut v, look, tk) }
     }
     v.col_ix(2u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
         let o = section_open(s, 2u64)
-        section_head(mut v, 2u64, "Income streams", plural(s.plan.incomes.len(), "stream", "streams"), o, dark)
-        if o { incomes_form(s, mut v, dark, tk) }
+        section_head(mut v, 2u64, "Income streams", plural(s.plan.incomes.len(), "stream", "streams"), o, look)
+        if o { incomes_form(s, mut v, look, tk) }
     }
     v.col_ix(3u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
         let o = section_open(s, 3u64)
-        section_head(mut v, 3u64, "Expenses & spending", plural(s.plan.expenses.len(), "expense", "expenses"), o, dark)
-        if o { expenses_form(s, mut v, dark, tk) }
+        section_head(mut v, 3u64, "Expenses & spending", plural(s.plan.expenses.len(), "expense", "expenses"), o, look)
+        if o { expenses_form(s, mut v, look, tk) }
     }
     v.col_ix(4u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
         let o = section_open(s, 4u64)
-        section_head(mut v, 4u64, "Debts & physical assets", "${plural(s.plan.debts.len(), "debt", "debts")} · ${plural(s.plan.physical_assets.len(), "asset", "assets")}", o, dark)
-        if o { debts_assets_form(s, mut v, dark, tk) }
+        section_head(mut v, 4u64, "Debts & physical assets", "${plural(s.plan.debts.len(), "debt", "debts")} · ${plural(s.plan.physical_assets.len(), "asset", "assets")}", o, look)
+        if o { debts_assets_form(s, mut v, look, tk) }
     }
     v.col_ix(5u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
         let o = section_open(s, 5u64)
-        section_head(mut v, 5u64, "Contribution rules", plural(s.plan.contribution_rules.len(), "rule", "rules"), o, dark)
-        if o { rules_form(s, mut v, dark, tk) }
+        section_head(mut v, 5u64, "Contribution rules", plural(s.plan.contribution_rules.len(), "rule", "rules"), o, look)
+        if o { rules_form(s, mut v, look, tk) }
     }
     v.col_ix(6u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
         let o = section_open(s, 6u64)
-        section_head(mut v, 6u64, "Market assumptions", market_summary(s), o, dark)
-        if o { market_form(s, mut v, dark, tk) }
+        section_head(mut v, 6u64, "Market assumptions", market_summary(s), o, look)
+        if o { market_form(s, mut v, look, tk) }
     }
     v.col_ix(7u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
         let o = section_open(s, 7u64)
-        section_head(mut v, 7u64, "Tax & simulation", tax_summary(s), o, dark)
-        if o { tax_sim_form(s, mut v, dark, tk) }
+        section_head(mut v, 7u64, "Tax & simulation", tax_summary(s), o, look)
+        if o { tax_sim_form(s, mut v, look, tk) }
     }
     v.col_ix(8u64, ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
         let o = section_open(s, 8u64)
-        section_head(mut v, 8u64, "Roth conversions", plural(s.plan.roth_conversions.len(), "rule", "rules"), o, dark)
-        if o { conversions_form(s, mut v, dark, tk) }
+        section_head(mut v, 8u64, "Roth conversions", plural(s.plan.roth_conversions.len(), "rule", "rules"), o, look)
+        if o { conversions_form(s, mut v, look, tk) }
     }
 }
 
 /// FR-079 Roth conversion rules (US plans): source -> destination, age range, amount rule.
-fn conversions_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+fn conversions_form(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
     v.col("conversions", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
         if s.plan.country is .Ca {
-            v.label_styled("Canadian plans ignore Roth conversion rules.", st_muted(mut v, dark))
+            v.label_styled("Canadian plans ignore Roth conversion rules.", st_muted(mut v, look))
         }
         if s.plan.accounts.len() == 0u64 {
-            v.label_styled("Add an account before adding a conversion rule.", st_muted(mut v, dark))
+            v.label_styled("Add an account before adding a conversion rule.", st_muted(mut v, look))
         } else if s.plan.roth_conversions.len() == 0u64 {
-            v.label_styled("No conversion rules yet. Empty account choices use the first enabled pre-tax / Roth account.", st_muted(mut v, dark))
+            v.label_styled("No conversion rules yet. Empty account choices use the first enabled pre-tax / Roth account.", st_muted(mut v, look))
         }
         let names = account_options(s)
         for i in 0..s.plan.roth_conversions.len() {
@@ -73,54 +73,54 @@ fn conversions_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.The
             let sel_from = account_ix_of(s, s.plan.roth_conversions[i].from_account_id)
             let sel_to = account_ix_of(s, s.plan.roth_conversions[i].to_account_id)
             let kind_i = conv_kind_index(s.plan.roth_conversions[i].amount)
-            let st = st_card_flat(mut v, dark)
+            let st = st_card_flat(mut v, look)
             v.col_at("conv", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
                 v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                    v.label_styled("Conversion rule ${i + 1u64}", st_strong(mut v, dark))
+                    v.label_styled("Conversion rule ${i + 1u64}", st_strong(mut v, look))
                     v.space()
-                    ui_switch(mut v, "enabled", "Off", !s.plan.roth_conversions[i].enabled, dark, Msg.Toggle("conv.${i}.enabled".clone()))
-                    remove_button(mut v, "del", "Remove", dark, Msg.DelConversion(i))
+                    ui_switch(mut v, "enabled", "Off", !s.plan.roth_conversions[i].enabled, look, Msg.Toggle("conv.${i}.enabled".clone()))
+                    remove_button(mut v, "del", "Remove", look, Msg.DelConversion(i))
                 }
                 v.row("r1", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-                    choice_select(mut v, "from", "From (pre-tax account)", "First enabled pre-tax", names, sel_from, s.open_sel == fkey, Msg.SelectToggle(fkey.clone()), dark, tk, |ix| Msg.Set(fkey.clone(), std.text.show(ix)))
-                    choice_select(mut v, "to", "To (Roth account)", "First enabled Roth", names, sel_to, s.open_sel == tkey, Msg.SelectToggle(tkey.clone()), dark, tk, |ix| Msg.Set(tkey.clone(), std.text.show(ix)))
+                    choice_select(mut v, "from", "From (pre-tax account)", "First enabled pre-tax", names, sel_from, s.open_sel == fkey, Msg.SelectToggle(fkey.clone()), look, tk, |ix| Msg.Set(fkey.clone(), std.text.show(ix)))
+                    choice_select(mut v, "to", "To (Roth account)", "First enabled Roth", names, sel_to, s.open_sel == tkey, Msg.SelectToggle(tkey.clone()), look, tk, |ix| Msg.Set(tkey.clone(), std.text.show(ix)))
                 }
                 v.row("r2", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-                    field_box(mut v, "from_age", "From age", text_of(s, "conv.${i}.from_age", "${s.plan.roth_conversions[i].from_age}"), error_of(s, "conv.${i}.from_age"), dark, |move t| Msg.Set("conv.${i}.from_age".clone(), move t))
-                    field_box(mut v, "to_age", "To age", text_of(s, "conv.${i}.to_age", "${s.plan.roth_conversions[i].to_age}"), error_of(s, "conv.${i}.to_age"), dark, |move t| Msg.Set("conv.${i}.to_age".clone(), move t))
-                    choice_tabs(mut v, "kind", "Amount rule", CONV_KIND_LABELS, kind_i, dark, tk, |ix| Msg.Set("conv.${i}.kind".clone(), std.text.show(ix)))
+                    field_box(mut v, "from_age", "From age", text_of(s, "conv.${i}.from_age", "${s.plan.roth_conversions[i].from_age}"), error_of(s, "conv.${i}.from_age"), look, |move t| Msg.Set("conv.${i}.from_age".clone(), move t))
+                    field_box(mut v, "to_age", "To age", text_of(s, "conv.${i}.to_age", "${s.plan.roth_conversions[i].to_age}"), error_of(s, "conv.${i}.to_age"), look, |move t| Msg.Set("conv.${i}.to_age".clone(), move t))
+                    choice_tabs(mut v, "kind", "Amount rule", CONV_KIND_LABELS, kind_i, look, tk, |ix| Msg.Set("conv.${i}.kind".clone(), std.text.show(ix)))
                     match s.plan.roth_conversions[i].amount {
-                        .FixedAmount { cents } => field_box(mut v, "amount", "Convert $/yr", text_of(s, "conv.${i}.amount", money_field_text(cents)), error_of(s, "conv.${i}.amount"), dark, |move t| Msg.Set("conv.${i}.amount".clone(), move t)),
-                        .FillBracket { rate } => field_box(mut v, "amount", "Fill bracket up to rate %", text_of(s, "conv.${i}.amount", pct_field_text(rate)), error_of(s, "conv.${i}.amount"), dark, |move t| Msg.Set("conv.${i}.amount".clone(), move t)),
+                        .FixedAmount { cents } => field_box(mut v, "amount", "Convert $/yr", text_of(s, "conv.${i}.amount", money_field_text(cents)), error_of(s, "conv.${i}.amount"), look, |move t| Msg.Set("conv.${i}.amount".clone(), move t)),
+                        .FillBracket { rate } => field_box(mut v, "amount", "Fill bracket up to rate %", text_of(s, "conv.${i}.amount", pct_field_text(rate)), error_of(s, "conv.${i}.amount"), look, |move t| Msg.Set("conv.${i}.amount".clone(), move t)),
                     }
                 }
             }
         }
-        ui_button(mut v, "add_conv", "Add conversion rule", .Secondary, .Sm, dark, Msg.AddConversion)
+        ui_button(mut v, "add_conv", "Add conversion rule", .Secondary, .Sm, look, Msg.AddConversion)
     }
 }
 
 /// FR-006 templates, FR-140 clone, FR-002 saved plans (rename, open, delete).
-fn draw_plans_bar(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+fn draw_plans_bar(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
     let _ = tk
     v.col("plans_bar", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
         v.row("tpl_row", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            v.label_styled("New from template", st_caption(mut v, dark))
-            ui_button(mut v, "tpl_standard", "Standard", .Secondary, .Sm, dark, Msg.Template(0u64))
-            ui_button(mut v, "tpl_early", "Early retirement", .Secondary, .Sm, dark, Msg.Template(1u64))
-            ui_button(mut v, "tpl_minimal", "Minimal", .Secondary, .Sm, dark, Msg.Template(2u64))
+            v.label_styled("New from template", st_caption(mut v, look))
+            ui_button(mut v, "tpl_standard", "Standard", .Secondary, .Sm, look, Msg.Template(0u64))
+            ui_button(mut v, "tpl_early", "Early retirement", .Secondary, .Sm, look, Msg.Template(1u64))
+            ui_button(mut v, "tpl_minimal", "Minimal", .Secondary, .Sm, look, Msg.Template(2u64))
             v.space()
-            ui_button(mut v, "clone", "Clone plan", .Ghost, .Sm, dark, Msg.ClonePlan)
+            ui_button(mut v, "clone", "Clone plan", .Ghost, .Sm, look, Msg.ClonePlan)
         }
         if s.plans.len() > 0u64 {
-            let card = st_card_flat(mut v, dark)
+            let card = st_card_flat(mut v, look)
             v.col("saved", ui.Box { style: card, gap: 6.0 }) { mut v =>
-                v.label_styled("Saved plans — ${s.plans.len()} (this session)", st_caption(mut v, dark))
+                v.label_styled("Saved plans — ${s.plans.len()} (this session)", st_caption(mut v, look))
                 for i in 0..s.plans.len() {
                     v.row_ix(i, ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-                        field_box(mut v, "name", "Plan name", text_of(s, "saved.${i}.name", s.plans[i].name), error_of(s, "saved.${i}.name"), dark, |move t| Msg.Set("saved.${i}.name".clone(), move t))
-                        ui_button(mut v, "open", "Open", .Secondary, .Sm, dark, Msg.OpenPlan(i))
-                        remove_button(mut v, "del", "Delete", dark, Msg.DeletePlan(i))
+                        field_box(mut v, "name", "Plan name", text_of(s, "saved.${i}.name", s.plans[i].name), error_of(s, "saved.${i}.name"), look, |move t| Msg.Set("saved.${i}.name".clone(), move t))
+                        ui_button(mut v, "open", "Open", .Secondary, .Sm, look, Msg.OpenPlan(i))
+                        remove_button(mut v, "del", "Delete", look, Msg.DeletePlan(i))
                     }
                 }
             }
@@ -128,17 +128,17 @@ fn draw_plans_bar(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme
     }
 }
 
-fn section_head(mut v: ui.View<Msg>, ix: u64, title: str, summary: str, open: bool, dark: bool) {
-    let st = st_section_head(mut v, dark)
+fn section_head(mut v: ui.View<Msg>, ix: u64, title: str, summary: str, open: bool, look: Look) {
+    let st = st_section_head(mut v, look)
     v.row("shead", ui.Box { style: st, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
         v.on_click(Msg.ToggleSection(ix))
         v.describe_click_label(if open { "Collapse ${title}" } else { "Expand ${title}" })
-        let t = pal_of(dark)
+        let t = pal_of(look)
         let chev_st = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD), color: .Some(t.accent) })
         v.label_styled(if open { "▾" } else { "▸" }, chev_st)
-        v.label_styled(title, st_h2(mut v, dark))
+        v.label_styled(title, st_h2(mut v, look))
         v.space()
-        v.label_styled(summary, st_muted(mut v, dark))
+        v.label_styled(summary, st_muted(mut v, look))
     }
 }
 
@@ -167,125 +167,125 @@ fn tax_summary(s: State) -> str {
 
 // ---- profile & timeline -------------------------------------------------------------------
 
-fn profile_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
-    v.col("profile", ui.Box { style: st_card(mut v, dark), gap: 10.0 }) { mut v =>
+fn profile_form(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
+    v.col("profile", ui.Box { style: st_card(mut v, look), gap: 10.0 }) { mut v =>
         v.row("r_start", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "start_year", "Start year", text_of(s, "plan.start_year", "${s.plan.start_year}"), error_of(s, "plan.start_year"), dark, |move t| Msg.Set("plan.start_year".clone(), move t))
-            field_box(mut v, "start_month", "Start month (1-12)", text_of(s, "plan.start_month", "${s.plan.start_month}"), error_of(s, "plan.start_month"), dark, |move t| Msg.Set("plan.start_month".clone(), move t))
+            field_box(mut v, "start_year", "Start year", text_of(s, "plan.start_year", "${s.plan.start_year}"), error_of(s, "plan.start_year"), look, |move t| Msg.Set("plan.start_year".clone(), move t))
+            field_box(mut v, "start_month", "Start month (1-12)", text_of(s, "plan.start_month", "${s.plan.start_month}"), error_of(s, "plan.start_month"), look, |move t| Msg.Set("plan.start_month".clone(), move t))
         }
         v.row("r_choice", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
-            choice_tabs(mut v, "country", "Country (tax rules)", COUNTRY_LABELS, country_index(s.plan.country), dark, tk, |ix| Msg.Set("plan.country".clone(), std.text.show(ix)))
-            choice_tabs(mut v, "leftover", "Leftover", LEFTOVER_LABELS, leftover_index(s.plan.leftover), dark, tk, |ix| Msg.Set("plan.leftover".clone(), std.text.show(ix)))
+            choice_tabs(mut v, "country", "Country (tax rules)", COUNTRY_LABELS, country_index(s.plan.country), look, tk, |ix| Msg.Set("plan.country".clone(), std.text.show(ix)))
+            choice_tabs(mut v, "leftover", "Leftover", LEFTOVER_LABELS, leftover_index(s.plan.leftover), look, tk, |ix| Msg.Set("plan.leftover".clone(), std.text.show(ix)))
         }
         v.row("r_strategy", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
-            choice_tabs(mut v, "strategy", "Retirement strategy", STRATEGY_LABELS, strategy_index(s.plan.strategy), dark, tk, |ix| Msg.Set("plan.strategy".clone(), std.text.show(ix)))
+            choice_tabs(mut v, "strategy", "Retirement strategy", STRATEGY_LABELS, strategy_index(s.plan.strategy), look, tk, |ix| Msg.Set("plan.strategy".clone(), std.text.show(ix)))
             match s.plan.strategy {
-                .FixedAge { age } => field_box(mut v, "strategy_age", "Retirement age", text_of(s, "plan.strategy_age", "${age}"), error_of(s, "plan.strategy_age"), dark, |move t| Msg.Set("plan.strategy_age".clone(), move t)),
-                .SwrTarget { rate } => field_box(mut v, "strategy_rate", "Target withdrawal rate %", text_of(s, "plan.strategy_rate", pct_field_text(rate)), error_of(s, "plan.strategy_rate"), dark, |move t| Msg.Set("plan.strategy_rate".clone(), move t)),
+                .FixedAge { age } => field_box(mut v, "strategy_age", "Retirement age", text_of(s, "plan.strategy_age", "${age}"), error_of(s, "plan.strategy_age"), look, |move t| Msg.Set("plan.strategy_age".clone(), move t)),
+                .SwrTarget { rate } => field_box(mut v, "strategy_rate", "Target withdrawal rate %", text_of(s, "plan.strategy_rate", pct_field_text(rate)), error_of(s, "plan.strategy_rate"), look, |move t| Msg.Set("plan.strategy_rate".clone(), move t)),
             }
         }
         for i in 0..s.plan.members.len() {
-            member_card(s, mut v, i, dark, tk)
+            member_card(s, mut v, i, look, tk)
         }
-        ui_button(mut v, "add_member", "Add member", .Secondary, .Sm, dark, Msg.AddMember)
+        ui_button(mut v, "add_member", "Add member", .Secondary, .Sm, look, Msg.AddMember)
     }
 }
 
-fn member_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
-    let st = st_card_flat(mut v, dark)
+fn member_card(s: State, mut v: ui.View<Msg>, i: u64, look: Look, tk: ui.tokens.Theme) {
+    let st = st_card_flat(mut v, look)
     v.col_at("member", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            v.label_styled("Member ${i + 1u64}", st_strong(mut v, dark))
+            v.label_styled("Member ${i + 1u64}", st_strong(mut v, look))
             v.space()
-            if s.plan.members.len() > 1u64 { remove_button(mut v, "del", "Remove", dark, Msg.DelMember(i)) }
+            if s.plan.members.len() > 1u64 { remove_button(mut v, "del", "Remove", look, Msg.DelMember(i)) }
         }
         v.row("r1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "name", "Name", text_of(s, "member.${i}.name", s.plan.members[i].name), error_of(s, "member.${i}.name"), dark, |move t| Msg.Set("member.${i}.name".clone(), move t))
-            field_box(mut v, "birth_year", "Birth year", text_of(s, "member.${i}.birth_year", "${s.plan.members[i].birth_year}"), error_of(s, "member.${i}.birth_year"), dark, |move t| Msg.Set("member.${i}.birth_year".clone(), move t))
-            field_box(mut v, "birth_month", "Birth month", text_of(s, "member.${i}.birth_month", "${s.plan.members[i].birth_month}"), error_of(s, "member.${i}.birth_month"), dark, |move t| Msg.Set("member.${i}.birth_month".clone(), move t))
+            field_box(mut v, "name", "Name", text_of(s, "member.${i}.name", s.plan.members[i].name), error_of(s, "member.${i}.name"), look, |move t| Msg.Set("member.${i}.name".clone(), move t))
+            field_box(mut v, "birth_year", "Birth year", text_of(s, "member.${i}.birth_year", "${s.plan.members[i].birth_year}"), error_of(s, "member.${i}.birth_year"), look, |move t| Msg.Set("member.${i}.birth_year".clone(), move t))
+            field_box(mut v, "birth_month", "Birth month", text_of(s, "member.${i}.birth_month", "${s.plan.members[i].birth_month}"), error_of(s, "member.${i}.birth_month"), look, |move t| Msg.Set("member.${i}.birth_month".clone(), move t))
         }
         v.row("r2", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "ret_age", "Retirement age", text_of(s, "member.${i}.retirement_age", "${s.plan.members[i].retirement_age}"), error_of(s, "member.${i}.retirement_age"), dark, |move t| Msg.Set("member.${i}.retirement_age".clone(), move t))
-            field_box(mut v, "life", "Life expectancy", text_of(s, "member.${i}.life_expectancy", "${s.plan.members[i].life_expectancy}"), error_of(s, "member.${i}.life_expectancy"), dark, |move t| Msg.Set("member.${i}.life_expectancy".clone(), move t))
+            field_box(mut v, "ret_age", "Retirement age", text_of(s, "member.${i}.retirement_age", "${s.plan.members[i].retirement_age}"), error_of(s, "member.${i}.retirement_age"), look, |move t| Msg.Set("member.${i}.retirement_age".clone(), move t))
+            field_box(mut v, "life", "Life expectancy", text_of(s, "member.${i}.life_expectancy", "${s.plan.members[i].life_expectancy}"), error_of(s, "member.${i}.life_expectancy"), look, |move t| Msg.Set("member.${i}.life_expectancy".clone(), move t))
         }
         v.row("r3", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "salary", "Salary $/yr", text_of(s, "member.${i}.salary", money_field_text(s.plan.members[i].salary_cents)), error_of(s, "member.${i}.salary"), dark, |move t| Msg.Set("member.${i}.salary".clone(), move t))
-            field_box(mut v, "growth", "Real raise %/yr", text_of(s, "member.${i}.growth", pct_field_text(s.plan.members[i].salary_growth_rate)), error_of(s, "member.${i}.growth"), dark, |move t| Msg.Set("member.${i}.growth".clone(), move t))
+            field_box(mut v, "salary", "Salary $/yr", text_of(s, "member.${i}.salary", money_field_text(s.plan.members[i].salary_cents)), error_of(s, "member.${i}.salary"), look, |move t| Msg.Set("member.${i}.salary".clone(), move t))
+            field_box(mut v, "growth", "Real raise %/yr", text_of(s, "member.${i}.growth", pct_field_text(s.plan.members[i].salary_growth_rate)), error_of(s, "member.${i}.growth"), look, |move t| Msg.Set("member.${i}.growth".clone(), move t))
         }
-        if s.plan.country is .Us { member_us_rows(s, mut v, i, dark, tk) }
-        if s.plan.country is .Ca { member_canada_rows(s, mut v, i, dark, tk) }
+        if s.plan.country is .Us { member_us_rows(s, mut v, i, look, tk) }
+        if s.plan.country is .Ca { member_canada_rows(s, mut v, i, look, tk) }
     }
 }
 
 /// US member fields: Social Security benefit at full retirement age, claim age, benefit kind.
-fn member_us_rows(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
+fn member_us_rows(s: State, mut v: ui.View<Msg>, i: u64, look: Look, tk: ui.tokens.Theme) {
     v.row("us1", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-        field_box(mut v, "ss_amount", "Social Security $/yr at FRA (0 = none)", text_of(s, "member.${i}.ss_amount", money_field_text(s.plan.members[i].ss_amount_at_fra_cents)), error_of(s, "member.${i}.ss_amount"), dark, |move t| Msg.Set("member.${i}.ss_amount".clone(), move t))
-        field_box(mut v, "ss_claim_age", "SS claim age (62-70)", text_of(s, "member.${i}.ss_claim_age", "${s.plan.members[i].ss_claim_age}"), error_of(s, "member.${i}.ss_claim_age"), dark, |move t| Msg.Set("member.${i}.ss_claim_age".clone(), move t))
-        choice_tabs(mut v, "ss_kind", "Benefit type", SS_KIND_LABELS, ss_kind_index(s.plan.members[i].ss_benefit_kind), dark, tk, |ix| Msg.Set("member.${i}.ss_kind".clone(), std.text.show(ix)))
+        field_box(mut v, "ss_amount", "Social Security $/yr at FRA (0 = none)", text_of(s, "member.${i}.ss_amount", money_field_text(s.plan.members[i].ss_amount_at_fra_cents)), error_of(s, "member.${i}.ss_amount"), look, |move t| Msg.Set("member.${i}.ss_amount".clone(), move t))
+        field_box(mut v, "ss_claim_age", "SS claim age (62-70)", text_of(s, "member.${i}.ss_claim_age", "${s.plan.members[i].ss_claim_age}"), error_of(s, "member.${i}.ss_claim_age"), look, |move t| Msg.Set("member.${i}.ss_claim_age".clone(), move t))
+        choice_tabs(mut v, "ss_kind", "Benefit type", SS_KIND_LABELS, ss_kind_index(s.plan.members[i].ss_benefit_kind), look, tk, |ix| Msg.Set("member.${i}.ss_kind".clone(), std.text.show(ix)))
     }
 }
 
 /// Canadian member fields: province of residence, CPP and OAS amounts at 65 and claim ages.
-fn member_canada_rows(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
+fn member_canada_rows(s: State, mut v: ui.View<Msg>, i: u64, look: Look, tk: ui.tokens.Theme) {
     let pkey = "member.${i}.province"
     v.row("ca1", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-        choice_select(mut v, "province", "Province (Dec 31)", "Choose province", PROVINCE_LABELS, .Some(province_index(s.plan.members[i].province)), s.open_sel == pkey, Msg.SelectToggle(pkey.clone()), dark, tk, |ix| Msg.Set(pkey.clone(), std.text.show(ix)))
-        field_box(mut v, "cpp_amount", "CPP $/yr at 65 (0 = none)", text_of(s, "member.${i}.cpp_amount", money_field_text(s.plan.members[i].cpp_amount_at_65_cents)), error_of(s, "member.${i}.cpp_amount"), dark, |move t| Msg.Set("member.${i}.cpp_amount".clone(), move t))
-        field_box(mut v, "cpp_start_age", "CPP start age (60-70)", text_of(s, "member.${i}.cpp_start_age", "${s.plan.members[i].cpp_start_age}"), error_of(s, "member.${i}.cpp_start_age"), dark, |move t| Msg.Set("member.${i}.cpp_start_age".clone(), move t))
+        choice_select(mut v, "province", "Province (Dec 31)", "Choose province", PROVINCE_LABELS, .Some(province_index(s.plan.members[i].province)), s.open_sel == pkey, Msg.SelectToggle(pkey.clone()), look, tk, |ix| Msg.Set(pkey.clone(), std.text.show(ix)))
+        field_box(mut v, "cpp_amount", "CPP $/yr at 65 (0 = none)", text_of(s, "member.${i}.cpp_amount", money_field_text(s.plan.members[i].cpp_amount_at_65_cents)), error_of(s, "member.${i}.cpp_amount"), look, |move t| Msg.Set("member.${i}.cpp_amount".clone(), move t))
+        field_box(mut v, "cpp_start_age", "CPP start age (60-70)", text_of(s, "member.${i}.cpp_start_age", "${s.plan.members[i].cpp_start_age}"), error_of(s, "member.${i}.cpp_start_age"), look, |move t| Msg.Set("member.${i}.cpp_start_age".clone(), move t))
     }
     v.row("ca2", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-        field_box(mut v, "oas_amount", "OAS $/yr at 65 (0 = none)", text_of(s, "member.${i}.oas_amount", money_field_text(s.plan.members[i].oas_amount_at_65_cents)), error_of(s, "member.${i}.oas_amount"), dark, |move t| Msg.Set("member.${i}.oas_amount".clone(), move t))
-        field_box(mut v, "oas_start_age", "OAS start age (65-70)", text_of(s, "member.${i}.oas_start_age", "${s.plan.members[i].oas_start_age}"), error_of(s, "member.${i}.oas_start_age"), dark, |move t| Msg.Set("member.${i}.oas_start_age".clone(), move t))
+        field_box(mut v, "oas_amount", "OAS $/yr at 65 (0 = none)", text_of(s, "member.${i}.oas_amount", money_field_text(s.plan.members[i].oas_amount_at_65_cents)), error_of(s, "member.${i}.oas_amount"), look, |move t| Msg.Set("member.${i}.oas_amount".clone(), move t))
+        field_box(mut v, "oas_start_age", "OAS start age (65-70)", text_of(s, "member.${i}.oas_start_age", "${s.plan.members[i].oas_start_age}"), error_of(s, "member.${i}.oas_start_age"), look, |move t| Msg.Set("member.${i}.oas_start_age".clone(), move t))
     }
 }
 
 // ---- accounts -----------------------------------------------------------------------------
 
-fn accounts_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+fn accounts_form(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
     v.col("accounts", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
         if s.plan.accounts.len() == 0u64 {
-            v.label_styled("No accounts yet. Add one to start projecting.", st_muted(mut v, dark))
+            v.label_styled("No accounts yet. Add one to start projecting.", st_muted(mut v, look))
         }
         for i in 0..s.plan.accounts.len() {
-            account_card(s, mut v, i, dark, tk)
+            account_card(s, mut v, i, look, tk)
         }
-        ui_button(mut v, "add_account", "Add account", .Secondary, .Sm, dark, Msg.AddAccount)
+        ui_button(mut v, "add_account", "Add account", .Secondary, .Sm, look, Msg.AddAccount)
     }
 }
 
-fn account_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
-    let st = st_card_flat(mut v, dark)
+fn account_card(s: State, mut v: ui.View<Msg>, i: u64, look: Look, tk: ui.tokens.Theme) {
+    let st = st_card_flat(mut v, look)
     let kkey = "account.${i}.kind"
     let open = s.open_sel == kkey
     v.col_at("acct", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            v.label_styled(planner.core.AccountKind.label(s.plan.accounts[i].kind), st_strong(mut v, dark))
-            if s.plan.accounts[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, dark) }
+            v.label_styled(planner.core.AccountKind.label(s.plan.accounts[i].kind), st_strong(mut v, look))
+            if s.plan.accounts[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, look) }
             v.space()
-            ui_switch(mut v, "disabled", "Off", s.plan.accounts[i].disabled, dark, Msg.Toggle("account.${i}.disabled".clone()))
-            remove_button(mut v, "del", "Remove", dark, Msg.DelAccount(i))
+            ui_switch(mut v, "disabled", "Off", s.plan.accounts[i].disabled, look, Msg.Toggle("account.${i}.disabled".clone()))
+            remove_button(mut v, "del", "Remove", look, Msg.DelAccount(i))
         }
         v.row("r1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "name", "Name", text_of(s, "account.${i}.name", s.plan.accounts[i].name), error_of(s, "account.${i}.name"), dark, |move t| Msg.Set("account.${i}.name".clone(), move t))
-            choice_select(mut v, "kind", "Account type", "Choose account type", ACCOUNT_KIND_LABELS, .Some(account_kind_index(s.plan.accounts[i].kind)), open, Msg.SelectToggle(kkey.clone()), dark, tk, |ix| Msg.Set(kkey.clone(), std.text.show(ix)))
+            field_box(mut v, "name", "Name", text_of(s, "account.${i}.name", s.plan.accounts[i].name), error_of(s, "account.${i}.name"), look, |move t| Msg.Set("account.${i}.name".clone(), move t))
+            choice_select(mut v, "kind", "Account type", "Choose account type", ACCOUNT_KIND_LABELS, .Some(account_kind_index(s.plan.accounts[i].kind)), open, Msg.SelectToggle(kkey.clone()), look, tk, |ix| Msg.Set(kkey.clone(), std.text.show(ix)))
         }
         v.row("r2", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "balance", "Balance $", text_of(s, "account.${i}.balance", money_field_text(s.plan.accounts[i].balance_cents)), error_of(s, "account.${i}.balance"), dark, |move t| Msg.Set("account.${i}.balance".clone(), move t))
-            field_box(mut v, "bonds", "Bonds % (0-100)", text_of(s, "account.${i}.bonds", pct_field_text(s.plan.accounts[i].percent_bonds / 100.0)), error_of(s, "account.${i}.bonds"), dark, |move t| Msg.Set("account.${i}.bonds".clone(), move t))
+            field_box(mut v, "balance", "Balance $", text_of(s, "account.${i}.balance", money_field_text(s.plan.accounts[i].balance_cents)), error_of(s, "account.${i}.balance"), look, |move t| Msg.Set("account.${i}.balance".clone(), move t))
+            field_box(mut v, "bonds", "Bonds % (0-100)", text_of(s, "account.${i}.bonds", pct_field_text(s.plan.accounts[i].percent_bonds / 100.0)), error_of(s, "account.${i}.bonds"), look, |move t| Msg.Set("account.${i}.bonds".clone(), move t))
         }
         v.row("r3", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box_hint(mut v, "cost_basis", "Cost basis $", "Blank = the balance", text_of(s, "account.${i}.cost_basis", opt_money_text(s.plan.accounts[i].cost_basis_cents)), error_of(s, "account.${i}.cost_basis"), dark, |move t| Msg.Set("account.${i}.cost_basis".clone(), move t))
-            field_box_hint(mut v, "contrib_basis", "Contribution basis $", "Blank = none", text_of(s, "account.${i}.contrib_basis", opt_money_text(s.plan.accounts[i].contribution_basis_cents)), error_of(s, "account.${i}.contrib_basis"), dark, |move t| Msg.Set("account.${i}.contrib_basis".clone(), move t))
+            field_box_hint(mut v, "cost_basis", "Cost basis $", "Blank = the balance", text_of(s, "account.${i}.cost_basis", opt_money_text(s.plan.accounts[i].cost_basis_cents)), error_of(s, "account.${i}.cost_basis"), look, |move t| Msg.Set("account.${i}.cost_basis".clone(), move t))
+            field_box_hint(mut v, "contrib_basis", "Contribution basis $", "Blank = none", text_of(s, "account.${i}.contrib_basis", opt_money_text(s.plan.accounts[i].contribution_basis_cents)), error_of(s, "account.${i}.contrib_basis"), look, |move t| Msg.Set("account.${i}.contrib_basis".clone(), move t))
         }
         v.row("r4", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box_hint(mut v, "withdraw_age", "Withdrawal age", "Blank = default", text_of(s, "account.${i}.withdraw_age", opt_int_text(match s.plan.accounts[i].withdrawal_start_age { .Some(a) => .Some(a.to_i64()), .None => .None })), error_of(s, "account.${i}.withdraw_age"), dark, |move t| Msg.Set("account.${i}.withdraw_age".clone(), move t))
-            field_box_hint(mut v, "return", "Return override %", "Blank = blended", text_of(s, "account.${i}.return", opt_pct_text(s.plan.accounts[i].expected_return)), error_of(s, "account.${i}.return"), dark, |move t| Msg.Set("account.${i}.return".clone(), move t))
-            field_box_hint(mut v, "contrib_end_age", "Stop contributions at age", "Blank = never", text_of(s, "account.${i}.contrib_end_age", opt_int_text(match s.plan.accounts[i].contribution_end_age { .Some(a) => .Some(a.to_i64()), .None => .None })), error_of(s, "account.${i}.contrib_end_age"), dark, |move t| Msg.Set("account.${i}.contrib_end_age".clone(), move t))
+            field_box_hint(mut v, "withdraw_age", "Withdrawal age", "Blank = default", text_of(s, "account.${i}.withdraw_age", opt_int_text(match s.plan.accounts[i].withdrawal_start_age { .Some(a) => .Some(a.to_i64()), .None => .None })), error_of(s, "account.${i}.withdraw_age"), look, |move t| Msg.Set("account.${i}.withdraw_age".clone(), move t))
+            field_box_hint(mut v, "return", "Return override %", "Blank = blended", text_of(s, "account.${i}.return", opt_pct_text(s.plan.accounts[i].expected_return)), error_of(s, "account.${i}.return"), look, |move t| Msg.Set("account.${i}.return".clone(), move t))
+            field_box_hint(mut v, "contrib_end_age", "Stop contributions at age", "Blank = never", text_of(s, "account.${i}.contrib_end_age", opt_int_text(match s.plan.accounts[i].contribution_end_age { .Some(a) => .Some(a.to_i64()), .None => .None })), error_of(s, "account.${i}.contrib_end_age"), look, |move t| Msg.Set("account.${i}.contrib_end_age".clone(), move t))
         }
         if s.plan.accounts[i].kind is .Roth401k || s.plan.accounts[i].kind is .Roth403b {
             v.row("r5", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-                switch_box(mut v, "employer_roth", "Employer match goes into Roth (off: pre-tax employer sub-account)", s.plan.accounts[i].employer_contributions_roth, dark, tk, Msg.Toggle("account.${i}.employer_roth".clone()))
+                switch_box(mut v, "employer_roth", "Employer match goes into Roth (off: pre-tax employer sub-account)", s.plan.accounts[i].employer_contributions_roth, look, tk, Msg.Toggle("account.${i}.employer_roth".clone()))
             }
         }
     }
@@ -293,209 +293,209 @@ fn account_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens
 
 // ---- income ---------------------------------------------------------------------------------
 
-fn incomes_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+fn incomes_form(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
     v.col("incomes", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
         if s.plan.incomes.len() == 0u64 {
-            v.label_styled("No income streams yet.", st_muted(mut v, dark))
+            v.label_styled("No income streams yet.", st_muted(mut v, look))
         }
         for i in 0..s.plan.incomes.len() {
-            income_card(s, mut v, i, dark, tk)
+            income_card(s, mut v, i, look, tk)
         }
-        ui_button(mut v, "add_income", "Add income", .Secondary, .Sm, dark, Msg.AddIncome)
+        ui_button(mut v, "add_income", "Add income", .Secondary, .Sm, look, Msg.AddIncome)
     }
 }
 
-fn income_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
-    let st = st_card_flat(mut v, dark)
+fn income_card(s: State, mut v: ui.View<Msg>, i: u64, look: Look, tk: ui.tokens.Theme) {
+    let st = st_card_flat(mut v, look)
     let kkey = "income.${i}.kind"
     let fkey = "income.${i}.freq"
     v.col_at("income", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            v.label_styled(planner.core.IncomeKind.label(s.plan.incomes[i].kind), st_strong(mut v, dark))
-            if s.plan.incomes[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, dark) }
+            v.label_styled(planner.core.IncomeKind.label(s.plan.incomes[i].kind), st_strong(mut v, look))
+            if s.plan.incomes[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, look) }
             v.space()
-            ui_switch(mut v, "disabled", "Off", s.plan.incomes[i].disabled, dark, Msg.Toggle("income.${i}.disabled".clone()))
-            remove_button(mut v, "del", "Remove", dark, Msg.DelIncome(i))
+            ui_switch(mut v, "disabled", "Off", s.plan.incomes[i].disabled, look, Msg.Toggle("income.${i}.disabled".clone()))
+            remove_button(mut v, "del", "Remove", look, Msg.DelIncome(i))
         }
         v.row("r1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "name", "Name", text_of(s, "income.${i}.name", s.plan.incomes[i].name), error_of(s, "income.${i}.name"), dark, |move t| Msg.Set("income.${i}.name".clone(), move t))
-            choice_select(mut v, "kind", "Income type", "Choose income type", INCOME_KIND_LABELS, .Some(income_kind_index(s.plan.incomes[i].kind)), s.open_sel == kkey, Msg.SelectToggle(kkey.clone()), dark, tk, |ix| Msg.Set(kkey.clone(), std.text.show(ix)))
+            field_box(mut v, "name", "Name", text_of(s, "income.${i}.name", s.plan.incomes[i].name), error_of(s, "income.${i}.name"), look, |move t| Msg.Set("income.${i}.name".clone(), move t))
+            choice_select(mut v, "kind", "Income type", "Choose income type", INCOME_KIND_LABELS, .Some(income_kind_index(s.plan.incomes[i].kind)), s.open_sel == kkey, Msg.SelectToggle(kkey.clone()), look, tk, |ix| Msg.Set(kkey.clone(), std.text.show(ix)))
         }
         v.row("r2", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "amount", "Amount per payment $", text_of(s, "income.${i}.amount", money_field_text(s.plan.incomes[i].amount_cents)), error_of(s, "income.${i}.amount"), dark, |move t| Msg.Set("income.${i}.amount".clone(), move t))
-            choice_select(mut v, "freq", "Frequency", "Choose frequency", FREQUENCY_LABELS, .Some(frequency_index(s.plan.incomes[i].frequency)), s.open_sel == fkey, Msg.SelectToggle(fkey.clone()), dark, tk, |ix| Msg.Set(fkey.clone(), std.text.show(ix)))
+            field_box(mut v, "amount", "Amount per payment $", text_of(s, "income.${i}.amount", money_field_text(s.plan.incomes[i].amount_cents)), error_of(s, "income.${i}.amount"), look, |move t| Msg.Set("income.${i}.amount".clone(), move t))
+            choice_select(mut v, "freq", "Frequency", "Choose frequency", FREQUENCY_LABELS, .Some(frequency_index(s.plan.incomes[i].frequency)), s.open_sel == fkey, Msg.SelectToggle(fkey.clone()), look, tk, |ix| Msg.Set(fkey.clone(), std.text.show(ix)))
         }
         v.row("r3", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "start", "Starts (Start, Retirement, Age 67, Date 2030-01)", text_of(s, "income.${i}.start", timepoint_text(s.plan.incomes[i].start)), error_of(s, "income.${i}.start"), dark, |move t| Msg.Set("income.${i}.start".clone(), move t))
-            field_box_hint(mut v, "end", "Ends", "Blank = lifelong", text_of(s, "income.${i}.end", opt_timepoint_text(s.plan.incomes[i].end)), error_of(s, "income.${i}.end"), dark, |move t| Msg.Set("income.${i}.end".clone(), move t))
+            field_box(mut v, "start", "Starts (Start, Retirement, Age 67, Date 2030-01)", text_of(s, "income.${i}.start", timepoint_text(s.plan.incomes[i].start)), error_of(s, "income.${i}.start"), look, |move t| Msg.Set("income.${i}.start".clone(), move t))
+            field_box_hint(mut v, "end", "Ends", "Blank = lifelong", text_of(s, "income.${i}.end", opt_timepoint_text(s.plan.incomes[i].end)), error_of(s, "income.${i}.end"), look, |move t| Msg.Set("income.${i}.end".clone(), move t))
         }
         v.row("r4", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-            field_box(mut v, "growth", "Real growth %/yr", text_of(s, "income.${i}.growth", pct_field_text(s.plan.incomes[i].growth_rate)), error_of(s, "income.${i}.growth"), dark, |move t| Msg.Set("income.${i}.growth".clone(), move t))
-            field_box(mut v, "withholding", "Withholding %", text_of(s, "income.${i}.withholding", pct_field_text(s.plan.incomes[i].withholding_rate)), error_of(s, "income.${i}.withholding"), dark, |move t| Msg.Set("income.${i}.withholding".clone(), move t))
-            switch_box(mut v, "inflation", "Inflation-adjusted", s.plan.incomes[i].inflation_adjusted, dark, tk, Msg.Toggle("income.${i}.inflation".clone()))
+            field_box(mut v, "growth", "Real growth %/yr", text_of(s, "income.${i}.growth", pct_field_text(s.plan.incomes[i].growth_rate)), error_of(s, "income.${i}.growth"), look, |move t| Msg.Set("income.${i}.growth".clone(), move t))
+            field_box(mut v, "withholding", "Withholding %", text_of(s, "income.${i}.withholding", pct_field_text(s.plan.incomes[i].withholding_rate)), error_of(s, "income.${i}.withholding"), look, |move t| Msg.Set("income.${i}.withholding".clone(), move t))
+            switch_box(mut v, "inflation", "Inflation-adjusted", s.plan.incomes[i].inflation_adjusted, look, tk, Msg.Toggle("income.${i}.inflation".clone()))
         }
     }
 }
 
 // ---- expenses & spending ----------------------------------------------------------------------
 
-fn expenses_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+fn expenses_form(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
     v.col("expenses", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
-        v.label_styled("Retirement spending", st_strong(mut v, dark))
+        v.label_styled("Retirement spending", st_strong(mut v, look))
         v.row("spend_mode", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
-            choice_tabs(mut v, "smode", "Spending rule", SPEND_MODE_LABELS, spend_mode_index(s.plan.spending.mode), dark, tk, |ix| Msg.Set("spend.mode".clone(), std.text.show(ix)))
+            choice_tabs(mut v, "smode", "Spending rule", SPEND_MODE_LABELS, spend_mode_index(s.plan.spending.mode), look, tk, |ix| Msg.Set("spend.mode".clone(), std.text.show(ix)))
             match s.plan.spending.mode {
-                .WithdrawalRate => field_box(mut v, "srate", "Withdrawal rate %", text_of(s, "spend.rate", pct_field_text(s.plan.spending.withdrawal_rate)), error_of(s, "spend.rate"), dark, |move t| Msg.Set("spend.rate".clone(), move t)),
-                .Amount => field_box(mut v, "sannual", "Annual spending $ (today's dollars)", text_of(s, "spend.annual", money_field_text(s.plan.spending.annual_cents)), error_of(s, "spend.annual"), dark, |move t| Msg.Set("spend.annual".clone(), move t)),
+                .WithdrawalRate => field_box(mut v, "srate", "Withdrawal rate %", text_of(s, "spend.rate", pct_field_text(s.plan.spending.withdrawal_rate)), error_of(s, "spend.rate"), look, |move t| Msg.Set("spend.rate".clone(), move t)),
+                .Amount => field_box(mut v, "sannual", "Annual spending $ (today's dollars)", text_of(s, "spend.annual", money_field_text(s.plan.spending.annual_cents)), error_of(s, "spend.annual"), look, |move t| Msg.Set("spend.annual".clone(), move t)),
             }
         }
         v.row("spend_order", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
-            choice_tabs(mut v, "withdrawal", "Withdrawal order in retirement", WITHDRAWAL_LABELS, withdrawal_index(s.plan.withdrawal_strategy), dark, tk, |ix| Msg.Set("spend.withdrawal".clone(), std.text.show(ix)))
+            choice_tabs(mut v, "withdrawal", "Withdrawal order in retirement", WITHDRAWAL_LABELS, withdrawal_index(s.plan.withdrawal_strategy), look, tk, |ix| Msg.Set("spend.withdrawal".clone(), std.text.show(ix)))
             if s.plan.withdrawal_strategy is .Custom { .. } {
-                field_box(mut v, "custom_order", "Custom order: account ids, comma-separated", text_of(s, "spend.custom_order", custom_order_text(s.plan.withdrawal_strategy)), error_of(s, "spend.custom_order"), dark, |move t| Msg.Set("spend.custom_order".clone(), move t))
+                field_box(mut v, "custom_order", "Custom order: account ids, comma-separated", text_of(s, "spend.custom_order", custom_order_text(s.plan.withdrawal_strategy)), error_of(s, "spend.custom_order"), look, |move t| Msg.Set("spend.custom_order".clone(), move t))
             }
         }
         v.row("steps_head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            v.label_styled("Spending changes by age", st_strong(mut v, dark))
+            v.label_styled("Spending changes by age", st_strong(mut v, look))
             v.space()
-            ui_button(mut v, "add_step", "Add change", .Secondary, .Sm, dark, Msg.AddStep)
+            ui_button(mut v, "add_step", "Add change", .Secondary, .Sm, look, Msg.AddStep)
         }
         for i in 0..s.plan.spending.steps.len() {
             v.row_at("step", i, ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-                field_box(mut v, "age", "From age", text_of(s, "step.${i}.age", "${s.plan.spending.steps[i].from_age}"), error_of(s, "step.${i}.age"), dark, |move t| Msg.Set("step.${i}.age".clone(), move t))
-                field_box(mut v, "amount", "Annual amount $", text_of(s, "step.${i}.amount", money_field_text(s.plan.spending.steps[i].annual_cents)), error_of(s, "step.${i}.amount"), dark, |move t| Msg.Set("step.${i}.amount".clone(), move t))
-                remove_button(mut v, "del", "Remove", dark, Msg.DelStep(i))
+                field_box(mut v, "age", "From age", text_of(s, "step.${i}.age", "${s.plan.spending.steps[i].from_age}"), error_of(s, "step.${i}.age"), look, |move t| Msg.Set("step.${i}.age".clone(), move t))
+                field_box(mut v, "amount", "Annual amount $", text_of(s, "step.${i}.amount", money_field_text(s.plan.spending.steps[i].annual_cents)), error_of(s, "step.${i}.amount"), look, |move t| Msg.Set("step.${i}.amount".clone(), move t))
+                remove_button(mut v, "del", "Remove", look, Msg.DelStep(i))
             }
         }
-        ui_divider(mut v, "div_exp", dark)
-        v.label_styled("Other expenses", st_strong(mut v, dark))
+        ui_divider(mut v, "div_exp", look)
+        v.label_styled("Other expenses", st_strong(mut v, look))
         if s.plan.expenses.len() == 0u64 {
-            v.label_styled("No expenses yet.", st_muted(mut v, dark))
+            v.label_styled("No expenses yet.", st_muted(mut v, look))
         }
         for i in 0..s.plan.expenses.len() {
-            expense_card(s, mut v, i, dark, tk)
+            expense_card(s, mut v, i, look, tk)
         }
-        ui_button(mut v, "add_expense", "Add expense", .Secondary, .Sm, dark, Msg.AddExpense)
+        ui_button(mut v, "add_expense", "Add expense", .Secondary, .Sm, look, Msg.AddExpense)
     }
 }
 
-fn expense_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
-    let st = st_card_flat(mut v, dark)
+fn expense_card(s: State, mut v: ui.View<Msg>, i: u64, look: Look, tk: ui.tokens.Theme) {
+    let st = st_card_flat(mut v, look)
     let fkey = "expense.${i}.freq"
     v.col_at("expense", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            v.label_styled(s.plan.expenses[i].name, st_strong(mut v, dark))
-            if s.plan.expenses[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, dark) }
+            v.label_styled(s.plan.expenses[i].name, st_strong(mut v, look))
+            if s.plan.expenses[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, look) }
             v.space()
-            ui_switch(mut v, "disabled", "Off", s.plan.expenses[i].disabled, dark, Msg.Toggle("expense.${i}.disabled".clone()))
-            remove_button(mut v, "del", "Remove", dark, Msg.DelExpense(i))
+            ui_switch(mut v, "disabled", "Off", s.plan.expenses[i].disabled, look, Msg.Toggle("expense.${i}.disabled".clone()))
+            remove_button(mut v, "del", "Remove", look, Msg.DelExpense(i))
         }
         v.row("r1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "name", "Name", text_of(s, "expense.${i}.name", s.plan.expenses[i].name), error_of(s, "expense.${i}.name"), dark, |move t| Msg.Set("expense.${i}.name".clone(), move t))
-            field_box(mut v, "amount", "Amount per payment $", text_of(s, "expense.${i}.amount", money_field_text(s.plan.expenses[i].amount_cents)), error_of(s, "expense.${i}.amount"), dark, |move t| Msg.Set("expense.${i}.amount".clone(), move t))
+            field_box(mut v, "name", "Name", text_of(s, "expense.${i}.name", s.plan.expenses[i].name), error_of(s, "expense.${i}.name"), look, |move t| Msg.Set("expense.${i}.name".clone(), move t))
+            field_box(mut v, "amount", "Amount per payment $", text_of(s, "expense.${i}.amount", money_field_text(s.plan.expenses[i].amount_cents)), error_of(s, "expense.${i}.amount"), look, |move t| Msg.Set("expense.${i}.amount".clone(), move t))
         }
         v.row("r2", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-            choice_select(mut v, "freq", "Frequency", "Choose frequency", FREQUENCY_LABELS, .Some(frequency_index(s.plan.expenses[i].frequency)), s.open_sel == fkey, Msg.SelectToggle(fkey.clone()), dark, tk, |ix| Msg.Set(fkey.clone(), std.text.show(ix)))
-            choice_tabs(mut v, "kind", "Kind", EXPENSE_KIND_LABELS, expense_kind_index(s.plan.expenses[i].kind), dark, tk, |ix| Msg.Set("expense.${i}.kind".clone(), std.text.show(ix)))
+            choice_select(mut v, "freq", "Frequency", "Choose frequency", FREQUENCY_LABELS, .Some(frequency_index(s.plan.expenses[i].frequency)), s.open_sel == fkey, Msg.SelectToggle(fkey.clone()), look, tk, |ix| Msg.Set(fkey.clone(), std.text.show(ix)))
+            choice_tabs(mut v, "kind", "Kind", EXPENSE_KIND_LABELS, expense_kind_index(s.plan.expenses[i].kind), look, tk, |ix| Msg.Set("expense.${i}.kind".clone(), std.text.show(ix)))
         }
         v.row("r3", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "start", "Starts", text_of(s, "expense.${i}.start", timepoint_text(s.plan.expenses[i].start)), error_of(s, "expense.${i}.start"), dark, |move t| Msg.Set("expense.${i}.start".clone(), move t))
-            field_box_hint(mut v, "end", "Ends", "Blank = lifelong", text_of(s, "expense.${i}.end", opt_timepoint_text(s.plan.expenses[i].end)), error_of(s, "expense.${i}.end"), dark, |move t| Msg.Set("expense.${i}.end".clone(), move t))
+            field_box(mut v, "start", "Starts", text_of(s, "expense.${i}.start", timepoint_text(s.plan.expenses[i].start)), error_of(s, "expense.${i}.start"), look, |move t| Msg.Set("expense.${i}.start".clone(), move t))
+            field_box_hint(mut v, "end", "Ends", "Blank = lifelong", text_of(s, "expense.${i}.end", opt_timepoint_text(s.plan.expenses[i].end)), error_of(s, "expense.${i}.end"), look, |move t| Msg.Set("expense.${i}.end".clone(), move t))
         }
         v.row("r4", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-            field_box(mut v, "growth", "Real growth %/yr", text_of(s, "expense.${i}.growth", pct_field_text(s.plan.expenses[i].growth_rate)), error_of(s, "expense.${i}.growth"), dark, |move t| Msg.Set("expense.${i}.growth".clone(), move t))
-            switch_box(mut v, "inflation", "Inflation-adjusted", s.plan.expenses[i].inflation_adjusted, dark, tk, Msg.Toggle("expense.${i}.inflation".clone()))
+            field_box(mut v, "growth", "Real growth %/yr", text_of(s, "expense.${i}.growth", pct_field_text(s.plan.expenses[i].growth_rate)), error_of(s, "expense.${i}.growth"), look, |move t| Msg.Set("expense.${i}.growth".clone(), move t))
+            switch_box(mut v, "inflation", "Inflation-adjusted", s.plan.expenses[i].inflation_adjusted, look, tk, Msg.Toggle("expense.${i}.inflation".clone()))
         }
     }
 }
 
 // ---- debts & physical assets -----------------------------------------------------------------
 
-fn debts_assets_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+fn debts_assets_form(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
     v.col("debts", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
-        v.label_styled("Debts", st_strong(mut v, dark))
+        v.label_styled("Debts", st_strong(mut v, look))
         if s.plan.debts.len() == 0u64 {
-            v.label_styled("No debts.", st_muted(mut v, dark))
+            v.label_styled("No debts.", st_muted(mut v, look))
         }
         for i in 0..s.plan.debts.len() {
-            debt_card(s, mut v, i, dark, tk)
+            debt_card(s, mut v, i, look, tk)
         }
-        ui_button(mut v, "add_debt", "Add debt", .Secondary, .Sm, dark, Msg.AddDebt)
-        ui_divider(mut v, "div_assets", dark)
-        v.label_styled("Physical assets", st_strong(mut v, dark))
+        ui_button(mut v, "add_debt", "Add debt", .Secondary, .Sm, look, Msg.AddDebt)
+        ui_divider(mut v, "div_assets", look)
+        v.label_styled("Physical assets", st_strong(mut v, look))
         if s.plan.physical_assets.len() == 0u64 {
-            v.label_styled("No physical assets.", st_muted(mut v, dark))
+            v.label_styled("No physical assets.", st_muted(mut v, look))
         }
         for i in 0..s.plan.physical_assets.len() {
-            asset_card(s, mut v, i, dark, tk)
+            asset_card(s, mut v, i, look, tk)
         }
-        ui_button(mut v, "add_asset", "Add physical asset", .Secondary, .Sm, dark, Msg.AddAsset)
+        ui_button(mut v, "add_asset", "Add physical asset", .Secondary, .Sm, look, Msg.AddAsset)
     }
 }
 
-fn debt_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
-    let st = st_card_flat(mut v, dark)
+fn debt_card(s: State, mut v: ui.View<Msg>, i: u64, look: Look, tk: ui.tokens.Theme) {
+    let st = st_card_flat(mut v, look)
     v.col_at("debt", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            v.label_styled(s.plan.debts[i].name, st_strong(mut v, dark))
-            if s.plan.debts[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, dark) }
+            v.label_styled(s.plan.debts[i].name, st_strong(mut v, look))
+            if s.plan.debts[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, look) }
             v.space()
-            ui_switch(mut v, "disabled", "Off", s.plan.debts[i].disabled, dark, Msg.Toggle("debt.${i}.disabled".clone()))
-            remove_button(mut v, "del", "Remove", dark, Msg.DelDebt(i))
+            ui_switch(mut v, "disabled", "Off", s.plan.debts[i].disabled, look, Msg.Toggle("debt.${i}.disabled".clone()))
+            remove_button(mut v, "del", "Remove", look, Msg.DelDebt(i))
         }
         v.row("r1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "name", "Name", text_of(s, "debt.${i}.name", s.plan.debts[i].name), error_of(s, "debt.${i}.name"), dark, |move t| Msg.Set("debt.${i}.name".clone(), move t))
-            field_box(mut v, "balance", "Balance $", text_of(s, "debt.${i}.balance", money_field_text(s.plan.debts[i].balance_cents)), error_of(s, "debt.${i}.balance"), dark, |move t| Msg.Set("debt.${i}.balance".clone(), move t))
-            field_box(mut v, "apr", "APR %", text_of(s, "debt.${i}.apr", pct_field_text(s.plan.debts[i].apr)), error_of(s, "debt.${i}.apr"), dark, |move t| Msg.Set("debt.${i}.apr".clone(), move t))
+            field_box(mut v, "name", "Name", text_of(s, "debt.${i}.name", s.plan.debts[i].name), error_of(s, "debt.${i}.name"), look, |move t| Msg.Set("debt.${i}.name".clone(), move t))
+            field_box(mut v, "balance", "Balance $", text_of(s, "debt.${i}.balance", money_field_text(s.plan.debts[i].balance_cents)), error_of(s, "debt.${i}.balance"), look, |move t| Msg.Set("debt.${i}.balance".clone(), move t))
+            field_box(mut v, "apr", "APR %", text_of(s, "debt.${i}.apr", pct_field_text(s.plan.debts[i].apr)), error_of(s, "debt.${i}.apr"), look, |move t| Msg.Set("debt.${i}.apr".clone(), move t))
         }
         v.row("r2", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-            choice_tabs(mut v, "type", "Interest", INTEREST_TYPE_LABELS, interest_type_index(s.plan.debts[i].interest_type), dark, tk, |ix| Msg.Set("debt.${i}.type".clone(), std.text.show(ix)))
-            choice_tabs(mut v, "compounding", "Compounding", COMPOUNDING_LABELS, compounding_index(s.plan.debts[i].compounding), dark, tk, |ix| Msg.Set("debt.${i}.compounding".clone(), std.text.show(ix)))
+            choice_tabs(mut v, "type", "Interest", INTEREST_TYPE_LABELS, interest_type_index(s.plan.debts[i].interest_type), look, tk, |ix| Msg.Set("debt.${i}.type".clone(), std.text.show(ix)))
+            choice_tabs(mut v, "compounding", "Compounding", COMPOUNDING_LABELS, compounding_index(s.plan.debts[i].compounding), look, tk, |ix| Msg.Set("debt.${i}.compounding".clone(), std.text.show(ix)))
         }
         v.row("r3", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "monthly", "Monthly payment $", text_of(s, "debt.${i}.monthly", money_field_text(s.plan.debts[i].monthly_payment_cents)), error_of(s, "debt.${i}.monthly"), dark, |move t| Msg.Set("debt.${i}.monthly".clone(), move t))
-            field_box(mut v, "start", "Starts", text_of(s, "debt.${i}.start", timepoint_text(s.plan.debts[i].start)), error_of(s, "debt.${i}.start"), dark, |move t| Msg.Set("debt.${i}.start".clone(), move t))
+            field_box(mut v, "monthly", "Monthly payment $", text_of(s, "debt.${i}.monthly", money_field_text(s.plan.debts[i].monthly_payment_cents)), error_of(s, "debt.${i}.monthly"), look, |move t| Msg.Set("debt.${i}.monthly".clone(), move t))
+            field_box(mut v, "start", "Starts", text_of(s, "debt.${i}.start", timepoint_text(s.plan.debts[i].start)), error_of(s, "debt.${i}.start"), look, |move t| Msg.Set("debt.${i}.start".clone(), move t))
         }
     }
 }
 
-fn asset_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
-    let st = st_card_flat(mut v, dark)
+fn asset_card(s: State, mut v: ui.View<Msg>, i: u64, look: Look, tk: ui.tokens.Theme) {
+    let st = st_card_flat(mut v, look)
     let is_loan = s.plan.physical_assets[i].payment is .Loan { .. }
     v.col_at("asset", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            v.label_styled(s.plan.physical_assets[i].name, st_strong(mut v, dark))
-            if s.plan.physical_assets[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, dark) }
+            v.label_styled(s.plan.physical_assets[i].name, st_strong(mut v, look))
+            if s.plan.physical_assets[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, look) }
             v.space()
-            ui_switch(mut v, "disabled", "Off", s.plan.physical_assets[i].disabled, dark, Msg.Toggle("asset.${i}.disabled".clone()))
-            remove_button(mut v, "del", "Remove", dark, Msg.DelAsset(i))
+            ui_switch(mut v, "disabled", "Off", s.plan.physical_assets[i].disabled, look, Msg.Toggle("asset.${i}.disabled".clone()))
+            remove_button(mut v, "del", "Remove", look, Msg.DelAsset(i))
         }
         v.row("r1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "name", "Name", text_of(s, "asset.${i}.name", s.plan.physical_assets[i].name), error_of(s, "asset.${i}.name"), dark, |move t| Msg.Set("asset.${i}.name".clone(), move t))
-            field_box(mut v, "price", "Purchase price $", text_of(s, "asset.${i}.price", money_field_text(s.plan.physical_assets[i].purchase_price_cents)), error_of(s, "asset.${i}.price"), dark, |move t| Msg.Set("asset.${i}.price".clone(), move t))
-            field_box_hint(mut v, "value", "Market value $", "Blank = purchase price", text_of(s, "asset.${i}.value", opt_money_text(s.plan.physical_assets[i].market_value_cents)), error_of(s, "asset.${i}.value"), dark, |move t| Msg.Set("asset.${i}.value".clone(), move t))
+            field_box(mut v, "name", "Name", text_of(s, "asset.${i}.name", s.plan.physical_assets[i].name), error_of(s, "asset.${i}.name"), look, |move t| Msg.Set("asset.${i}.name".clone(), move t))
+            field_box(mut v, "price", "Purchase price $", text_of(s, "asset.${i}.price", money_field_text(s.plan.physical_assets[i].purchase_price_cents)), error_of(s, "asset.${i}.price"), look, |move t| Msg.Set("asset.${i}.price".clone(), move t))
+            field_box_hint(mut v, "value", "Market value $", "Blank = purchase price", text_of(s, "asset.${i}.value", opt_money_text(s.plan.physical_assets[i].market_value_cents)), error_of(s, "asset.${i}.value"), look, |move t| Msg.Set("asset.${i}.value".clone(), move t))
         }
         v.row("r2", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-            choice_tabs(mut v, "kind", "Asset kind", ASSET_KIND_LABELS, asset_kind_index(s.plan.physical_assets[i].kind), dark, tk, |ix| Msg.Set("asset.${i}.kind".clone(), std.text.show(ix)))
-            choice_tabs(mut v, "payment", "Payment", PAYMENT_LABELS, payment_index(s.plan.physical_assets[i].payment), dark, tk, |ix| Msg.Set("asset.${i}.payment".clone(), std.text.show(ix)))
-            field_box(mut v, "appreciation", "Real appreciation %/yr", text_of(s, "asset.${i}.appreciation", pct_field_text(s.plan.physical_assets[i].appreciation_rate)), error_of(s, "asset.${i}.appreciation"), dark, |move t| Msg.Set("asset.${i}.appreciation".clone(), move t))
+            choice_tabs(mut v, "kind", "Asset kind", ASSET_KIND_LABELS, asset_kind_index(s.plan.physical_assets[i].kind), look, tk, |ix| Msg.Set("asset.${i}.kind".clone(), std.text.show(ix)))
+            choice_tabs(mut v, "payment", "Payment", PAYMENT_LABELS, payment_index(s.plan.physical_assets[i].payment), look, tk, |ix| Msg.Set("asset.${i}.payment".clone(), std.text.show(ix)))
+            field_box(mut v, "appreciation", "Real appreciation %/yr", text_of(s, "asset.${i}.appreciation", pct_field_text(s.plan.physical_assets[i].appreciation_rate)), error_of(s, "asset.${i}.appreciation"), look, |move t| Msg.Set("asset.${i}.appreciation".clone(), move t))
         }
         v.row("r3", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "purchase", "Purchased", text_of(s, "asset.${i}.purchase", timepoint_text(s.plan.physical_assets[i].purchase)), error_of(s, "asset.${i}.purchase"), dark, |move t| Msg.Set("asset.${i}.purchase".clone(), move t))
-            field_box_hint(mut v, "sale", "Sold", "Blank = never", text_of(s, "asset.${i}.sale", opt_timepoint_text(s.plan.physical_assets[i].sale)), error_of(s, "asset.${i}.sale"), dark, |move t| Msg.Set("asset.${i}.sale".clone(), move t))
+            field_box(mut v, "purchase", "Purchased", text_of(s, "asset.${i}.purchase", timepoint_text(s.plan.physical_assets[i].purchase)), error_of(s, "asset.${i}.purchase"), look, |move t| Msg.Set("asset.${i}.purchase".clone(), move t))
+            field_box_hint(mut v, "sale", "Sold", "Blank = never", text_of(s, "asset.${i}.sale", opt_timepoint_text(s.plan.physical_assets[i].sale)), error_of(s, "asset.${i}.sale"), look, |move t| Msg.Set("asset.${i}.sale".clone(), move t))
         }
-        if is_loan { asset_loan_rows(s, mut v, i, dark) }
+        if is_loan { asset_loan_rows(s, mut v, i, look) }
     }
 }
 
-fn asset_loan_rows(s: State, mut v: ui.View<Msg>, i: u64, dark: bool) {
+fn asset_loan_rows(s: State, mut v: ui.View<Msg>, i: u64, look: Look) {
     v.row("lr1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-        field_box(mut v, "down", "Down payment $", text_of(s, "asset.${i}.down", money_field_text(loan_down(s.plan.physical_assets[i].payment))), error_of(s, "asset.${i}.down"), dark, |move t| Msg.Set("asset.${i}.down".clone(), move t))
-        field_box(mut v, "loan_balance", "Loan balance $", text_of(s, "asset.${i}.loan_balance", money_field_text(loan_balance(s.plan.physical_assets[i].payment))), error_of(s, "asset.${i}.loan_balance"), dark, |move t| Msg.Set("asset.${i}.loan_balance".clone(), move t))
+        field_box(mut v, "down", "Down payment $", text_of(s, "asset.${i}.down", money_field_text(loan_down(s.plan.physical_assets[i].payment))), error_of(s, "asset.${i}.down"), look, |move t| Msg.Set("asset.${i}.down".clone(), move t))
+        field_box(mut v, "loan_balance", "Loan balance $", text_of(s, "asset.${i}.loan_balance", money_field_text(loan_balance(s.plan.physical_assets[i].payment))), error_of(s, "asset.${i}.loan_balance"), look, |move t| Msg.Set("asset.${i}.loan_balance".clone(), move t))
     }
     v.row("lr2", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-        field_box(mut v, "loan_apr", "Loan APR %", text_of(s, "asset.${i}.loan_apr", pct_field_text(loan_apr(s.plan.physical_assets[i].payment))), error_of(s, "asset.${i}.loan_apr"), dark, |move t| Msg.Set("asset.${i}.loan_apr".clone(), move t))
-        field_box(mut v, "loan_monthly", "Loan payment $/mo", text_of(s, "asset.${i}.loan_monthly", money_field_text(loan_monthly(s.plan.physical_assets[i].payment))), error_of(s, "asset.${i}.loan_monthly"), dark, |move t| Msg.Set("asset.${i}.loan_monthly".clone(), move t))
+        field_box(mut v, "loan_apr", "Loan APR %", text_of(s, "asset.${i}.loan_apr", pct_field_text(loan_apr(s.plan.physical_assets[i].payment))), error_of(s, "asset.${i}.loan_apr"), look, |move t| Msg.Set("asset.${i}.loan_apr".clone(), move t))
+        field_box(mut v, "loan_monthly", "Loan payment $/mo", text_of(s, "asset.${i}.loan_monthly", money_field_text(loan_monthly(s.plan.physical_assets[i].payment))), error_of(s, "asset.${i}.loan_monthly"), look, |move t| Msg.Set("asset.${i}.loan_monthly".clone(), move t))
     }
 }
 
@@ -514,17 +514,17 @@ fn loan_monthly(p: planner.core.PaymentMethod) -> i64 {
 
 // ---- contribution rules -----------------------------------------------------------------------
 
-fn rules_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+fn rules_form(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
     v.col("rules", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
         if s.plan.accounts.len() == 0u64 {
-            v.label_styled("Add an account before adding contribution rules.", st_muted(mut v, dark))
+            v.label_styled("Add an account before adding contribution rules.", st_muted(mut v, look))
         } else if s.plan.contribution_rules.len() == 0u64 {
-            v.label_styled("No contribution rules yet.", st_muted(mut v, dark))
+            v.label_styled("No contribution rules yet.", st_muted(mut v, look))
         }
         for i in 0..s.plan.contribution_rules.len() {
-            rule_card(s, mut v, i, dark, tk)
+            rule_card(s, mut v, i, look, tk)
         }
-        ui_button(mut v, "add_rule", "Add rule", .Secondary, .Sm, dark, Msg.AddRule)
+        ui_button(mut v, "add_rule", "Add rule", .Secondary, .Sm, look, Msg.AddRule)
     }
 }
 
@@ -548,8 +548,8 @@ fn income_ix_of(s: State, id: str) -> Option<u64> {
     .None
 }
 
-fn rule_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Theme) {
-    let st = st_card_flat(mut v, dark)
+fn rule_card(s: State, mut v: ui.View<Msg>, i: u64, look: Look, tk: ui.tokens.Theme) {
+    let st = st_card_flat(mut v, look)
     let akey = "rule.${i}.account"
     let names = account_options(s)
     let sel = account_ix_of(s, s.plan.contribution_rules[i].account_id)
@@ -562,36 +562,36 @@ fn rule_card(s: State, mut v: ui.View<Msg>, i: u64, dark: bool, tk: ui.tokens.Th
     }
     v.col_at("rule", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            v.label_styled("Contribution rule ${i + 1u64}", st_strong(mut v, dark))
-            if s.plan.contribution_rules[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, dark) }
+            v.label_styled("Contribution rule ${i + 1u64}", st_strong(mut v, look))
+            if s.plan.contribution_rules[i].disabled { ui_badge(mut v, "off", "excluded", .Neutral, look) }
             v.space()
-            ui_switch(mut v, "disabled", "Off", s.plan.contribution_rules[i].disabled, dark, Msg.Toggle("rule.${i}.disabled".clone()))
-            remove_button(mut v, "del", "Remove", dark, Msg.DelRule(i))
+            ui_switch(mut v, "disabled", "Off", s.plan.contribution_rules[i].disabled, look, Msg.Toggle("rule.${i}.disabled".clone()))
+            remove_button(mut v, "del", "Remove", look, Msg.DelRule(i))
         }
         v.row("r1", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-            choice_select(mut v, "account", "Account", "Choose account", names, sel, s.open_sel == akey, Msg.SelectToggle(akey.clone()), dark, tk, |ix| Msg.Set(akey.clone(), std.text.show(ix)))
-            field_box(mut v, "rank", "Order (rank)", text_of(s, "rule.${i}.rank", "${s.plan.contribution_rules[i].rank}"), error_of(s, "rule.${i}.rank"), dark, |move t| Msg.Set("rule.${i}.rank".clone(), move t))
+            choice_select(mut v, "account", "Account", "Choose account", names, sel, s.open_sel == akey, Msg.SelectToggle(akey.clone()), look, tk, |ix| Msg.Set(akey.clone(), std.text.show(ix)))
+            field_box(mut v, "rank", "Order (rank)", text_of(s, "rule.${i}.rank", "${s.plan.contribution_rules[i].rank}"), error_of(s, "rule.${i}.rank"), look, |move t| Msg.Set("rule.${i}.rank".clone(), move t))
         }
         v.row("r2", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
-            choice_tabs(mut v, "akind", "Amount rule", RULE_AMOUNT_KINDS, amount_kind, dark, tk, |ix| Msg.Set("rule.${i}.amount_kind".clone(), std.text.show(ix)))
+            choice_tabs(mut v, "akind", "Amount rule", RULE_AMOUNT_KINDS, amount_kind, look, tk, |ix| Msg.Set("rule.${i}.amount_kind".clone(), std.text.show(ix)))
             match s.plan.contribution_rules[i].amount {
-                .DollarAmount { cents } => field_box(mut v, "amount", "Annual amount $", text_of(s, "rule.${i}.amount", money_field_text(cents)), error_of(s, "rule.${i}.amount"), dark, |move t| Msg.Set("rule.${i}.amount".clone(), move t)),
-                .PercentRemaining { percent } => field_box(mut v, "amount", "Percent of surplus", text_of(s, "rule.${i}.amount", pct_field_text(percent / 100.0)), error_of(s, "rule.${i}.amount"), dark, |move t| Msg.Set("rule.${i}.amount".clone(), move t)),
-                .Unlimited => v.label_styled("Uses statutory limits", st_muted(mut v, dark)),
+                .DollarAmount { cents } => field_box(mut v, "amount", "Annual amount $", text_of(s, "rule.${i}.amount", money_field_text(cents)), error_of(s, "rule.${i}.amount"), look, |move t| Msg.Set("rule.${i}.amount".clone(), move t)),
+                .PercentRemaining { percent } => field_box(mut v, "amount", "Percent of surplus", text_of(s, "rule.${i}.amount", pct_field_text(percent / 100.0)), error_of(s, "rule.${i}.amount"), look, |move t| Msg.Set("rule.${i}.amount".clone(), move t)),
+                .Unlimited => v.label_styled("Uses statutory limits", st_muted(mut v, look)),
             }
         }
         v.row("r3", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box_hint(mut v, "max_balance", "Stop at balance $", "Blank = none", text_of(s, "rule.${i}.max_balance", opt_money_text(s.plan.contribution_rules[i].max_balance_cents)), error_of(s, "rule.${i}.max_balance"), dark, |move t| Msg.Set("rule.${i}.max_balance".clone(), move t))
-            field_box_hint(mut v, "income", "Linked income #", "Blank = none", text_of(s, "rule.${i}.income", linked), error_of(s, "rule.${i}.income"), dark, |move t| Msg.Set("rule.${i}.income".clone(), move t))
+            field_box_hint(mut v, "max_balance", "Stop at balance $", "Blank = none", text_of(s, "rule.${i}.max_balance", opt_money_text(s.plan.contribution_rules[i].max_balance_cents)), error_of(s, "rule.${i}.max_balance"), look, |move t| Msg.Set("rule.${i}.max_balance".clone(), move t))
+            field_box_hint(mut v, "income", "Linked income #", "Blank = none", text_of(s, "rule.${i}.income", linked), error_of(s, "rule.${i}.income"), look, |move t| Msg.Set("rule.${i}.income".clone(), move t))
         }
         v.row("r4", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-            switch_box(mut v, "employer", "Employer contribution", has_emp, dark, tk, Msg.Toggle(emkey.clone()))
+            switch_box(mut v, "employer", "Employer contribution", has_emp, look, tk, Msg.Toggle(emkey.clone()))
         }
-        if has_emp { rule_employer_rows(s, mut v, i, dark) }
+        if has_emp { rule_employer_rows(s, mut v, i, look) }
     }
 }
 
-fn rule_employer_rows(s: State, mut v: ui.View<Msg>, i: u64, dark: bool) {
+fn rule_employer_rows(s: State, mut v: ui.View<Msg>, i: u64, look: Look) {
     let flat = match s.plan.contribution_rules[i].employer { .Some(f) => f.flat_salary_percent, .None => 0.0 }
     let mrate = match s.plan.contribution_rules[i].employer {
         .Some(f) => if f.match_tiers.len() > 0u64 { f.match_tiers[0].rate } else { 0.0 }
@@ -603,38 +603,38 @@ fn rule_employer_rows(s: State, mut v: ui.View<Msg>, i: u64, dark: bool) {
     }
     let cap: Option<i64> = match s.plan.contribution_rules[i].employer { .Some(f) => f.annual_cap_cents, .None => .None }
     v.row("er1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-        field_box(mut v, "flat", "Flat % of salary", text_of(s, "rule.${i}.flat", pct_field_text(flat)), error_of(s, "rule.${i}.flat"), dark, |move t| Msg.Set("rule.${i}.flat".clone(), move t))
-        field_box(mut v, "match_rate", "Match % of your contribution", text_of(s, "rule.${i}.match_rate", pct_field_text(mrate)), error_of(s, "rule.${i}.match_rate"), dark, |move t| Msg.Set("rule.${i}.match_rate".clone(), move t))
+        field_box(mut v, "flat", "Flat % of salary", text_of(s, "rule.${i}.flat", pct_field_text(flat)), error_of(s, "rule.${i}.flat"), look, |move t| Msg.Set("rule.${i}.flat".clone(), move t))
+        field_box(mut v, "match_rate", "Match % of your contribution", text_of(s, "rule.${i}.match_rate", pct_field_text(mrate)), error_of(s, "rule.${i}.match_rate"), look, |move t| Msg.Set("rule.${i}.match_rate".clone(), move t))
     }
     v.row("er2", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-        field_box(mut v, "match_upto", "Match up to % of salary", text_of(s, "rule.${i}.match_upto", pct_field_text(mupto / 100.0)), error_of(s, "rule.${i}.match_upto"), dark, |move t| Msg.Set("rule.${i}.match_upto".clone(), move t))
-        field_box_hint(mut v, "match_cap", "Annual match cap $", "Blank = none", text_of(s, "rule.${i}.match_cap", opt_money_text(cap)), error_of(s, "rule.${i}.match_cap"), dark, |move t| Msg.Set("rule.${i}.match_cap".clone(), move t))
+        field_box(mut v, "match_upto", "Match up to % of salary", text_of(s, "rule.${i}.match_upto", pct_field_text(mupto / 100.0)), error_of(s, "rule.${i}.match_upto"), look, |move t| Msg.Set("rule.${i}.match_upto".clone(), move t))
+        field_box_hint(mut v, "match_cap", "Annual match cap $", "Blank = none", text_of(s, "rule.${i}.match_cap", opt_money_text(cap)), error_of(s, "rule.${i}.match_cap"), look, |move t| Msg.Set("rule.${i}.match_cap".clone(), move t))
     }
 }
 
 // ---- market assumptions -----------------------------------------------------------------------
 
-fn market_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
-    v.col("market", ui.Box { style: st_card(mut v, dark), gap: 10.0 }) { mut v =>
+fn market_form(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
+    v.col("market", ui.Box { style: st_card(mut v, look), gap: 10.0 }) { mut v =>
         v.row("r1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "stock_return", "Stock total return %", text_of(s, "market.stock_return", pct_field_text(s.plan.market.stock_return)), error_of(s, "market.stock_return"), dark, |move t| Msg.Set("market.stock_return".clone(), move t))
-            field_box(mut v, "stock_yield", "Stock yield %", text_of(s, "market.stock_yield", pct_field_text(s.plan.market.stock_yield)), error_of(s, "market.stock_yield"), dark, |move t| Msg.Set("market.stock_yield".clone(), move t))
+            field_box(mut v, "stock_return", "Stock total return %", text_of(s, "market.stock_return", pct_field_text(s.plan.market.stock_return)), error_of(s, "market.stock_return"), look, |move t| Msg.Set("market.stock_return".clone(), move t))
+            field_box(mut v, "stock_yield", "Stock yield %", text_of(s, "market.stock_yield", pct_field_text(s.plan.market.stock_yield)), error_of(s, "market.stock_yield"), look, |move t| Msg.Set("market.stock_yield".clone(), move t))
         }
         v.row("r2", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "bond_return", "Bond total return %", text_of(s, "market.bond_return", pct_field_text(s.plan.market.bond_return)), error_of(s, "market.bond_return"), dark, |move t| Msg.Set("market.bond_return".clone(), move t))
-            field_box(mut v, "bond_yield", "Bond yield %", text_of(s, "market.bond_yield", pct_field_text(s.plan.market.bond_yield)), error_of(s, "market.bond_yield"), dark, |move t| Msg.Set("market.bond_yield".clone(), move t))
+            field_box(mut v, "bond_return", "Bond total return %", text_of(s, "market.bond_return", pct_field_text(s.plan.market.bond_return)), error_of(s, "market.bond_return"), look, |move t| Msg.Set("market.bond_return".clone(), move t))
+            field_box(mut v, "bond_yield", "Bond yield %", text_of(s, "market.bond_yield", pct_field_text(s.plan.market.bond_yield)), error_of(s, "market.bond_yield"), look, |move t| Msg.Set("market.bond_yield".clone(), move t))
         }
         v.row("r3", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-            field_box(mut v, "cash_return", "Cash return %", text_of(s, "market.cash_return", pct_field_text(s.plan.market.cash_return)), error_of(s, "market.cash_return"), dark, |move t| Msg.Set("market.cash_return".clone(), move t))
-            field_box(mut v, "inflation", "Inflation %", text_of(s, "market.inflation", pct_field_text(s.plan.market.inflation)), error_of(s, "market.inflation"), dark, |move t| Msg.Set("market.inflation".clone(), move t))
+            field_box(mut v, "cash_return", "Cash return %", text_of(s, "market.cash_return", pct_field_text(s.plan.market.cash_return)), error_of(s, "market.cash_return"), look, |move t| Msg.Set("market.cash_return".clone(), move t))
+            field_box(mut v, "inflation", "Inflation %", text_of(s, "market.inflation", pct_field_text(s.plan.market.inflation)), error_of(s, "market.inflation"), look, |move t| Msg.Set("market.inflation".clone(), move t))
         }
-        v.label_styled("Nominal total returns and yields; the simulation mode and seed live in Tax & simulation.", st_muted(mut v, dark))
-        ui_divider(mut v, "div_glide", dark)
+        v.label_styled("Nominal total returns and yields; the simulation mode and seed live in Tax & simulation.", st_muted(mut v, look))
+        ui_divider(mut v, "div_glide", look)
         v.row("r_glide", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-            switch_box(mut v, "glide_path", "Bond glide path (shift to the target allocation by an age)", s.plan.glide_path is .Some(_), dark, tk, Msg.Toggle("market.glide".clone()))
+            switch_box(mut v, "glide_path", "Bond glide path (shift to the target allocation by an age)", s.plan.glide_path is .Some(_), look, tk, Msg.Toggle("market.glide".clone()))
             if s.plan.glide_path is .Some(_) {
-                field_box(mut v, "glide_target", "Target bonds % at end age", text_of(s, "market.glide_target", pct_field_text(glide_target(s.plan.glide_path) / 100.0)), error_of(s, "market.glide_target"), dark, |move t| Msg.Set("market.glide_target".clone(), move t))
-                field_box(mut v, "glide_age", "Reach target at age", text_of(s, "market.glide_age", "${glide_age(s.plan.glide_path)}"), error_of(s, "market.glide_age"), dark, |move t| Msg.Set("market.glide_age".clone(), move t))
+                field_box(mut v, "glide_target", "Target bonds % at end age", text_of(s, "market.glide_target", pct_field_text(glide_target(s.plan.glide_path) / 100.0)), error_of(s, "market.glide_target"), look, |move t| Msg.Set("market.glide_target".clone(), move t))
+                field_box(mut v, "glide_age", "Reach target at age", text_of(s, "market.glide_age", "${glide_age(s.plan.glide_path)}"), error_of(s, "market.glide_age"), look, |move t| Msg.Set("market.glide_age".clone(), move t))
             }
         }
     }
@@ -670,39 +670,39 @@ fn sim_tab_option(ix: u64) -> str {
     }
 }
 
-fn tax_sim_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+fn tax_sim_form(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
     let fkey = "tax.filing"
-    v.col("taxsim", ui.Box { style: st_card(mut v, dark), gap: 10.0 }) { mut v =>
+    v.col("taxsim", ui.Box { style: st_card(mut v, look), gap: 10.0 }) { mut v =>
         v.row("r1", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-            choice_select(mut v, "filing", "Filing status", "Choose filing status", FILING_LABELS, .Some(filing_index(s.plan.tax.filing_status)), s.open_sel == fkey, Msg.SelectToggle(fkey.clone()), dark, tk, |ix| Msg.Set(fkey.clone(), std.text.show(ix)))
-            field_box(mut v, "state_rate", "Flat state tax rate %", text_of(s, "tax.state_rate", pct_field_text(s.plan.tax.state_tax_rate)), error_of(s, "tax.state_rate"), dark, |move t| Msg.Set("tax.state_rate".clone(), move t))
+            choice_select(mut v, "filing", "Filing status", "Choose filing status", FILING_LABELS, .Some(filing_index(s.plan.tax.filing_status)), s.open_sel == fkey, Msg.SelectToggle(fkey.clone()), look, tk, |ix| Msg.Set(fkey.clone(), std.text.show(ix)))
+            field_box(mut v, "state_rate", "Flat state tax rate %", text_of(s, "tax.state_rate", pct_field_text(s.plan.tax.state_tax_rate)), error_of(s, "tax.state_rate"), look, |move t| Msg.Set("tax.state_rate".clone(), move t))
         }
         if s.plan.country is .Us {
             v.row("r_health", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
-                switch_box(mut v, "medicare", "Include Medicare Part B+D premiums (age 65+)", s.plan.include_medicare, dark, tk, Msg.Toggle("plan.medicare".clone()))
-                switch_box(mut v, "aca", "ACA premium tax credit (before 65)", s.plan.include_aca_credit, dark, tk, Msg.Toggle("plan.aca".clone()))
+                switch_box(mut v, "medicare", "Include Medicare Part B+D premiums (age 65+)", s.plan.include_medicare, look, tk, Msg.Toggle("plan.medicare".clone()))
+                switch_box(mut v, "aca", "ACA premium tax credit (before 65)", s.plan.include_aca_credit, look, tk, Msg.Toggle("plan.aca".clone()))
                 if s.plan.include_aca_credit {
-                    field_box(mut v, "aca_bench", "Benchmark silver premium $/yr (0 = no credit)", text_of(s, "tax.aca_bench", money_field_text(s.plan.tax.aca_benchmark_premium_cents)), error_of(s, "tax.aca_bench"), dark, |move t| Msg.Set("tax.aca_bench".clone(), move t))
-                    field_box(mut v, "aca_family", "Family size (1-12)", text_of(s, "tax.aca_family", "${s.plan.tax.aca_family_size}"), error_of(s, "tax.aca_family"), dark, |move t| Msg.Set("tax.aca_family".clone(), move t))
+                    field_box(mut v, "aca_bench", "Benchmark silver premium $/yr (0 = no credit)", text_of(s, "tax.aca_bench", money_field_text(s.plan.tax.aca_benchmark_premium_cents)), error_of(s, "tax.aca_bench"), look, |move t| Msg.Set("tax.aca_bench".clone(), move t))
+                    field_box(mut v, "aca_family", "Family size (1-12)", text_of(s, "tax.aca_family", "${s.plan.tax.aca_family_size}"), error_of(s, "tax.aca_family"), look, |move t| Msg.Set("tax.aca_family".clone(), move t))
                 }
             }
         }
         if s.plan.country is .Ca {
             v.row("r_ca", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-                field_box_hint(mut v, "prior_income", "Prior-year income $ (OAS clawback)", "Blank = none", text_of(s, "tax.prior_income", opt_money_text(s.plan.tax.prior_year_income_cents)), error_of(s, "tax.prior_income"), dark, |move t| Msg.Set("tax.prior_income".clone(), move t))
-                switch_box(mut v, "splitting", "Taxed as a couple — even income split", s.plan.tax.income_splitting, dark, tk, Msg.Toggle("tax.splitting".clone()))
+                field_box_hint(mut v, "prior_income", "Prior-year income $ (OAS clawback)", "Blank = none", text_of(s, "tax.prior_income", opt_money_text(s.plan.tax.prior_year_income_cents)), error_of(s, "tax.prior_income"), look, |move t| Msg.Set("tax.prior_income".clone(), move t))
+                switch_box(mut v, "splitting", "Taxed as a couple — even income split", s.plan.tax.income_splitting, look, tk, Msg.Toggle("tax.splitting".clone()))
             }
         }
         v.row("r2", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
-            choice_tabs(mut v, "sim_mode", "Simulation mode", SIM_TAB_LABELS, sim_tab_index(s.plan.simulation.mode), dark, tk, |ix| Msg.Set("sim.mode".clone(), sim_tab_option(ix)))
+            choice_tabs(mut v, "sim_mode", "Simulation mode", SIM_TAB_LABELS, sim_tab_index(s.plan.simulation.mode), look, tk, |ix| Msg.Set("sim.mode".clone(), sim_tab_option(ix)))
             match s.plan.simulation.mode {
-                .FixedReturns => v.label_styled("One deterministic path from the market assumptions", st_muted(mut v, dark)),
-                .StochasticReturns => field_box(mut v, "seed", "Random seed", text_of(s, "sim.seed", "${s.plan.simulation.seed}"), error_of(s, "sim.seed"), dark, |move t| Msg.Set("sim.seed".clone(), move t)),
+                .FixedReturns => v.label_styled("One deterministic path from the market assumptions", st_muted(mut v, look)),
+                .StochasticReturns => field_box(mut v, "seed", "Random seed", text_of(s, "sim.seed", "${s.plan.simulation.seed}"), error_of(s, "sim.seed"), look, |move t| Msg.Set("sim.seed".clone(), move t)),
                 .MonteCarloStochastic => {
-                    field_box(mut v, "sims", "Runs", text_of(s, "sim.sims", "${s.plan.simulation.sims}"), error_of(s, "sim.sims"), dark, |move t| Msg.Set("sim.sims".clone(), move t))
-                    field_box(mut v, "seed", "Random seed", text_of(s, "sim.seed", "${s.plan.simulation.seed}"), error_of(s, "sim.seed"), dark, |move t| Msg.Set("sim.seed".clone(), move t))
+                    field_box(mut v, "sims", "Runs", text_of(s, "sim.sims", "${s.plan.simulation.sims}"), error_of(s, "sim.sims"), look, |move t| Msg.Set("sim.sims".clone(), move t))
+                    field_box(mut v, "seed", "Random seed", text_of(s, "sim.seed", "${s.plan.simulation.seed}"), error_of(s, "sim.seed"), look, |move t| Msg.Set("sim.seed".clone(), move t))
                 }
-                .HistoricalReturns | .MonteCarloHistorical => v.label_styled("Historical backtest data is not bundled in this build", st_warn(mut v, dark)),
+                .HistoricalReturns | .MonteCarloHistorical => v.label_styled("Historical backtest data is not bundled in this build", st_warn(mut v, look)),
             }
         }
     }

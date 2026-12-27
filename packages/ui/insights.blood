@@ -106,22 +106,22 @@ fn suggestions(s: State) -> Vec<str> {
 
 /// "Prepare your simulation" card: one line per checklist item, with a hint for missing ones.
 /// Hidden once every item is ready.
-pub fn draw_prepare_checklist(s: State, mut v: ui.View<Msg>, dark: bool) {
+pub fn draw_prepare_checklist(s: State, mut v: ui.View<Msg>, look: Look) {
     let items = prepare_checklist(s)
     let done = checklist_done(s)
     if done >= items.len() { return }
-    let st = st_callout(mut v, dark, info_color(dark))
+    let st = st_callout(mut v, look, info_color(look))
     v.col("prepare", ui.Box { style: st, gap: 6.0 }) { mut v =>
-        v.label_styled("Prepare your simulation — ${done} of ${items.len()} ready", st_strong(mut v, dark))
+        v.label_styled("Prepare your simulation — ${done} of ${items.len()} ready", st_strong(mut v, look))
         for i in 0..items.len() {
             v.row_ix(i, ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                 let mark = if items[i].done { "✓" } else { "○" }
-                let mark_st = if items[i].done { st_ok(mut v, dark) } else { st_muted(mut v, dark) }
+                let mark_st = if items[i].done { st_ok(mut v, look) } else { st_muted(mut v, look) }
                 v.label_styled(mark, mark_st)
-                let label_st = if items[i].done { st_muted(mut v, dark) } else { st_strong(mut v, dark) }
+                let label_st = if items[i].done { st_muted(mut v, look) } else { st_strong(mut v, look) }
                 v.label_styled(items[i].label, label_st)
                 if !items[i].done && !items[i].hint.is_empty() {
-                    v.label_styled("— ${items[i].hint}", st_muted(mut v, dark))
+                    v.label_styled("— ${items[i].hint}", st_muted(mut v, look))
                 }
             }
         }
@@ -129,15 +129,15 @@ pub fn draw_prepare_checklist(s: State, mut v: ui.View<Msg>, dark: bool) {
 }
 
 /// Run-out / shortfall callout with fix suggestions (FR-137).
-pub fn draw_runout_warning(s: State, mut v: ui.View<Msg>, dark: bool) {
+pub fn draw_runout_warning(s: State, mut v: ui.View<Msg>, look: Look) {
     let w = runout_warning(s)
     if !w.active { return }
-    let st = st_callout_warn(mut v, dark)
+    let st = st_callout_warn(mut v, look)
     v.col("runout", ui.Box { style: st, gap: 4.0 }) { mut v =>
-        v.label_styled("Runs short", st_h2(mut v, dark))
-        v.label_styled(w.title, st_warn(mut v, dark))
+        v.label_styled("Runs short", st_h2(mut v, look))
+        v.label_styled(w.title, st_warn(mut v, look))
         for i in 0..w.lines.len() {
-            v.label_styled("•  ${w.lines[i]}", st_body(mut v, dark))
+            v.label_styled("•  ${w.lines[i]}", st_body(mut v, look))
         }
     }
 }
@@ -314,9 +314,9 @@ pub fn explain_metric(s: State, k: u64) -> Explain {
 }
 
 /// FR-136 modal: the derivation of one key figure, with a Close button.
-fn draw_explain_dialog(s: State, k: u64, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+fn draw_explain_dialog(s: State, k: u64, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
     let _ = tk
-    let t = pal_of(dark)
+    let t = pal_of(look)
     let scrim = v.style(ui.Style { bg: .Some(t.scrim), overlay: true })
     let card = v.style(ui.Style {
         bg: .Some(t.surface), radius: 16.0, pad: ui.Insets.all(20.0),
@@ -326,15 +326,15 @@ fn draw_explain_dialog(s: State, k: u64, mut v: ui.View<Msg>, dark: bool, tk: ui
     v.col("explain_backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center, style: scrim }) { mut v =>
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.ExplainClose)
         v.col("explain_dialog", ui.Box { w: .Fixed { pt: 600.0 }, h: .Hug, gap: 8.0, style: card }) { mut v =>
-            v.label_styled(e.title, st_title(mut v, dark))
-            v.label_styled(e.value, st_metric(mut v, dark))
-            v.label_styled("Formula: ${e.formula}", st_strong(mut v, dark))
+            v.label_styled(e.title, st_title(mut v, look))
+            v.label_styled(e.value, st_metric(mut v, look))
+            v.label_styled("Formula: ${e.formula}", st_strong(mut v, look))
             for i in 0..e.steps.len() {
-                v.label_styled("•  ${e.steps[i]}", st_body(mut v, dark))
+                v.label_styled("•  ${e.steps[i]}", st_body(mut v, look))
             }
-            v.label_styled(e.context, st_muted(mut v, dark))
+            v.label_styled(e.context, st_muted(mut v, look))
             v.row("actions", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-                ui_button(mut v, "close", "Close", .Secondary, .Md, dark, Msg.ExplainClose)
+                ui_button(mut v, "close", "Close", .Secondary, .Md, look, Msg.ExplainClose)
             }
         }
     }
@@ -365,15 +365,15 @@ pub fn limit_warnings(s: State) -> Vec<str> {
 }
 
 /// Contribution-limit callout: shown when the engine flags a statutory limit overage.
-pub fn draw_limit_warnings(s: State, mut v: ui.View<Msg>, dark: bool) {
+pub fn draw_limit_warnings(s: State, mut v: ui.View<Msg>, look: Look) {
     let lines = limit_warnings(s)
     if lines.len() == 0u64 { return }
-    let st = st_callout_warn(mut v, dark)
+    let st = st_callout_warn(mut v, look)
     v.col("limits", ui.Box { style: st, gap: 4.0 }) { mut v =>
-        v.label_styled("Contribution limits exceeded", st_h2(mut v, dark))
+        v.label_styled("Contribution limits exceeded", st_h2(mut v, look))
         for i in 0..lines.len() {
-            v.label_styled("•  ${lines[i]}", st_warn(mut v, dark))
+            v.label_styled("•  ${lines[i]}", st_warn(mut v, look))
         }
-        v.label_styled("Contributions above the statutory limit are still projected; reduce the rule amount or raise the account's limit-based headroom.", st_muted(mut v, dark))
+        v.label_styled("Contributions above the statutory limit are still projected; reduce the rule amount or raise the account's limit-based headroom.", st_muted(mut v, look))
     }
 }

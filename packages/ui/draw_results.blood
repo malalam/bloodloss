@@ -2,38 +2,38 @@
 /// tabs.
 namespace planner.ui
 
-pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
+pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme, vp: ui.Size) {
     v.scroll("results", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
         if s.drill is .Some(trial) {
-            draw_drill_view(s, trial, mut v, dark, tk, vp)
+            draw_drill_view(s, trial, mut v, look, tk, vp)
         } else if s.mc is .Some(mc) {
-            draw_mode_note(s, mut v, dark)
-            if s.drill is .None { draw_scenario_tabs(s, mut v, dark, tk) }
-            draw_prepare_checklist(s, mut v, dark)
-            draw_mc_cards(s, mc, mut v, dark)
-            draw_runout_warning(s, mut v, dark)
-            draw_plan_issues(s, mut v, dark)
-            draw_mc_residual_note(s, mc, mut v, dark)
-            draw_mc_fan(s, mc, mut v, dark, full_chart_width(vp))
-            draw_mc_trials(s, mc, mut v, dark, tk)
-            draw_mc_table(s, mc, mut v, dark)
+            draw_mode_note(s, mut v, look)
+            if s.drill is .None { draw_scenario_tabs(s, mut v, look, tk) }
+            draw_prepare_checklist(s, mut v, look)
+            draw_mc_cards(s, mc, mut v, look)
+            draw_runout_warning(s, mut v, look)
+            draw_plan_issues(s, mut v, look)
+            draw_mc_residual_note(s, mc, mut v, look)
+            draw_mc_fan(s, mc, mut v, look, full_chart_width(vp))
+            draw_mc_trials(s, mc, mut v, look, tk)
+            draw_mc_table(s, mc, mut v, look)
         } else if !s.has_projection {
-            draw_empty_projection(s, mut v, dark)
-            draw_plan_issues(s, mut v, dark)
+            draw_empty_projection(s, mut v, look)
+            draw_plan_issues(s, mut v, look)
         } else {
-            draw_mode_note(s, mut v, dark)
-            draw_scenario_tabs(s, mut v, dark, tk)
-            draw_prepare_checklist(s, mut v, dark)
-            draw_metric_cards(s, mut v, dark)
-            draw_runout_warning(s, mut v, dark)
-            draw_limit_warnings(s, mut v, dark)
-            draw_plan_issues(s, mut v, dark)
-            draw_settlement_notes(s, mut v, dark)
+            draw_mode_note(s, mut v, look)
+            draw_scenario_tabs(s, mut v, look, tk)
+            draw_prepare_checklist(s, mut v, look)
+            draw_metric_cards(s, mut v, look)
+            draw_runout_warning(s, mut v, look)
+            draw_limit_warnings(s, mut v, look)
+            draw_plan_issues(s, mut v, look)
+            draw_settlement_notes(s, mut v, look)
             let w = full_chart_width(vp)
-            draw_portfolio_chart(s, mut v, dark, w)
-            draw_cashflow_chart(s, mut v, dark, w)
-            draw_taxes_chart(s, mut v, dark, w)
-            draw_year_table(s, mut v, dark)
+            draw_portfolio_chart(s, mut v, look, w)
+            draw_cashflow_chart(s, mut v, look, w)
+            draw_taxes_chart(s, mut v, look, w)
+            draw_year_table(s, mut v, look)
         }
     }
 }
@@ -41,7 +41,7 @@ pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens
 /// Tax settlement notes (FR-101): a card listing years that ended with tax still unpaid beyond
 /// the $1 tolerance, or a quiet line when every year converged. Withdrawal passes are reported
 /// as the maximum used, not per year.
-fn draw_settlement_notes(s: State, mut v: ui.View<Msg>, dark: bool) {
+fn draw_settlement_notes(s: State, mut v: ui.View<Msg>, look: Look) {
     let n_years = s.settlements.len()
     if n_years == 0u64 { return }
     let residual_years: u64 = 0
@@ -51,39 +51,39 @@ fn draw_settlement_notes(s: State, mut v: ui.View<Msg>, dark: bool) {
         if n.passes > max_passes { max_passes = n.passes }
     }
     if residual_years == 0u64 {
-        v.label_styled("Tax settlement: all ${n_years} tax years converged (up to ${max_passes} withdrawal pass(es) per year for tax).", st_muted(mut v, dark))
+        v.label_styled("Tax settlement: all ${n_years} tax years converged (up to ${max_passes} withdrawal pass(es) per year for tax).", st_muted(mut v, look))
         return
     }
     let sym = planner.core.currency_symbol(s.plan.country)
-    let st = st_card(mut v, dark)
+    let st = st_card(mut v, look)
     v.col("settlement", ui.Box { style: st, gap: 4.0 }) { mut v =>
-        v.label_styled("Tax settlement — ${residual_years} year(s) ended with tax unpaid", st_h2(mut v, dark))
+        v.label_styled("Tax settlement — ${residual_years} year(s) ended with tax unpaid", st_h2(mut v, look))
         for i in 0..s.settlements.len() {
             let n = s.settlements[i]
             if n.residual_cents > 0 {
                 let line = "• ${n.year}: unpaid tax ${planner.core.format_money(n.residual_cents, sym)} after ${n.passes} withdrawal pass(es)"
-                v.label_styled(line, st_warn(mut v, dark))
+                v.label_styled(line, st_warn(mut v, look))
             }
         }
-        v.label_styled("Unpaid residual is tax the settlement could not pay from the portfolio (no money left to withdraw).", st_muted(mut v, dark))
+        v.label_styled("Unpaid residual is tax the settlement could not pay from the portfolio (no money left to withdraw).", st_muted(mut v, look))
     }
 }
 
 /// Breadcrumb shown while a Monte Carlo trial's single path is open.
-fn draw_drill_crumb(s: State, trial: u32, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
-    let crumb = st_card_flat(mut v, dark)
+fn draw_drill_crumb(s: State, trial: u32, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
+    let crumb = st_card_flat(mut v, look)
     let sym = planner.core.currency_symbol(s.plan.country)
     v.col("crumb", ui.Box { style: crumb, h: .Hug, gap: 4.0 }) { mut v =>
         v.row("crumb_top", ui.Box { h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-            ui_button(mut v, "back", "Back to all runs", .Secondary, .Sm, dark, Msg.DrillBack)
-            v.label_styled("Monte Carlo trial #${trial} — single path", st_h2(mut v, dark))
+            ui_button(mut v, "back", "Back to all runs", .Secondary, .Sm, look, Msg.DrillBack)
+            v.label_styled("Monte Carlo trial #${trial} — single path", st_h2(mut v, look))
         }
         if s.mc is .Some(mc) {
             if trial.to_u64() < mc.trials.len() {
                 let ts = mc.trials[trial.to_u64()]
                 let res = if ts.success { "Success".clone() } else { "Shortfall ${planner.core.format_money(ts.total_shortfall_cents, sym)}" }
                 let line = "${res} · final ${planner.core.format_compact(ts.final_balance_cents, sym)} · lifetime taxes ${planner.core.format_compact(ts.lifetime_taxes_cents, sym)} · mean stock return ${rate1_text(ts.mean_stock_return)} · early return ${rate1_text(ts.early_stock_return)} · batch ${mc.runs} runs, seed ${mc.seed}"
-                v.label_styled(line, if ts.success { st_ok(mut v, dark) } else { st_danger(mut v, dark) })
+                v.label_styled(line, if ts.success { st_ok(mut v, look) } else { st_danger(mut v, look) })
             }
         }
     }
@@ -91,18 +91,18 @@ fn draw_drill_crumb(s: State, trial: u32, mut v: ui.View<Msg>, dark: bool, tk: u
 
 /// One Monte Carlo trial opened as a single path: breadcrumb back to the batch, the trial's
 /// headline stats, then the same cards/charts/table as any single-run projection.
-fn draw_drill_view(s: State, trial: u32, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
-    draw_drill_crumb(s, trial, mut v, dark, tk)
-    draw_metric_cards(s, mut v, dark)
-    draw_runout_warning(s, mut v, dark)
-    draw_limit_warnings(s, mut v, dark)
-    draw_plan_issues(s, mut v, dark)
-    draw_settlement_notes(s, mut v, dark)
+fn draw_drill_view(s: State, trial: u32, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme, vp: ui.Size) {
+    draw_drill_crumb(s, trial, mut v, look, tk)
+    draw_metric_cards(s, mut v, look)
+    draw_runout_warning(s, mut v, look)
+    draw_limit_warnings(s, mut v, look)
+    draw_plan_issues(s, mut v, look)
+    draw_settlement_notes(s, mut v, look)
     let w = full_chart_width(vp)
-    draw_portfolio_chart(s, mut v, dark, w)
-    draw_cashflow_chart(s, mut v, dark, w)
-    draw_taxes_chart(s, mut v, dark, w)
-    draw_year_table(s, mut v, dark)
+    draw_portfolio_chart(s, mut v, look, w)
+    draw_cashflow_chart(s, mut v, look, w)
+    draw_taxes_chart(s, mut v, look, w)
+    draw_year_table(s, mut v, look)
 }
 
 /// Which simulation the numbers on screen came from.
@@ -119,17 +119,17 @@ pub fn mode_label(s: State) -> str {
 const SCENARIO_LABELS: [str; 3] = ["Conservative", "Expected", "Optimistic"]
 
 /// FR-124 view-only return scenario switch (the plan file is never modified).
-fn draw_scenario_tabs(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
-    choice_tabs(mut v, "scenario", "Return scenario (−2 pts / as entered / +2 pts)", SCENARIO_LABELS, s.scenario, dark, tk, |ix| Msg.Scenario(ix))
+fn draw_scenario_tabs(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
+    choice_tabs(mut v, "scenario", "Return scenario (−2 pts / as entered / +2 pts)", SCENARIO_LABELS, s.scenario, look, tk, |ix| Msg.Scenario(ix))
 }
 
-fn draw_mode_note(s: State, mut v: ui.View<Msg>, dark: bool) {
-    v.label_styled(mode_label(s), st_muted(mut v, dark))
+fn draw_mode_note(s: State, mut v: ui.View<Msg>, look: Look) {
+    v.label_styled(mode_label(s), st_muted(mut v, look))
 }
 
 // ---- headline cards -------------------------------------------------------------------------
 
-pub fn draw_metric_cards(s: State, mut v: ui.View<Msg>, dark: bool) {
+pub fn draw_metric_cards(s: State, mut v: ui.View<Msg>, look: Look) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let m = s.metrics
     let has = s.has_projection
@@ -144,17 +144,17 @@ pub fn draw_metric_cards(s: State, mut v: ui.View<Msg>, dark: bool) {
     let lasts_tone: u64 = if !has { 0u64 } else if m.bankruptcy_age > 0u8 { 2u64 } else { 1u64 }
     let spend_sub = if has { "per year in retirement (nominal)" } else { "" }
     let taxes_sub = if has { "incl. ${planner.core.format_compact(m.lifelong_penalties_cents, sym)} penalties" } else { "" }
-    v.label_styled("Click a card for its formula and derivation", st_muted(mut v, dark))
+    v.label_styled("Click a card for its formula and derivation", st_muted(mut v, look))
     v.row("cards", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-        metric_card(mut v, "c_retire", "Portfolio at retirement", retired_val, ret_sub, 0u64, dark, 0u64)
-        metric_card(mut v, "c_lasts", "Lasts to", lasts_val, lasts_sub, lasts_tone, dark, 1u64)
-        metric_card(mut v, "c_spend", "Retirement spending", spend_val, spend_sub, 0u64, dark, 2u64)
-        metric_card(mut v, "c_taxes", "Lifetime taxes", taxes_val, taxes_sub, 0u64, dark, 3u64)
+        metric_card(mut v, "c_retire", "Portfolio at retirement", retired_val, ret_sub, 0u64, look, 0u64)
+        metric_card(mut v, "c_lasts", "Lasts to", lasts_val, lasts_sub, lasts_tone, look, 1u64)
+        metric_card(mut v, "c_spend", "Retirement spending", spend_val, spend_sub, 0u64, look, 2u64)
+        metric_card(mut v, "c_taxes", "Lifetime taxes", taxes_val, taxes_sub, 0u64, look, 3u64)
     }
 }
 
-fn metric_card(mut v: ui.View<Msg>, key: str, title: str, value: str, sub: str, tone: u64, dark: bool, fig: u64) {
-    let t = pal_of(dark)
+fn metric_card(mut v: ui.View<Msg>, key: str, title: str, value: str, sub: str, tone: u64, look: Look, fig: u64) {
+    let t = pal_of(look)
     let st = v.style(ui.Style {
         bg: .Some(t.surface), radius: 12.0, pad: ui.Insets.all(16.0),
         hover_bg: .Some(ui.Color.over_srgb(t.surface, t.accent, 0.07)),
@@ -163,17 +163,17 @@ fn metric_card(mut v: ui.View<Msg>, key: str, title: str, value: str, sub: str, 
     v.col(key, ui.Box { style: st, w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
         v.on_click(Msg.Explain(fig))
         v.describe_click_label("Explain ${title}")
-        v.label_styled(title, st_caption(mut v, dark))
-        v.text("v", value, st_metric(mut v, dark))
-        let sub_st = if tone == 1u64 { st_ok(mut v, dark) } else if tone == 2u64 { st_danger(mut v, dark) } else if tone == 3u64 { st_warn(mut v, dark) } else { st_muted(mut v, dark) }
+        v.label_styled(title, st_caption(mut v, look))
+        v.text("v", value, st_metric(mut v, look))
+        let sub_st = if tone == 1u64 { st_ok(mut v, look) } else if tone == 2u64 { st_danger(mut v, look) } else if tone == 3u64 { st_warn(mut v, look) } else { st_muted(mut v, look) }
         v.label_styled(sub, sub_st)
     }
 }
 
 // ---- charts ----------------------------------------------------------------------------------
 
-fn draw_portfolio_chart(s: State, mut v: ui.View<Msg>, dark: bool, w: f32) {
-    let t = theme_of(dark)
+fn draw_portfolio_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
+    let t = theme_of(look)
     let sym = planner.core.currency_symbol(s.plan.country)
     let rows = s.projection.rows
     let n = rows.len()
@@ -182,35 +182,35 @@ fn draw_portfolio_chart(s: State, mut v: ui.View<Msg>, dark: bool, w: f32) {
     let first_year = rows[0u64].year
     let last_year = rows[n - 1u64].year
     let caption = "Peak ${planner.core.format_compact(peak, sym)} · ${first_year}–${last_year} · age ${rows[0u64].age}–${rows[n - 1u64].age}"
-    let st = st_card(mut v, dark)
+    let st = st_card(mut v, look)
     v.col("chart_worth", ui.Box { style: st, gap: 6.0 }) { mut v =>
-        v.label_styled("Portfolio balance over time", st_h2(mut v, dark))
+        v.label_styled("Portfolio balance over time", st_h2(mut v, look))
         v.row("legend", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
             let na = s.plan.accounts.len()
             let shown: u64 = if na < 3u64 { na } else { 3u64 }
             for a in 0..shown {
                 v.row_ix(a, ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
-                    v.rect("dot", ui.Box { style: st_dot(mut v, series_color(dark, a + 1u64)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
-                    v.label_styled(s.plan.accounts[a].name, st_muted(mut v, dark))
+                    v.rect("dot", ui.Box { style: st_dot(mut v, series_color(look, a + 1u64)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                    v.label_styled(s.plan.accounts[a].name, st_muted(mut v, look))
                 }
             }
             v.row("tot", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                 v.rect("dot", ui.Box { style: st_dot(mut v, t.accent), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
-                v.label_styled("Total", st_muted(mut v, dark))
+                v.label_styled("Total", st_muted(mut v, look))
             }
         }
         v.canvas("c", ui.Size { w: w, h: 190.0 }) { mut c, _ =>
-            paint_portfolio(mut c, rows, w, 190.0, dark)
+            paint_portfolio(mut c, rows, w, 190.0, look)
         }
-        v.label_styled(caption, st_muted(mut v, dark))
+        v.label_styled(caption, st_muted(mut v, look))
     }
 }
 
-fn draw_cashflow_chart(s: State, mut v: ui.View<Msg>, dark: bool, w: f32) {
+fn draw_cashflow_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let rows = s.projection.rows
-    let inc = info_color(dark)
-    let exp = series_color(dark, 2u64)
+    let inc = info_color(look)
+    let exp = series_color(look, 2u64)
     let peak: i64 = 0
     for r in rows {
         if r.income_cents > peak { peak = r.income_cents }
@@ -228,27 +228,27 @@ fn draw_cashflow_chart(s: State, mut v: ui.View<Msg>, dark: bool, w: f32) {
         "Peak ${planner.core.format_compact(peak, sym)} per year · income vs expenses (nominal)${med_note}".clone()
     }
     let inc_label = if cpp_life + oas_life > 0 { "Income (incl. CPP ${planner.core.format_compact(cpp_life, sym)} · OAS ${planner.core.format_compact(oas_life, sym)})".clone() } else { "Income".clone() }
-    let st = st_card(mut v, dark)
+    let st = st_card(mut v, look)
     v.col("chart_flow", ui.Box { style: st, gap: 6.0 }) { mut v =>
-        v.label_styled("Income vs spending by year", st_h2(mut v, dark))
+        v.label_styled("Income vs spending by year", st_h2(mut v, look))
         v.row("legend", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
             v.row("li", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                 v.rect("dot", ui.Box { style: st_dot(mut v, inc), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
-                v.label_styled(inc_label, st_muted(mut v, dark))
+                v.label_styled(inc_label, st_muted(mut v, look))
             }
             v.row("le", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                 v.rect("dot", ui.Box { style: st_dot(mut v, exp), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
-                v.label_styled("Spending", st_muted(mut v, dark))
+                v.label_styled("Spending", st_muted(mut v, look))
             }
         }
         v.canvas("c", ui.Size { w: w, h: 170.0 }) { mut c, _ =>
-            paint_cashflow(mut c, rows, w, 170.0, dark)
+            paint_cashflow(mut c, rows, w, 170.0, look)
         }
-        v.label_styled(caption, st_muted(mut v, dark))
+        v.label_styled(caption, st_muted(mut v, look))
     }
 }
 
-fn draw_taxes_chart(s: State, mut v: ui.View<Msg>, dark: bool, w: f32) {
+fn draw_taxes_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let rows = s.projection.rows
     let peak: i64 = 0
@@ -259,13 +259,13 @@ fn draw_taxes_chart(s: State, mut v: ui.View<Msg>, dark: bool, w: f32) {
     let aca_note = if aca_life > 0 { " · ACA credits ${planner.core.format_compact(aca_life, sym)} reduce net tax".clone() } else { "".clone() }
     let claw_note = if claw_life > 0 { " · OAS clawback (recovery tax) ${planner.core.format_compact(claw_life, sym)}".clone() } else { "".clone() }
     let caption = "Peak ${planner.core.format_compact(peak, sym)} · total tax per year (nominal)${aca_note}${claw_note}"
-    let st = st_card(mut v, dark)
+    let st = st_card(mut v, look)
     v.col("chart_tax", ui.Box { style: st, gap: 6.0 }) { mut v =>
-        v.label_styled("Taxes by year", st_h2(mut v, dark))
+        v.label_styled("Taxes by year", st_h2(mut v, look))
         v.canvas("c", ui.Size { w: w, h: 150.0 }) { mut c, _ =>
-            paint_taxes(mut c, rows, w, 150.0, dark)
+            paint_taxes(mut c, rows, w, 150.0, look)
         }
-        v.label_styled(caption, st_muted(mut v, dark))
+        v.label_styled(caption, st_muted(mut v, look))
     }
 }
 
@@ -311,8 +311,8 @@ fn plot_y(base: f32, top: f32, v: i64, maxv: i64) -> f32 {
     base - (base - top) * clamped
 }
 
-fn paint_portfolio(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32, h: f32, dark: bool) {
-    let t = theme_of(dark)
+fn paint_portfolio(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32, h: f32, look: Look) {
+    let t = theme_of(look)
     let left = 6.0
     let right = w - 6.0
     let top = 10.0
@@ -321,7 +321,7 @@ fn paint_portfolio(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32
     for r in rows { if r.total_balance_cents > maxv { maxv = r.total_balance_cents } }
     let idxs = sample_indices(rows.len())
     let k = idxs.len()
-    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(dark) }
+    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(look) }
     c.line(ui.canvas.Pt.new(left, base), ui.canvas.Pt.new(right, base), grid)
     c.line(ui.canvas.Pt.new(left, top), ui.canvas.Pt.new(right, top), grid)
     if k == 0u64 { return }
@@ -347,7 +347,7 @@ fn paint_portfolio(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32
     let total_accts = rows[idxs[0u64]].accounts.len()
     let shown: u64 = if total_accts < 3u64 { total_accts } else { 3u64 }
     for a in 0..shown {
-        let ink = series_color(dark, a + 1u64)
+        let ink = series_color(look, a + 1u64)
         let sty = ui.canvas.StrokeStyle { width: 1.5, ink }
         for j in 0..(k - 1u64) {
             let x0 = plot_x(left, right, j, k)
@@ -367,7 +367,7 @@ fn paint_portfolio(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32
         c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), total_sty)
     }
     // Retirement marker: first sampled point that is no longer accumulating.
-    let marker = warn_color(dark).with_alpha(0.7)
+    let marker = warn_color(look).with_alpha(0.7)
     let msty = ui.canvas.StrokeStyle { width: 1.0, ink: marker }
     for j in 0..k {
         if !(rows[idxs[j]].phase is .Accumulation) {
@@ -378,8 +378,8 @@ fn paint_portfolio(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32
     }
 }
 
-fn paint_cashflow(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32, h: f32, dark: bool) {
-    let t = theme_of(dark)
+fn paint_cashflow(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32, h: f32, look: Look) {
+    let t = theme_of(look)
     let left = 6.0
     let right = w - 6.0
     let top = 8.0
@@ -391,11 +391,11 @@ fn paint_cashflow(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32,
     }
     let idxs = sample_indices(rows.len())
     let k = idxs.len()
-    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(dark) }
+    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(look) }
     c.line(ui.canvas.Pt.new(left, base), ui.canvas.Pt.new(right, base), grid)
     if k == 0u64 { return }
-    let inc_sty = ui.canvas.StrokeStyle { width: 3.0, ink: info_color(dark) }
-    let exp_sty = ui.canvas.StrokeStyle { width: 3.0, ink: series_color(dark, 2u64) }
+    let inc_sty = ui.canvas.StrokeStyle { width: 3.0, ink: info_color(look) }
+    let exp_sty = ui.canvas.StrokeStyle { width: 3.0, ink: series_color(look, 2u64) }
     for j in 0..k {
         let x = plot_x(left, right, j, k)
         let r = rows[idxs[j]]
@@ -410,8 +410,8 @@ fn paint_cashflow(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32,
     }
 }
 
-fn paint_taxes(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32, h: f32, dark: bool) {
-    let t = theme_of(dark)
+fn paint_taxes(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32, h: f32, look: Look) {
+    let t = theme_of(look)
     let left = 6.0
     let right = w - 6.0
     let top = 8.0
@@ -420,10 +420,10 @@ fn paint_taxes(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32, h:
     for r in rows { if r.taxes.total_tax_cents > maxv { maxv = r.taxes.total_tax_cents } }
     let idxs = sample_indices(rows.len())
     let k = idxs.len()
-    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(dark) }
+    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(look) }
     c.line(ui.canvas.Pt.new(left, base), ui.canvas.Pt.new(right, base), grid)
     if k == 0u64 { return }
-    let bar_sty = ui.canvas.StrokeStyle { width: 3.0, ink: series_color(dark, 4u64) }
+    let bar_sty = ui.canvas.StrokeStyle { width: 3.0, ink: series_color(look, 4u64) }
     for j in 0..k {
         let x = plot_x(left, right, j, k)
         let v = rows[idxs[j]].taxes.total_tax_cents
@@ -457,16 +457,16 @@ fn phase_text(p: planner.core.Phase) -> str {
     match p { .Accumulation => "Accumulate", .Retirement => "Retired", .Bankrupt => "Shortfall" }
 }
 
-fn draw_year_table(s: State, mut v: ui.View<Msg>, dark: bool) {
+fn draw_year_table(s: State, mut v: ui.View<Msg>, look: Look) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let rows = s.projection.rows
-    let st = st_card(mut v, dark)
+    let st = st_card(mut v, look)
     v.col("table_card", ui.Box { style: st, gap: 8.0 }) { mut v =>
-        v.label_styled("Year-by-year projection", st_h2(mut v, dark))
-        let head_st = st_table_head(mut v, dark)
+        v.label_styled("Year-by-year projection", st_h2(mut v, look))
+        let head_st = st_table_head(mut v, look)
         v.row("th", ui.Box { style: head_st, h: .Hug, gap: 4.0 }) { mut v =>
-            let hl = st_caption(mut v, dark)
-            let hr = st_num_header(mut v, dark)
+            let hl = st_caption(mut v, look)
+            let hr = st_num_header(mut v, look)
             tcell(mut v, "year", "Year", COL_YEAR, hl)
             tcell(mut v, "age", "Age", COL_AGE, hr)
             tcell(mut v, "phase", "Phase", COL_PHASE, hl)
@@ -482,10 +482,10 @@ fn draw_year_table(s: State, mut v: ui.View<Msg>, dark: bool) {
         }
         v.scroll("rows", ui.Box { h: .Fixed { pt: 320.0 }, gap: 0.0 }) { mut v =>
             for i in 0..rows.len() {
-                let body = st_body(mut v, dark)
-                let num = st_num(mut v, dark)
-                let num_danger = st_num_danger(mut v, dark)
-                let row_st = st_zebra(mut v, dark, i)
+                let body = st_body(mut v, look)
+                let num = st_num(mut v, look)
+                let num_danger = st_num_danger(mut v, look)
+                let row_st = st_zebra(mut v, look, i)
                 v.row_ix(i, ui.Box { style: row_st, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                     tcell(mut v, "year", "${rows[i].year}", COL_YEAR, body)
                     tcell(mut v, "age", "${rows[i].age}", COL_AGE, num)
@@ -505,81 +505,81 @@ fn draw_year_table(s: State, mut v: ui.View<Msg>, dark: bool) {
             }
         }
         let totals = "Totals: contributions ${planner.core.format_compact(s.metrics.lifetime_contributions_cents, sym)} · withdrawals ${planner.core.format_compact(s.metrics.lifetime_withdrawals_cents, sym)} · growth ${planner.core.format_compact(s.metrics.lifetime_growth_cents, sym)} · taxes ${planner.core.format_compact(s.metrics.lifelong_taxes_cents, sym)}"
-        v.label_styled(totals, st_muted(mut v, dark))
+        v.label_styled(totals, st_muted(mut v, look))
     }
 }
 
 // ---- methodology & help -----------------------------------------------------------------------
 
-fn para(mut v: ui.View<Msg>, key: str, text: str, dark: bool) {
-    v.text(key, text, st_body(mut v, dark))
+fn para(mut v: ui.View<Msg>, key: str, text: str, look: Look) {
+    v.text(key, text, st_body(mut v, look))
 }
 
-fn bullet(mut v: ui.View<Msg>, key: str, text: str, dark: bool) {
-    v.text(key, "•  ${text}", st_body(mut v, dark))
+fn bullet(mut v: ui.View<Msg>, key: str, text: str, look: Look) {
+    v.text(key, "•  ${text}", st_body(mut v, look))
 }
 
-pub fn draw_methodology_tab(s: State, mut v: ui.View<Msg>, dark: bool) {
-    let st = st_card(mut v, dark)
+pub fn draw_methodology_tab(s: State, mut v: ui.View<Msg>, look: Look) {
+    let st = st_card(mut v, look)
     let sym = planner.core.currency_symbol(s.plan.country)
     let ctx = s.projection.context
     v.scroll("meth_scroll", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
         v.col("meth", ui.Box { style: st, gap: 8.0 }) { mut v =>
-            v.label_styled("Methodology", st_title(mut v, dark))
-            para(mut v, "m0", "BloodLoss simulates your plan month by month on a calendar ledger and settles taxes once per tax year (January to December). Every amount is stored in integer cents and every rate as a decimal fraction.", dark)
-            v.label_styled("How a projection runs", st_h2(mut v, dark))
-            bullet(mut v, "m1", "Each account grows with the market assumptions for its allocation: bonds earn the bond return, the remainder earns the stock return, and Savings accounts earn the cash return. A per-account return override replaces the blended return.", dark)
-            bullet(mut v, "m2", "Contributions follow your rules in rank order. A fixed amount is contributed in monthly increments, a percent-of-surplus rule takes that share of what is left after earlier rules, and an employer formula adds its flat share plus its match tiers (capped when you set a cap).", dark)
-            bullet(mut v, "m3", "In retirement, withdrawals follow the engine's withdrawal order; Social Security, pensions and other income streams pay from their start time points, growing or staying flat according to the inflation switch.", dark)
-            bullet(mut v, "m4", "Spending is either a withdrawal rate applied to the portfolio at retirement, or an annual amount in today's dollars (with optional age-based steps) grossed up for tax.", dark)
-            bullet(mut v, "m4b", "Simulation mode (Tax & simulation) picks the engine entry point: Fixed returns runs one deterministic path; Stochastic runs seeded trial 0; Monte Carlo runs project_many over the plan's runs and seed and shows probability of success, P10–P90 balance bands and a yearly band table. Historical backtest modes are rejected with a message instead of simulated.", dark)
-            bullet(mut v, "m5", "Early-withdrawal penalties, RMDs and contribution limits come from the year-versioned rule tables of the plan's country: planner.us (United States federal) or planner.ca (Canadian federal + the member's province, RRSP/RRIF minimums, CPP/OAS); every tax year cites its source year.", dark)
-            v.label_styled("Dollars and rates", st_h2(mut v, dark))
-            bullet(mut v, "m6", "The ledger is nominal: figures include inflation. Headline cards show compact nominal values; the currency symbol is ${sym}.", dark)
-            bullet(mut v, "m7", "Rates you type are percentages: 4.5 means 4.5%. Bond share is a percentage 0–100; the rest is stocks.", dark)
-            v.label_styled("How each headline is derived", st_h2(mut v, dark))
-            bullet(mut v, "mf1", "Portfolio at retirement = sum of enabled account balances at the start of the calendar year retirement begins (end of the last accumulation year; the opening portfolio when retirement starts with the plan).", dark)
-            bullet(mut v, "mf2", "Lasts to / success: a plan succeeds when it reaches the retirement age and has no spending shortfall in any year; zero final balance after a full spend-down is still a success. Runs short reports the age a year ends with total balance ≤ 0 and a shortfall > 0.", dark)
-            bullet(mut v, "mf3", "Retirement spending = mean of the spending targets accrued in retirement years (withdrawal rate × portfolio at retirement, or the annual amount, then inflated; plus any age-based steps).", dark)
-            bullet(mut v, "mf4", "Lifetime taxes = sum over tax years of federal + capital gains + NIIT + state/provincial + payroll + penalties.", dark)
-            bullet(mut v, "mf5", "Monte Carlo: probability of success = successful runs ÷ runs; chance of bankruptcy = runs that went Bankrupt in any year ÷ runs; final balances are percentiles across runs (Pn = index ⌊n/100 × runs⌋ of the ascending values).", dark)
-            v.label_styled("Build constants", st_h2(mut v, dark))
+            v.label_styled("Methodology", st_title(mut v, look))
+            para(mut v, "m0", "BloodLoss simulates your plan month by month on a calendar ledger and settles taxes once per tax year (January to December). Every amount is stored in integer cents and every rate as a decimal fraction.", look)
+            v.label_styled("How a projection runs", st_h2(mut v, look))
+            bullet(mut v, "m1", "Each account grows with the market assumptions for its allocation: bonds earn the bond return, the remainder earns the stock return, and Savings accounts earn the cash return. A per-account return override replaces the blended return.", look)
+            bullet(mut v, "m2", "Contributions follow your rules in rank order. A fixed amount is contributed in monthly increments, a percent-of-surplus rule takes that share of what is left after earlier rules, and an employer formula adds its flat share plus its match tiers (capped when you set a cap).", look)
+            bullet(mut v, "m3", "In retirement, withdrawals follow the engine's withdrawal order; Social Security, pensions and other income streams pay from their start time points, growing or staying flat according to the inflation switch.", look)
+            bullet(mut v, "m4", "Spending is either a withdrawal rate applied to the portfolio at retirement, or an annual amount in today's dollars (with optional age-based steps) grossed up for tax.", look)
+            bullet(mut v, "m4b", "Simulation mode (Tax & simulation) picks the engine entry point: Fixed returns runs one deterministic path; Stochastic runs seeded trial 0; Monte Carlo runs project_many over the plan's runs and seed and shows probability of success, P10–P90 balance bands and a yearly band table. Historical backtest modes are rejected with a message instead of simulated.", look)
+            bullet(mut v, "m5", "Early-withdrawal penalties, RMDs and contribution limits come from the year-versioned rule tables of the plan's country: planner.us (United States federal) or planner.ca (Canadian federal + the member's province, RRSP/RRIF minimums, CPP/OAS); every tax year cites its source year.", look)
+            v.label_styled("Dollars and rates", st_h2(mut v, look))
+            bullet(mut v, "m6", "The ledger is nominal: figures include inflation. Headline cards show compact nominal values; the currency symbol is ${sym}.", look)
+            bullet(mut v, "m7", "Rates you type are percentages: 4.5 means 4.5%. Bond share is a percentage 0–100; the rest is stocks.", look)
+            v.label_styled("How each headline is derived", st_h2(mut v, look))
+            bullet(mut v, "mf1", "Portfolio at retirement = sum of enabled account balances at the start of the calendar year retirement begins (end of the last accumulation year; the opening portfolio when retirement starts with the plan).", look)
+            bullet(mut v, "mf2", "Lasts to / success: a plan succeeds when it reaches the retirement age and has no spending shortfall in any year; zero final balance after a full spend-down is still a success. Runs short reports the age a year ends with total balance ≤ 0 and a shortfall > 0.", look)
+            bullet(mut v, "mf3", "Retirement spending = mean of the spending targets accrued in retirement years (withdrawal rate × portfolio at retirement, or the annual amount, then inflated; plus any age-based steps).", look)
+            bullet(mut v, "mf4", "Lifetime taxes = sum over tax years of federal + capital gains + NIIT + state/provincial + payroll + penalties.", look)
+            bullet(mut v, "mf5", "Monte Carlo: probability of success = successful runs ÷ runs; chance of bankruptcy = runs that went Bankrupt in any year ÷ runs; final balances are percentiles across runs (Pn = index ⌊n/100 × runs⌋ of the ascending values).", look)
+            v.label_styled("Build constants", st_h2(mut v, look))
             let constants = "Engine ${planner.engine.engine_version()} · US rules ${planner.us.rules_id()} · CA rules ${planner.ca.rules_id()} · default return scenario spread ±${planner.core.format_rate(planner.engine.DEFAULT_SCENARIO_SPREAD, 1)} pts"
-            para(mut v, "mf6", constants, dark)
-            v.label_styled("This run", st_h2(mut v, dark))
+            para(mut v, "mf6", constants, look)
+            v.label_styled("This run", st_h2(mut v, look))
             let runline = if s.has_projection {
                 "Years ${ctx.start_year}–${ctx.end_year} · ages ${ctx.start_age}–${ctx.end_age} · retirement age ${ctx.retirement_age} · rules \"${ctx.rules_id}\" · engine ${planner.engine.engine_version()}"
             } else {
                 "No projection yet · engine ${planner.engine.engine_version()}"
             }
-            para(mut v, "m8", runline, dark)
-            para(mut v, "m9", "Headline cards and totals come from planner.engine.analyze(plan, projection); the Plan check list comes from planner.core.validate(plan). The UI adds up no financial figures of its own.", dark)
-            para(mut v, "m10", "Not modelled in this build: historical return data, estate and gift tax, AMT, and state-by-state tax detail beyond the flat state rate (Canadian plans use the member's province).", dark)
+            para(mut v, "m8", runline, look)
+            para(mut v, "m9", "Headline cards and totals come from planner.engine.analyze(plan, projection); the Plan check list comes from planner.core.validate(plan). The UI adds up no financial figures of its own.", look)
+            para(mut v, "m10", "Not modelled in this build: historical return data, estate and gift tax, AMT, and state-by-state tax detail beyond the flat state rate (Canadian plans use the member's province).", look)
         }
     }
 }
 
-pub fn draw_help_tab(s: State, mut v: ui.View<Msg>, dark: bool) {
-    let st = st_card(mut v, dark)
+pub fn draw_help_tab(s: State, mut v: ui.View<Msg>, look: Look) {
+    let st = st_card(mut v, look)
     v.scroll("help_scroll", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
         v.col("help", ui.Box { style: st, gap: 8.0 }) { mut v =>
-            v.label_styled("Help", st_title(mut v, dark))
-            v.label_styled("Getting started", st_h2(mut v, dark))
-            bullet(mut v, "h1", "The demo plan loads on start. Load demo restores it; Reset starts an empty single-member plan.", dark)
-            bullet(mut v, "h2", "The Plan tab has inputs on the left and headline results on the right. Click a section header to expand or collapse it; use Add … and Remove to change list rows.", dark)
-            bullet(mut v, "h3", "The Results tab shows the metric cards, portfolio, income-vs-spending and tax charts, and the year-by-year table. With simulation mode Stochastic it shows one seeded trial; with Monte Carlo it shows probability of success, chance of bankruptcy, a P10–P90 band chart and the yearly band table.", dark)
-            bullet(mut v, "h4", "Save writes the whole plan as pretty JSON atomically (desktop app: ~/bloodloss-plan.json). Load reads the file, shows an import preview (name, country, counts, primary age), and only replaces the plan when you press Replace plan.", dark)
-            bullet(mut v, "h4b", "Files larger than 1 MB, malformed JSON and plans from a newer schema version are rejected with a message; older schema versions are upgraded on load. The browser build keeps the plan in memory for the session only.", dark)
-            v.label_styled("Field formats", st_h2(mut v, dark))
-            bullet(mut v, "h5", "Dollar amounts: 25000, 25,000 or 25k. Blank optional amounts mean \"not set\".", dark)
-            bullet(mut v, "h6", "Percentages: type 4.5 for 4.5%. Bond share: 0 to 100.", dark)
-            bullet(mut v, "h7", "Time points: Start, Retirement, LifeExpectancy, \"Age 67\" or \"Date 2030-01\". An end left blank means lifelong.", dark)
-            bullet(mut v, "h8", "Contribution rules: pick the account and the amount rule (fixed annual amount, percent of remaining surplus, or unlimited). Link a rule to income by its 1-based index (leave blank for none).", dark)
-            bullet(mut v, "h9", "Invalid entries show a message under the field and leave the stored value unchanged; the top bar counts open issues.", dark)
-            v.label_styled("Notes", st_h2(mut v, dark))
-            bullet(mut v, "h10", "Projects are for planning and education only — not tax, legal or investment advice.", dark)
-            bullet(mut v, "h11", "The browser build has no file save/load and no local persistence; nothing leaves your machine either way.", dark)
-            bullet(mut v, "h12", "Country (Profile & timeline) switches tax rules: United States (planner.us) or Canada (planner.ca; set the member's province, CPP and OAS). Account types follow the country — Plan check flags mismatches.", dark)
+            v.label_styled("Help", st_title(mut v, look))
+            v.label_styled("Getting started", st_h2(mut v, look))
+            bullet(mut v, "h1", "The demo plan loads on start. Load demo restores it; Reset starts an empty single-member plan.", look)
+            bullet(mut v, "h2", "The Plan tab has inputs on the left and headline results on the right. Click a section header to expand or collapse it; use Add … and Remove to change list rows.", look)
+            bullet(mut v, "h3", "The Results tab shows the metric cards, portfolio, income-vs-spending and tax charts, and the year-by-year table. With simulation mode Stochastic it shows one seeded trial; with Monte Carlo it shows probability of success, chance of bankruptcy, a P10–P90 band chart and the yearly band table.", look)
+            bullet(mut v, "h4", "Save writes the whole plan as pretty JSON atomically (desktop app: ~/bloodloss-plan.json). Load reads the file, shows an import preview (name, country, counts, primary age), and only replaces the plan when you press Replace plan.", look)
+            bullet(mut v, "h4b", "Files larger than 1 MB, malformed JSON and plans from a newer schema version are rejected with a message; older schema versions are upgraded on load. The browser build keeps the plan in memory for the session only.", look)
+            v.label_styled("Field formats", st_h2(mut v, look))
+            bullet(mut v, "h5", "Dollar amounts: 25000, 25,000 or 25k. Blank optional amounts mean \"not set\".", look)
+            bullet(mut v, "h6", "Percentages: type 4.5 for 4.5%. Bond share: 0 to 100.", look)
+            bullet(mut v, "h7", "Time points: Start, Retirement, LifeExpectancy, \"Age 67\" or \"Date 2030-01\". An end left blank means lifelong.", look)
+            bullet(mut v, "h8", "Contribution rules: pick the account and the amount rule (fixed annual amount, percent of remaining surplus, or unlimited). Link a rule to income by its 1-based index (leave blank for none).", look)
+            bullet(mut v, "h9", "Invalid entries show a message under the field and leave the stored value unchanged; the top bar counts open issues.", look)
+            v.label_styled("Notes", st_h2(mut v, look))
+            bullet(mut v, "h10", "Projects are for planning and education only — not tax, legal or investment advice.", look)
+            bullet(mut v, "h11", "The browser build has no file save/load and no local persistence; nothing leaves your machine either way.", look)
+            bullet(mut v, "h12", "Country (Profile & timeline) switches tax rules: United States (planner.us) or Canada (planner.ca; set the member's province, CPP and OAS). Account types follow the country — Plan check flags mismatches.", look)
         }
     }
 }
@@ -618,11 +618,11 @@ fn sorted_trial_order(mc: planner.core.MultiSummary, key: u64, desc: bool) -> Ve
     move order
 }
 
-fn draw_mc_residual_note(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, dark: bool) {
+fn draw_mc_residual_note(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, look: Look) {
     if mc.runs_with_tax_residual == 0u32 { return }
     let sym = planner.core.currency_symbol(s.plan.country)
     let line = "${mc.runs_with_tax_residual} of ${mc.runs} runs settled with unpaid tax beyond the $1 tolerance (largest ${planner.core.format_money(mc.max_tax_residual_cents, sym)})."
-    v.label_styled(line, st_warn(mut v, dark))
+    v.label_styled(line, st_warn(mut v, look))
 }
 
 const TRIAL_SHOWN_MAX: u64 = 60
@@ -636,27 +636,27 @@ const TY_RESULT: f32 = 96.0
 
 /// FR-134: the "All simulations" table — sortable per-trial rows; clicking a row (or one of the
 /// P10/P50/P90 run buttons) opens that trial's single path.
-fn draw_mc_trials(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+fn draw_mc_trials(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
     let sym = planner.core.currency_symbol(s.plan.country)
-    let st = st_card(mut v, dark)
+    let st = st_card(mut v, look)
     let order = sorted_trial_order(mc, s.trial_sort, s.trial_desc)
     let total = order.len()
     let shown = if total > TRIAL_SHOWN_MAX { TRIAL_SHOWN_MAX } else { total }
     let sort_labels: [str; 5] = ["Final balance", "Lifetime taxes", "Bankruptcy age", "Mean return", "Early return"]
     v.col("mc_trials", ui.Box { style: st, gap: 6.0 }) { mut v =>
-        v.label_styled("All simulations (${mc.runs} runs)", st_h2(mut v, dark))
+        v.label_styled("All simulations (${mc.runs} runs)", st_h2(mut v, look))
         v.row("controls", ui.Box { h: .Hug, gap: 12.0, align: .End }) { mut v =>
-            choice_tabs(mut v, "sort", "Sort runs by", sort_labels, s.trial_sort, dark, tk, |ix| Msg.TrialSort(ix))
-            ui_button(mut v, "dir", if s.trial_desc { "High to low" } else { "Low to high" }, .Ghost, .Sm, dark, Msg.TrialDir)
+            choice_tabs(mut v, "sort", "Sort runs by", sort_labels, s.trial_sort, look, tk, |ix| Msg.TrialSort(ix))
+            ui_button(mut v, "dir", if s.trial_desc { "High to low" } else { "Low to high" }, .Ghost, .Sm, look, Msg.TrialDir)
             v.space()
-            ui_button(mut v, "p10", "P10 run #${mc.p10_final_trial}", .Secondary, .Sm, dark, Msg.DrillPercentile(0u64))
-            ui_button(mut v, "p50", "P50 run #${mc.p50_final_trial}", .Secondary, .Sm, dark, Msg.DrillPercentile(1u64))
-            ui_button(mut v, "p90", "P90 run #${mc.p90_final_trial}", .Secondary, .Sm, dark, Msg.DrillPercentile(2u64))
+            ui_button(mut v, "p10", "P10 run #${mc.p10_final_trial}", .Secondary, .Sm, look, Msg.DrillPercentile(0u64))
+            ui_button(mut v, "p50", "P50 run #${mc.p50_final_trial}", .Secondary, .Sm, look, Msg.DrillPercentile(1u64))
+            ui_button(mut v, "p90", "P90 run #${mc.p90_final_trial}", .Secondary, .Sm, look, Msg.DrillPercentile(2u64))
         }
-        let head_st = st_table_head(mut v, dark)
+        let head_st = st_table_head(mut v, look)
         v.row("th", ui.Box { style: head_st, h: .Hug, gap: 4.0 }) { mut v =>
-            let hs = st_num_header(mut v, dark)
-            let hl = st_caption(mut v, dark)
+            let hs = st_num_header(mut v, look)
+            let hl = st_caption(mut v, look)
             tcell(mut v, "run", "Run", TY_NUM, hs)
             tcell(mut v, "final", "Final balance", TY_FINAL, hs)
             tcell(mut v, "taxes", "Lifetime taxes", TY_TAXES, hs)
@@ -669,11 +669,11 @@ fn draw_mc_trials(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, 
             for i in 0..shown {
                 let tix = order[i]
                 let ts = mc.trials[tix.to_u64()]
-                let num = st_num(mut v, dark)
+                let num = st_num(mut v, look)
                 let bank_age = if ts.bankruptcy_age > 0u8 { "${ts.bankruptcy_age}" } else { "-".clone() }
                 let res = if ts.success { "Success".clone() } else { "Shortfall".clone() }
-                let res_st = if ts.success { st_ok(mut v, dark) } else { st_danger(mut v, dark) }
-                let row_st = st_row_click(mut v, dark, i)
+                let res_st = if ts.success { st_ok(mut v, look) } else { st_danger(mut v, look) }
+                let row_st = st_row_click(mut v, look, i)
                 v.row_ix(i, ui.Box { style: row_st, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                     v.on_click(Msg.DrillTrial(tix))
                     tcell(mut v, "run", "#${tix}", TY_NUM, num)
@@ -686,7 +686,7 @@ fn draw_mc_trials(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, 
                 }
             }
         }
-        v.label_styled("Showing ${shown} of ${total} runs — click a row to open that run's path; the P10/P50/P90 buttons open the runs behind the final-balance percentiles.", st_muted(mut v, dark))
+        v.label_styled("Showing ${shown} of ${total} runs — click a row to open that run's path; the P10/P50/P90 buttons open the runs behind the final-balance percentiles.", st_muted(mut v, look))
     }
 }
 
@@ -705,7 +705,7 @@ pub fn pct_text(p: f64) -> str {
 
 /// Monte Carlo headline cards: probability of success, bankruptcy chance, median final balance,
 /// mean lifetime taxes. Numbers come straight from `planner.core.MultiSummary`.
-pub fn draw_mc_cards(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, dark: bool) {
+pub fn draw_mc_cards(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, look: Look) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let ps = mc.probability_of_success
     let cb = mc.chance_of_bankruptcy
@@ -715,47 +715,47 @@ pub fn draw_mc_cards(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg
     let sub_bank = if cb > 0.0 { "bankruptcy age ${mc.min_bankruptcy_age}–${mc.max_bankruptcy_age}" } else { "no run ran out of money".clone() }
     let sub_final = "P10 ${planner.core.format_compact(mc.p10_final_balance_cents, sym)} · P90 ${planner.core.format_compact(mc.p90_final_balance_cents, sym)}"
     let sub_tax = "mean at retirement ${planner.core.format_compact(mc.mean_portfolio_at_retirement_cents, sym)}"
-    v.label_styled("Click a card for its formula and derivation", st_muted(mut v, dark))
+    v.label_styled("Click a card for its formula and derivation", st_muted(mut v, look))
     v.row("mc_cards", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-        metric_card(mut v, "c_prob", "Probability of success", pct_text(ps), sub_ok, tone, dark, 4u64)
-        metric_card(mut v, "c_bank", "Chance of bankruptcy", pct_text(cb), sub_bank, tone_b, dark, 5u64)
-        metric_card(mut v, "c_final", "Median final balance", planner.core.format_compact(mc.median_final_balance_cents, sym), sub_final, 0u64, dark, 6u64)
-        metric_card(mut v, "c_tax", "Mean lifetime taxes", planner.core.format_compact(mc.mean_lifetime_taxes_cents, sym), sub_tax, 0u64, dark, 7u64)
+        metric_card(mut v, "c_prob", "Probability of success", pct_text(ps), sub_ok, tone, look, 4u64)
+        metric_card(mut v, "c_bank", "Chance of bankruptcy", pct_text(cb), sub_bank, tone_b, look, 5u64)
+        metric_card(mut v, "c_final", "Median final balance", planner.core.format_compact(mc.median_final_balance_cents, sym), sub_final, 0u64, look, 6u64)
+        metric_card(mut v, "c_tax", "Mean lifetime taxes", planner.core.format_compact(mc.mean_lifetime_taxes_cents, sym), sub_tax, 0u64, look, 7u64)
     }
 }
 
 /// Fan chart: P10–P90 band filled, P10/P90 thin lines, P50 median line.
-fn draw_mc_fan(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, dark: bool, w: f32) {
+fn draw_mc_fan(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, look: Look, w: f32) {
     let yrs = mc.years
     if yrs.len() == 0u64 { return }
     let sym = planner.core.currency_symbol(s.plan.country)
     let peak: i64 = 0
     for y in yrs { if y.p90_balance_cents > peak { peak = y.p90_balance_cents } }
-    let band = accent_color(dark)
-    let med = accent_hover(dark)
+    let band = accent_color(look)
+    let med = accent_hover(look)
     let caption = "Peak P90 ${planner.core.format_compact(peak, sym)} · P50 final ${planner.core.format_compact(mc.median_final_balance_cents, sym)} · ${mc.runs} runs, seed ${mc.seed} · ages ${mc.start_age}–${mc.end_age} · ${mc_region(mc)} · rules ${mc.rules_id}"
-    let st = st_card(mut v, dark)
+    let st = st_card(mut v, look)
     v.col("mc_fan", ui.Box { style: st, gap: 6.0 }) { mut v =>
-        v.label_styled("Portfolio balance — Monte Carlo bands", st_h2(mut v, dark))
+        v.label_styled("Portfolio balance — Monte Carlo bands", st_h2(mut v, look))
         v.row("legend", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
             v.row("lp", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                 v.rect("dot", ui.Box { style: st_dot(mut v, band), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
-                v.label_styled("P10–P90 band", st_muted(mut v, dark))
+                v.label_styled("P10–P90 band", st_muted(mut v, look))
             }
             v.row("lm", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                 v.rect("dot", ui.Box { style: st_dot(mut v, med), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
-                v.label_styled("P50 median", st_muted(mut v, dark))
+                v.label_styled("P50 median", st_muted(mut v, look))
             }
         }
         v.canvas("c", ui.Size { w: w, h: 190.0 }) { mut c, _ =>
-            paint_mc_fan(mut c, mc, w, 190.0, dark)
+            paint_mc_fan(mut c, mc, w, 190.0, look)
         }
-        v.label_styled(caption, st_muted(mut v, dark))
+        v.label_styled(caption, st_muted(mut v, look))
     }
 }
 
-fn paint_mc_fan(mut c: ui.canvas.Ctx, mc: planner.core.MultiSummary, w: f32, h: f32, dark: bool) {
-    let t = theme_of(dark)
+fn paint_mc_fan(mut c: ui.canvas.Ctx, mc: planner.core.MultiSummary, w: f32, h: f32, look: Look) {
+    let t = theme_of(look)
     let left = 6.0
     let right = w - 6.0
     let top = 10.0
@@ -765,12 +765,12 @@ fn paint_mc_fan(mut c: ui.canvas.Ctx, mc: planner.core.MultiSummary, w: f32, h: 
     for y in yrs { if y.p90_balance_cents > maxv { maxv = y.p90_balance_cents } }
     let idxs = sample_indices(yrs.len())
     let k = idxs.len()
-    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(dark) }
+    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(look) }
     c.line(ui.canvas.Pt.new(left, base), ui.canvas.Pt.new(right, base), grid)
     c.line(ui.canvas.Pt.new(left, top), ui.canvas.Pt.new(right, top), grid)
     if k == 0u64 { return }
-    let band = accent_color(dark).with_alpha(if dark { 0.24 } else { 0.18 })
-    let edge = ui.canvas.StrokeStyle { width: 1.0, ink: accent_color(dark).with_alpha(0.65) }
+    let band = accent_color(look).with_alpha(if look.dark { 0.24 } else { 0.18 })
+    let edge = ui.canvas.StrokeStyle { width: 1.0, ink: accent_color(look).with_alpha(0.65) }
     if k >= 2u64 {
         for j in 0..(k - 1u64) {
             let x0 = plot_x(left, right, j, k)
@@ -785,7 +785,7 @@ fn paint_mc_fan(mut c: ui.canvas.Ctx, mc: planner.core.MultiSummary, w: f32, h: 
             c.line(ui.canvas.Pt.new(x0, lo0), ui.canvas.Pt.new(x1, lo1), edge)
         }
     }
-    let med = ui.canvas.StrokeStyle { width: 2.0, ink: accent_hover(dark) }
+    let med = ui.canvas.StrokeStyle { width: 2.0, ink: accent_hover(look) }
     if k == 1u64 {
         let x = (left + right) * 0.5
         let y = plot_y(base, top, yrs[idxs[0u64]].p50_balance_cents, maxv)
@@ -811,16 +811,16 @@ const MC_TAX: f32 = 90.0
 const MC_RET: f32 = 72.0
 const MC_BANK: f32 = 82.0
 
-fn draw_mc_table(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, dark: bool) {
+fn draw_mc_table(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, look: Look) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let yrs = mc.years
-    let st = st_card(mut v, dark)
+    let st = st_card(mut v, look)
     v.col("mc_table", ui.Box { style: st, gap: 8.0 }) { mut v =>
-        v.label_styled("Monte Carlo — yearly bands (${mc.runs} runs)", st_h2(mut v, dark))
-        let head_st = st_table_head(mut v, dark)
+        v.label_styled("Monte Carlo — yearly bands (${mc.runs} runs)", st_h2(mut v, look))
+        let head_st = st_table_head(mut v, look)
         v.row("th", ui.Box { style: head_st, h: .Hug, gap: 4.0 }) { mut v =>
-            let hl = st_caption(mut v, dark)
-            let hr = st_num_header(mut v, dark)
+            let hl = st_caption(mut v, look)
+            let hr = st_num_header(mut v, look)
             tcell(mut v, "year", "Year", MC_YEAR, hl)
             tcell(mut v, "age", "Age", MC_AGE, hr)
             tcell(mut v, "mean", "Mean balance", MC_MEAN, hr)
@@ -833,11 +833,11 @@ fn draw_mc_table(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, d
         }
         v.scroll("mc_rows", ui.Box { h: .Fixed { pt: 300.0 }, gap: 0.0 }) { mut v =>
             for i in 0..yrs.len() {
-                let body = st_body(mut v, dark)
-                let num = st_num(mut v, dark)
-                let num_danger = st_num_danger(mut v, dark)
-                let num_warn = st_num_warn(mut v, dark)
-                let row_st = st_zebra(mut v, dark, i)
+                let body = st_body(mut v, look)
+                let num = st_num(mut v, look)
+                let num_danger = st_num_danger(mut v, look)
+                let num_warn = st_num_warn(mut v, look)
+                let row_st = st_zebra(mut v, look, i)
                 let bk = yrs[i].prob_bankrupt
                 v.row_ix(i, ui.Box { style: row_st, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                     tcell(mut v, "year", "${yrs[i].year}", MC_YEAR, body)
@@ -852,6 +852,6 @@ fn draw_mc_table(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, d
                 }
             }
         }
-        v.label_styled("Retired = share of runs in the retirement phase that year; Bankrupt = share that ran out of money that year. Bands are balances across runs. ${mc_region(mc)} · rules ${mc.rules_id} · retirement age ${mc.retirement_age} · seed ${mc.seed}", st_muted(mut v, dark))
+        v.label_styled("Retired = share of runs in the retirement phase that year; Bankrupt = share that ran out of money that year. Bands are balances across runs. ${mc_region(mc)} · rules ${mc.rules_id} · retirement age ${mc.retirement_age} · seed ${mc.seed}", st_muted(mut v, look))
     }
 }

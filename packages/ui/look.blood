@@ -1,10 +1,45 @@
 /// Palette and style helpers shared by the screens. Every style id is interned per frame
 /// (a `ui.StyleId` only lives for the frame that made it), so helpers take the view.
 ///
-/// BloodLoss colours: a violet primary (dark #8B5CF6 / hover #A78BFA; light #6D28D9 / hover
-/// #5B21B6) over soft violet-tinted neutrals, with green / amber / red kept distinct for
-/// ok / warn / danger. The screens draw with these styles only (no `ui.kit` theme colours).
+/// Colours live here only: a `Look` (dark/light + palette id) resolves to a `Pal` of roles.
+/// Palettes: Red (default, the classic crimson), Violet, Blue, Emerald, Amber; each keeps
+/// ok / warn / danger distinct and AA contrast for text roles.
 namespace planner.ui
+
+/// The selectable palettes; `Red` is the default.
+@derive(Copy, Eq, Show)
+pub enum PaletteId { Red, Violet, Blue, Emerald, Amber }
+
+pub const PALETTE_LABELS: [str; 5] = ["Red", "Violet", "Blue", "Emerald", "Amber"]
+
+pub fn palette_at(ix: u64) -> PaletteId {
+    match ix {
+        1u64 => .Violet
+        2u64 => .Blue
+        3u64 => .Emerald
+        4u64 => .Amber
+        _ => .Red
+    }
+}
+
+/// The look of one frame: theme (dark/light) plus the chosen palette.
+@derive(Copy, Eq, Show)
+pub struct Look {
+    pub dark: bool
+    pub pid: PaletteId
+}
+
+/// Swatch colour of a palette (its accent in the current theme) for the top-bar switcher.
+pub fn palette_swatch(pid: PaletteId, dark: bool) -> ui.Color {
+    let rgb: u32 = match pid {
+        .Red => if dark { 0xEF4444u32 } else { 0xC52B30u32 }
+        .Violet => if dark { 0x8B5CF6u32 } else { 0x6D28D9u32 }
+        .Blue => if dark { 0x3B82F6u32 } else { 0x1D4ED8u32 }
+        .Emerald => if dark { 0x10B981u32 } else { 0x047857u32 }
+        .Amber => if dark { 0xF59E0Bu32 } else { 0xB45309u32 }
+    }
+    ui.Color.from_rgb(rgb, 1.0)
+}
 
 /// The resolved palette for one frame.
 @derive(Copy)
@@ -34,67 +69,69 @@ pub struct Pal {
     pub grid: ui.Color
 }
 
-pub fn pal_of(dark: bool) -> Pal {
-    if dark {
-        let accent = ui.Color.from_rgb(0x8B5CF6u32, 1.0)
-        let text = ui.Color.from_rgb(0xF1EFFAu32, 1.0)
-        Pal {
-            dark: true
-            bg: ui.Color.from_rgb(0x14121Fu32, 1.0)
-            surface: ui.Color.from_rgb(0x1E1B2Eu32, 1.0)
-            surface2: ui.Color.from_rgb(0x262238u32, 1.0)
-            border: ui.Color.from_rgb(0x322D4Au32, 1.0)
-            text
-            muted: ui.Color.from_rgb(0xA5A0BFu32, 1.0)
-            faint: ui.Color.from_rgb(0x6F6A8Cu32, 1.0)
-            subtle: ui.Color.from_rgb(0x6F6A8Cu32, 1.0)
-            accent
-            accent_hover: ui.Color.from_rgb(0xA78BFAu32, 1.0)
-            accent_ink: ui.Color.from_rgb(0xC4B5FDu32, 1.0)
-            accent_soft: ui.Color.from_rgb(0x8B5CF6u32, 0.20)
-            btn: ui.Color.from_rgb(0x7C3AEDu32, 1.0)
-            btn_hover: ui.Color.from_rgb(0x6D28D9u32, 1.0)
-            on_accent: ui.Color.from_rgb(0xFFFFFFu32, 1.0)
-            field: ui.Color.from_rgb(0x14121Fu32, 1.0)
-            scrim: ui.Color.from_rgb(0x0A0814u32, 0.62)
-            ok: ui.Color.from_rgb(0x4ADE80u32, 1.0)
-            warn: ui.Color.from_rgb(0xFBBF24u32, 1.0)
-            danger: ui.Color.from_rgb(0xF87171u32, 1.0)
-            info: ui.Color.from_rgb(0x60A5FAu32, 1.0)
-            grid: ui.Color.over_srgb(ui.Color.from_rgb(0x14121Fu32, 1.0), text, 0.09)
+/// Builds a palette from packed sRGB values.
+fn make_pal(dark: bool, bg: u32, surface: u32, surface2: u32, border: u32, text: u32, muted: u32, faint: u32, accent: u32, hover: u32, ink: u32, soft_a: f32, btn: u32, btn_hover: u32, on_accent: u32, field: u32, ok: u32, warn: u32, danger: u32, info: u32) -> Pal {
+    let bgc = ui.Color.from_rgb(bg, 1.0)
+    let textc = ui.Color.from_rgb(text, 1.0)
+    Pal {
+        dark
+        bg: bgc
+        surface: ui.Color.from_rgb(surface, 1.0)
+        surface2: ui.Color.from_rgb(surface2, 1.0)
+        border: ui.Color.from_rgb(border, 1.0)
+        text: textc
+        muted: ui.Color.from_rgb(muted, 1.0)
+        faint: ui.Color.from_rgb(faint, 1.0)
+        subtle: ui.Color.from_rgb(faint, 1.0)
+        accent: ui.Color.from_rgb(accent, 1.0)
+        accent_hover: ui.Color.from_rgb(hover, 1.0)
+        accent_ink: ui.Color.from_rgb(ink, 1.0)
+        accent_soft: ui.Color.from_rgb(accent, soft_a)
+        btn: ui.Color.from_rgb(btn, 1.0)
+        btn_hover: ui.Color.from_rgb(btn_hover, 1.0)
+        on_accent: ui.Color.from_rgb(on_accent, 1.0)
+        field: ui.Color.from_rgb(field, 1.0)
+        scrim: ui.Color.from_rgb(0x0A0814u32, 0.62)
+        ok: ui.Color.from_rgb(ok, 1.0)
+        warn: ui.Color.from_rgb(warn, 1.0)
+        danger: ui.Color.from_rgb(danger, 1.0)
+        info: ui.Color.from_rgb(info, 1.0)
+        grid: ui.Color.over_srgb(bgc, textc, 0.09)
+    }
+}
+
+pub fn pal_of(look: Look) -> Pal {
+    match look.pid {
+        .Red => if look.dark {
+            make_pal(true, 0x141012, 0x1E1A1B, 0x262122, 0x3A2F31, 0xF7F2F2, 0xABA0A2, 0x7A6E70, 0xEF4444, 0xF87171, 0xFCA5A5, 0.20, 0xDC2626, 0xB91C1C, 0xFFFFFF, 0x141012, 0x4ADE80, 0xFBBF24, 0xFB7185, 0x60A5FA)
+        } else {
+            make_pal(false, 0xFFFAFA, 0xFFFFFF, 0xFEF2F2, 0xF1DEDE, 0x2A1B1C, 0x6E5B5D, 0x9A8688, 0xC52B30, 0xA51F25, 0xC52B30, 0.10, 0xC52B30, 0xA51F25, 0xFFFFFF, 0xFEF2F2, 0x15803D, 0xB45309, 0xBE123C, 0x2563EB)
         }
-    } else {
-        let accent = ui.Color.from_rgb(0x6D28D9u32, 1.0)
-        let text = ui.Color.from_rgb(0x1B1730u32, 1.0)
-        Pal {
-            dark: false
-            bg: ui.Color.from_rgb(0xFAF9FFu32, 1.0)
-            surface: ui.Color.from_rgb(0xFFFFFFu32, 1.0)
-            surface2: ui.Color.from_rgb(0xF5F3FFu32, 1.0)
-            border: ui.Color.from_rgb(0xE6E1F5u32, 1.0)
-            text
-            muted: ui.Color.from_rgb(0x5F5A7Au32, 1.0)
-            faint: ui.Color.from_rgb(0x8B86A3u32, 1.0)
-            subtle: ui.Color.from_rgb(0x8B86A3u32, 1.0)
-            accent
-            accent_hover: ui.Color.from_rgb(0x5B21B6u32, 1.0)
-            accent_ink: ui.Color.from_rgb(0x6D28D9u32, 1.0)
-            accent_soft: ui.Color.from_rgb(0x6D28D9u32, 0.10)
-            btn: ui.Color.from_rgb(0x6D28D9u32, 1.0)
-            btn_hover: ui.Color.from_rgb(0x5B21B6u32, 1.0)
-            on_accent: ui.Color.from_rgb(0xFFFFFFu32, 1.0)
-            field: ui.Color.from_rgb(0xF5F3FFu32, 1.0)
-            scrim: ui.Color.from_rgb(0x0A0814u32, 0.62)
-            ok: ui.Color.from_rgb(0x15803Du32, 1.0)
-            warn: ui.Color.from_rgb(0xB45309u32, 1.0)
-            danger: ui.Color.from_rgb(0xDC2626u32, 1.0)
-            info: ui.Color.from_rgb(0x2563EBu32, 1.0)
-            grid: ui.Color.over_srgb(ui.Color.from_rgb(0xFAF9FFu32, 1.0), text, 0.09)
+        .Violet => if look.dark {
+            make_pal(true, 0x14121F, 0x1E1B2E, 0x262238, 0x322D4A, 0xF1EFFA, 0xA5A0BF, 0x6F6A8C, 0x8B5CF6, 0xA78BFA, 0xC4B5FD, 0.20, 0x7C3AED, 0x6D28D9, 0xFFFFFF, 0x14121F, 0x4ADE80, 0xFBBF24, 0xF87171, 0x60A5FA)
+        } else {
+            make_pal(false, 0xFAF9FF, 0xFFFFFF, 0xF5F3FF, 0xE6E1F5, 0x1B1730, 0x5F5A7A, 0x8B86A3, 0x6D28D9, 0x5B21B6, 0x6D28D9, 0.10, 0x6D28D9, 0x5B21B6, 0xFFFFFF, 0xF5F3FF, 0x15803D, 0xB45309, 0xDC2626, 0x2563EB)
+        }
+        .Blue => if look.dark {
+            make_pal(true, 0x0F1218, 0x181C24, 0x1F2530, 0x2C3545, 0xF0F4FA, 0x9BA6B8, 0x6B768A, 0x3B82F6, 0x60A5FA, 0x93C5FD, 0.20, 0x2563EB, 0x1D4ED8, 0xFFFFFF, 0x0F1218, 0x4ADE80, 0xFBBF24, 0xF87171, 0x60A5FA)
+        } else {
+            make_pal(false, 0xF8FAFF, 0xFFFFFF, 0xEFF4FF, 0xDCE6F7, 0x16202E, 0x51607A, 0x8593A8, 0x1D4ED8, 0x1E40AF, 0x1D4ED8, 0.10, 0x1D4ED8, 0x1E40AF, 0xFFFFFF, 0xEFF4FF, 0x15803D, 0xB45309, 0xDC2626, 0x2563EB)
+        }
+        .Emerald => if look.dark {
+            make_pal(true, 0x0E1412, 0x17201D, 0x1E2A26, 0x2A3A34, 0xF0F7F4, 0x9BAFA8, 0x6B8078, 0x10B981, 0x34D399, 0x6EE7B7, 0.20, 0x047857, 0x065F46, 0xFFFFFF, 0x0E1412, 0x4ADE80, 0xFBBF24, 0xFB7185, 0x60A5FA)
+        } else {
+            make_pal(false, 0xF7FDFA, 0xFFFFFF, 0xECFDF5, 0xD6EFE3, 0x12211C, 0x4F6B61, 0x7F998F, 0x047857, 0x065F46, 0x047857, 0.10, 0x047857, 0x065F46, 0xFFFFFF, 0xECFDF5, 0x15803D, 0xB45309, 0xBE123C, 0x2563EB)
+        }
+        .Amber => if look.dark {
+            make_pal(true, 0x161208, 0x1F1A10, 0x282217, 0x3B3324, 0xFAF4E8, 0xB3A78F, 0x7F7460, 0xF59E0B, 0xFBBF24, 0xFCD34D, 0.20, 0xF59E0B, 0xFBBF24, 0x1A1206, 0x161208, 0x4ADE80, 0xFB923C, 0xFB7185, 0x60A5FA)
+        } else {
+            make_pal(false, 0xFFFBF5, 0xFFFFFF, 0xFEF3E2, 0xF1E1C6, 0x2A1F10, 0x6E5C45, 0x9A8970, 0xB45309, 0x92400E, 0xB45309, 0.10, 0xB45309, 0x92400E, 0xFFFFFF, 0xFEF3E2, 0x15803D, 0x9A3412, 0xBE123C, 0x2563EB)
         }
     }
 }
 
-pub fn theme_of(dark: bool) -> Pal { pal_of(dark) }
+/// Alias of `pal_of` kept for the screens' `let t = theme_of(look)` style.
+pub fn theme_of(look: Look) -> Pal { pal_of(look) }
 
 /// Kept for call sites that still name a token theme; the screens use `pal_of` colours only.
 pub fn tokens_of(dark: bool) -> ui.tokens.Theme {
@@ -106,153 +143,155 @@ pub fn shade(c: ui.Color, amount: f32) -> ui.Color {
     ui.Color.over_srgb(c, ui.Color.from_rgb(0x000000u32, 1.0), amount)
 }
 
-pub fn accent_color(dark: bool) -> ui.Color { pal_of(dark).accent }
-pub fn accent_ink_color(dark: bool) -> ui.Color { pal_of(dark).accent_ink }
-pub fn accent_hover(dark: bool) -> ui.Color { pal_of(dark).accent_hover }
-pub fn accent_soft(dark: bool) -> ui.Color { pal_of(dark).accent_soft }
-pub fn on_accent_color(dark: bool) -> ui.Color { pal_of(dark).on_accent }
-pub fn ok_color(dark: bool) -> ui.Color { pal_of(dark).ok }
-pub fn warn_color(dark: bool) -> ui.Color { pal_of(dark).warn }
-pub fn danger_color(dark: bool) -> ui.Color { pal_of(dark).danger }
-pub fn info_color(dark: bool) -> ui.Color { pal_of(dark).info }
-pub fn grid_color(dark: bool) -> ui.Color { pal_of(dark).grid }
+pub fn accent_color(look: Look) -> ui.Color { pal_of(look).accent }
+pub fn accent_ink_color(look: Look) -> ui.Color { pal_of(look).accent_ink }
+pub fn accent_hover(look: Look) -> ui.Color { pal_of(look).accent_hover }
+pub fn accent_soft(look: Look) -> ui.Color { pal_of(look).accent_soft }
+pub fn on_accent_color(look: Look) -> ui.Color { pal_of(look).on_accent }
+pub fn ok_color(look: Look) -> ui.Color { pal_of(look).ok }
+pub fn warn_color(look: Look) -> ui.Color { pal_of(look).warn }
+pub fn danger_color(look: Look) -> ui.Color { pal_of(look).danger }
+pub fn info_color(look: Look) -> ui.Color { pal_of(look).info }
+pub fn grid_color(look: Look) -> ui.Color { pal_of(look).grid }
 
-/// Categorical chart palette; index 0 is the violet primary series.
-pub fn series_color(dark: bool, ix: u64) -> ui.Color {
-    let rgb: u32 = if dark {
-        match ix % 6u64 {
-            0u64 => 0x8B5CF6u32
-            1u64 => 0x2DD4BFu32
-            2u64 => 0xF59E0Bu32
-            3u64 => 0x60A5FAu32
-            4u64 => 0xF472B6u32
-            _ => 0x34D399u32
-        }
-    } else {
-        match ix % 6u64 {
-            0u64 => 0x6D28D9u32
-            1u64 => 0x0D9488u32
-            2u64 => 0xD97706u32
-            3u64 => 0x2563EBu32
-            4u64 => 0xDB2777u32
-            _ => 0x059669u32
-        }
+/// Categorical chart palette: index 0 is the active palette's accent (the primary series).
+pub fn series_color(look: Look, ix: u64) -> ui.Color {
+    let pid = look.pid
+    let primary: u32 = match pid {
+        .Red => 0xEF4444u32
+        .Violet => 0x8B5CF6u32
+        .Blue => 0x3B82F6u32
+        .Emerald => 0x10B981u32
+        .Amber => 0xF59E0Bu32
     }
+    let primary_l: u32 = match pid {
+        .Red => 0xC52B30u32
+        .Violet => 0x6D28D9u32
+        .Blue => 0x1D4ED8u32
+        .Emerald => 0x047857u32
+        .Amber => 0xB45309u32
+    }
+    let rest_d: [u32; 5] = [0x2DD4BF, 0xF59E0B, 0x60A5FA, 0xF472B6, 0x34D399]
+    let rest_l: [u32; 5] = [0x0D9488, 0xD97706, 0x2563EB, 0xDB2777, 0x059669]
+    if ix % 6u64 == 0u64 {
+        return ui.Color.from_rgb(if look.dark { primary } else { primary_l }, 1.0)
+    }
+    let rgb: u32 = if look.dark { rest_d[ix % 6u64 - 1u64] } else { rest_l[ix % 6u64 - 1u64] }
     ui.Color.from_rgb(rgb, 1.0)
 }
 
 // ---- text styles ---------------------------------------------------------------------------
 
-pub fn st_caption(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_caption(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_MEDIUM), color: .Some(t.muted) })
 }
 
-pub fn st_field_label(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_field_label(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_MEDIUM), color: .Some(t.muted) })
 }
 
-pub fn st_muted(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_muted(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(t.muted) })
 }
 
-pub fn st_body(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_body(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(t.text) })
 }
 
-pub fn st_strong(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_strong(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { font: ui.Font.sized(13.5, ui.FACE_SEMIBOLD), color: .Some(t.text) })
 }
 
 /// The brand wordmark: violet, semibold.
-pub fn st_brand(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_brand(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { font: ui.Font.sized(19.0, ui.FACE_SEMIBOLD), color: .Some(t.accent_ink) })
 }
 
-pub fn st_title(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_title(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { font: ui.Font.sized(19.0, ui.FACE_SEMIBOLD), color: .Some(t.text) })
 }
 
-pub fn st_h2(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_h2(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { font: ui.Font.sized(15.5, ui.FACE_SEMIBOLD), color: .Some(t.text) })
 }
 
-pub fn st_metric(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_metric(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { font: ui.Font.sized(26.0, ui.FACE_BOLD), color: .Some(t.text) })
 }
 
-pub fn st_err(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_MEDIUM), color: .Some(danger_color(dark)) })
+pub fn st_err(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_MEDIUM), color: .Some(danger_color(look)) })
 }
 
-pub fn st_ok(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(ok_color(dark)) })
+pub fn st_ok(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(ok_color(look)) })
 }
 
-pub fn st_warn(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(warn_color(dark)) })
+pub fn st_warn(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(warn_color(look)) })
 }
 
-pub fn st_danger(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(danger_color(dark)) })
+pub fn st_danger(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(danger_color(look)) })
 }
 
 /// Right-aligned numeric table cell text.
-pub fn st_num(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_num(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_REGULAR, .Right), color: .Some(t.text) })
 }
 
-pub fn st_num_danger(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Right), color: .Some(danger_color(dark)) })
+pub fn st_num_danger(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Right), color: .Some(danger_color(look)) })
 }
 
-pub fn st_num_warn(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Right), color: .Some(warn_color(dark)) })
+pub fn st_num_warn(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Right), color: .Some(warn_color(look)) })
 }
 
-pub fn st_num_header(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_num_header(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_MEDIUM, .Right), color: .Some(t.muted) })
 }
 
 /// Centered small text for calm empty states.
-pub fn st_center(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_center(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center), color: .Some(t.muted) })
 }
 
 // ---- surfaces ------------------------------------------------------------------------------
 
 /// The standard card: soft violet surface, 12pt radius, generous padding, no border.
-pub fn st_card(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_card(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { bg: .Some(t.surface), radius: 12.0, pad: ui.Insets.all(16.0) })
 }
 
 /// A quieter nested card inside a card: one step lighter surface, 10pt radius, no border.
-pub fn st_card_flat(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_card_flat(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { bg: .Some(t.surface2), radius: 10.0, pad: ui.Insets.all(12.0) })
 }
 
 /// Top bar strip: surface with a hairline bottom edge drawn as a separate divider.
-pub fn st_bar(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_bar(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { bg: .Some(t.surface), radius: 0.0, pad: ui.Insets.xy(0.0, 0.0) })
 }
 
 /// A collapsible section header row.
-pub fn st_section_head(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_section_head(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style {
         bg: .Some(t.surface), radius: 12.0, pad: ui.Insets.xy(14.0, 10.0),
         hover_bg: .Some(ui.Color.over_srgb(t.surface, t.text, 0.05)),
@@ -261,8 +300,8 @@ pub fn st_section_head(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
 }
 
 /// Input fill: the page colour inside a card, soft fill.
-pub fn st_input(mut v: ui.View<Msg>, dark: bool, focus: ui.Id) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_input(mut v: ui.View<Msg>, look: Look, focus: ui.Id) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style {
         pad: ui.Insets.xy(10.0, 6.0), radius: 8.0, focus_for: focus,
         bg: .Some(t.field), color: .Some(t.text),
@@ -276,8 +315,8 @@ pub fn st_dot(mut v: ui.View<Msg>, color: ui.Color) -> ui.StyleId {
 }
 
 /// Zebra row background for the year-by-year and Monte Carlo tables (odd rows tinted).
-pub fn st_zebra(mut v: ui.View<Msg>, dark: bool, ix: u64) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_zebra(mut v: ui.View<Msg>, look: Look, ix: u64) -> ui.StyleId {
+    let t = pal_of(look)
     if ix % 2u64 == 1u64 {
         v.style(ui.Style { bg: .Some(t.surface2), radius: 6.0, pad: ui.Insets.xy(6.0, 3.0) })
     } else {
@@ -286,8 +325,8 @@ pub fn st_zebra(mut v: ui.View<Msg>, dark: bool, ix: u64) -> ui.StyleId {
 }
 
 /// Clickable table row: zebra plus a hover lift.
-pub fn st_row_click(mut v: ui.View<Msg>, dark: bool, ix: u64) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_row_click(mut v: ui.View<Msg>, look: Look, ix: u64) -> ui.StyleId {
+    let t = pal_of(look)
     let base = if ix % 2u64 == 1u64 { t.surface2 } else { t.surface }
     v.style(ui.Style {
         bg: .Some(base), radius: 6.0, pad: ui.Insets.xy(6.0, 4.0),
@@ -297,19 +336,19 @@ pub fn st_row_click(mut v: ui.View<Msg>, dark: bool, ix: u64) -> ui.StyleId {
 }
 
 /// The header cell row of a table.
-pub fn st_table_head(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    let t = pal_of(dark)
+pub fn st_table_head(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let t = pal_of(look)
     v.style(ui.Style { pad: ui.Insets { left: 6.0, top: 2.0, right: 6.0, bottom: 4.0 } })
 }
 
 /// A tinted callout band (warnings / notices).
-pub fn st_callout(mut v: ui.View<Msg>, dark: bool, tone: ui.Color) -> ui.StyleId {
-    let t = pal_of(dark)
-    let fill = ui.Color.over_srgb(t.surface, tone, if dark { 0.10 } else { 0.08 })
+pub fn st_callout(mut v: ui.View<Msg>, look: Look, tone: ui.Color) -> ui.StyleId {
+    let t = pal_of(look)
+    let fill = ui.Color.over_srgb(t.surface, tone, if look.dark { 0.10 } else { 0.08 })
     v.style(ui.Style { bg: .Some(fill), radius: 10.0, pad: ui.Insets.xy(12.0, 8.0) })
 }
 
 /// A calm callout with a tinted fill (warn or danger).
-pub fn st_callout_warn(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
-    st_callout(mut v, dark, warn_color(dark))
+pub fn st_callout_warn(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    st_callout(mut v, look, warn_color(look))
 }

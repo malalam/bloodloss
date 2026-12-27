@@ -6,6 +6,12 @@ namespace planner.ui
 /// The update function. Applies one message to `s` (recomputing the projection when the plan
 /// may have changed).
 pub fn apply(mut s: State, move msg: Msg) {
+    // Did this message edit the plan, or replace/save it cleanly?
+    let edits = msg is .Set(_, _) | .Toggle(_) | .AddAccount | .DelAccount(_) | .AddIncome | .DelIncome(_)
+        | .AddExpense | .DelExpense(_) | .AddDebt | .DelDebt(_) | .AddAsset | .DelAsset(_)
+        | .AddRule | .DelRule(_) | .AddStep | .DelStep(_) | .AddMember | .DelMember(_)
+        | .AddConversion | .DelConversion(_) | .OpenPlan(_)
+    let cleans = msg is .Save | .SaveAndClose | .DiscardAndClose | .LoadDemo | .Reset | .Template(_) | .ConfirmImport
     match move msg {
         .Set(key, value) => set_field(mut s, key, value)
         .Toggle(key) => toggle_field(mut s, key)
@@ -110,6 +116,12 @@ pub fn apply(mut s: State, move msg: Msg) {
         }
         .Explain(k) => s.explain = .Some(k)
         .ExplainClose => s.explain = .None
+        .Palette(ix) => s.palette = if ix > 4u64 { 0u64 } else { ix }
+        .CloseRequested => { if s.dirty { s.close_prompt = true } }
+        .QuitRequested => { if s.dirty { s.close_prompt = true } }
+        .SaveAndClose => { s.close_prompt = false; s.status = "Saved" }
+        .DiscardAndClose => { s.close_prompt = false; s.status = "Discarded unsaved changes" }
+        .CancelClose => s.close_prompt = false
         .DrillTrial(trial) => drill_to(mut s, trial)
         .DrillPercentile(which) => match s.mc {
             .Some(mc) => {
@@ -120,6 +132,8 @@ pub fn apply(mut s: State, move msg: Msg) {
         }
         .DrillBack => drill_back(mut s)
     }
+    if edits { s.dirty = true }
+    if cleans { s.dirty = false }
 }
 
 /// Focus target of the explain dialog's Close button (used to move keyboard focus into the modal).

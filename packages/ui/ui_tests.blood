@@ -1094,3 +1094,125 @@ test "Tab traverses focus and the explain dialog keeps focus inside (FR-164)" {
     scene.input_with(mut p, .Key { key: .Escape }, draw, web_on)
     assert p.explain is .None
 }
+
+test "palettes: default is Red, switching recolours through the Look roles" {
+    let s = demo_state()
+    assert s.palette == 0u64
+    let red = pal_of(Look { dark: true, pid: palette_at(s.palette) })
+    assert red.accent == ui.Color.from_rgb(0xEF4444u32, 1.0)
+    assert red.accent != pal_of(Look { dark: true, pid: .Violet }).accent
+    assert pal_of(Look { dark: false, pid: .Red }).accent == ui.Color.from_rgb(0xC52B30u32, 1.0)
+    // every palette keeps ok/warn/danger distinct from its accent
+    for k in 0..5u64 {
+        for d in [true, false] {
+            let p = pal_of(Look { dark: d, pid: palette_at(k) })
+            assert p.ok != p.accent
+            assert p.warn != p.accent
+            assert p.ok != p.warn
+        }
+    }
+    apply(mut s, .Palette(1u64))
+    assert s.palette == 1u64
+    assert !s.dirty
+    apply(mut s, .Palette(9u64))
+    assert s.palette == 0u64
+    // the top-bar palette dots render
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(row) = scene.rect_of(ui.key("root").child("main").child("topbar").child("palette")) else { assert false; return }
+    assert row.w >= 100.0
+    let .Some(dot) = scene.rect_of(ui.key("root").child("main").child("topbar").child("palette").child("dots").index(0u64).child("dot")) else { assert false; return }
+    assert dot.w >= 12.0
+}
+
+test "dirty flag: edits dirty the plan, Save/templates/imports clean it" {
+    let s = demo_state()
+    assert !s.dirty
+    apply(mut s, .Set("plan.name".clone(), "Edited".clone()))
+    assert s.dirty
+    apply(mut s, .Save)
+    assert !s.dirty
+    apply(mut s, .Toggle("account.0.disabled".clone()))
+    assert s.dirty
+    apply(mut s, .Theme)
+    assert s.dirty
+    apply(mut s, .LoadDemo)
+    assert !s.dirty
+    apply(mut s, .Template(2u64))
+    assert !s.dirty
+    apply(mut s, .AddAccount)
+    assert s.dirty
+    apply(mut s, .Reset)
+    assert !s.dirty
+    stage_import(mut s, encode_plan(demo_plan()))
+    apply(mut s, .ConfirmImport)
+    assert !s.dirty
+    apply(mut s, .ClonePlan)
+    assert !s.dirty
+}
+
+test "close prompt: clean closes at once, dirty prompts and Save/Discard/Cancel behave" {
+    let s = demo_state()
+    apply(mut s, .CloseRequested)
+    assert !s.close_prompt
+    apply(mut s, .Set("plan.name".clone(), "Unsaved work".clone()))
+    assert s.dirty
+    apply(mut s, .CloseRequested)
+    assert s.close_prompt
+    apply(mut s, .CancelClose)
+    assert !s.close_prompt
+    assert s.dirty
+    apply(mut s, .QuitRequested)
+    assert s.close_prompt
+    apply(mut s, .SaveAndClose)
+    assert !s.close_prompt
+    assert !s.dirty
+    apply(mut s, .Set("plan.name".clone(), "More work".clone()))
+    apply(mut s, .CloseRequested)
+    apply(mut s, .DiscardAndClose)
+    assert !s.close_prompt
+    assert !s.dirty
+    // the prompt renders and Escape cancels it
+    let t = demo_state()
+    apply(mut t, .Set("plan.name".clone(), "Dirty".clone()))
+    apply(mut t, .CloseRequested)
+    let shell = ui.FakeShell {}
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(t, mut shell, ui.OutlineText {}, draw)
+    let .Some(dlg) = scene.rect_of(ui.key("root").child("close_backdrop").child("close_dialog")) else { assert false; return }
+    assert dlg.h > 60.0
+    scene.input_with(mut t, .Key { key: ui.KeyIn.Escape }, draw, web_on)
+    assert !t.close_prompt
+    assert t.dirty
+}
+
+test "session round-trip restores unsaved work and prefs; a clean session restores prefs only" {
+    let s = demo_state()
+    apply(mut s, .Set("plan.name".clone(), "Session plan".clone()))
+    assert s.dirty
+    s.dark = false
+    s.palette = 2u64
+    let text = encode_session(s)
+    let t = initial_state()
+    assert !t.dirty && t.dark && t.palette == 0u64
+    assert restore_session(mut t, text)
+    assert t.plan.name == "Session plan"
+    assert t.plan.accounts.len() == 4u64
+    assert t.dirty
+    assert !t.dark
+    assert t.palette == 2u64
+    assert t.status.contains("Restored")
+    assert t.has_projection
+    // a clean session only carries the preferences
+    let clean = encode_session_clean(s)
+    let u = initial_state()
+    assert restore_session(mut u, clean)
+    assert u.plan.name == "Minimal plan"
+    assert !u.dirty
+    assert !u.dark
+    assert u.palette == 2u64
+    assert !restore_session(mut u, "not json".clone())
+}

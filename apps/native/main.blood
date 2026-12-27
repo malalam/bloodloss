@@ -1,13 +1,48 @@
-/// BloodLoss desktop entry: one `ui.app.run` window over the shared `planner.ui` screens. Save
-/// and Load are wired to the native PlanStore (`bloodloss.app.PlanStore`, atomic JSON file);
-/// everything else goes straight to `planner.ui.on`.
+/// BloodLoss desktop entry: one `ui.app.Runner` window over the shared `planner.ui` screens.
+/// Native-only extras live here: the PlanStore (`bloodloss.app.PlanStore`, atomic JSON file),
+/// the temporary session file (`~/bloodloss-session.json`: working draft + theme/palette
+/// preferences, restored on start), the printable HTML report, and the unsaved-changes prompt
+/// (the window's close button and Cmd+Q arrive as messages through `ClosePolicy.Ask` /
+/// `QuitPolicy.Ask` instead of closing immediately).
 namespace bloodloss.app
+
+fn session_path() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("BLOODLOSS_SESSION") {
+        .Some(p) => p
+        .None => {
+            let home = std.sys.Env.var("HOME") ?? "."
+            "${home}/bloodloss-session.json"
+        }
+    }
+}
+
+fn try_read(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch { _ => return .None }
+    .Some(text)
+}
+
+fn write_text(path: str, text: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) catch { _ => return false }
+    true
+}
+
+/// Auto-save the working draft + preferences (called after every message).
+fn write_session(s: planner.ui.State) needs { std.sys.Fs, std.sys.Env } {
+    let _ = write_text(session_path(), planner.ui.encode_session(s))
+}
+
+/// Clear the unsaved draft but keep the preferences (after Save or Discard).
+fn write_session_clean(s: planner.ui.State) needs { std.sys.Fs, std.sys.Env } {
+    let _ = write_text(session_path(), planner.ui.encode_session_clean(s))
+}
 
 fn save_plan(mut s: planner.ui.State) needs { std.sys.Fs, std.sys.Env } {
     let store = PlanStore.default_path()
     let text = planner.ui.encode_plan(s.plan)
     if store.save(text) {
+        s.dirty = false
         planner.ui.set_status(mut s, "Saved to ${store.path}")
+        write_session_clean(s)
     } else {
         planner.ui.set_status(mut s, "Could not write ${store.path}")
     }
@@ -23,11 +58,11 @@ fn save_report(mut s: planner.ui.State) needs { std.sys.Fs, std.sys.Env } {
         }
     }
     let html = planner.ui.report_html(s)
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(html)) catch { _ => {
+    if write_text(path, html) {
+        planner.ui.set_status(mut s, "Saved report to ${path}")
+    } else {
         planner.ui.set_status(mut s, "Could not write ${path}")
-        return
-    } }
-    planner.ui.set_status(mut s, "Saved report to ${path}")
+    }
 }
 
 fn load_plan(mut s: planner.ui.State) needs { std.sys.Fs, std.sys.Env } {
@@ -39,31 +74,77 @@ fn load_plan(mut s: planner.ui.State) needs { std.sys.Fs, std.sys.Env } {
 }
 
 fn on_native(mut s: planner.ui.State, move msg: planner.ui.Msg, mut cmds: ui.Cmds<planner.ui.Msg>) needs { std.sys.Fs, std.sys.Env } {
+    // Close button / Cmd+Q / app quit: ask only when there are unsaved edits.
+    if msg is .CloseRequested || msg is .QuitRequested {
+        if !s.dirty {
+            cmds.quit()
+            return
+        }
+        planner.ui.apply(mut s, move msg)
+        return
+    }
+    if msg is .SaveAndClose {
+        save_plan(mut s)
+        if !s.dirty { cmds.quit() }
+        return
+    }
+    if msg is .DiscardAndClose {
+        planner.ui.apply(mut s, move msg)
+        write_session_clean(s)
+        cmds.quit()
+        return
+    }
     if msg is .Save {
         save_plan(mut s)
         return
     }
     if msg is .Load {
         load_plan(mut s)
+        write_session(s)
         return
     }
     if msg is .SaveReport {
         save_report(mut s)
+        write_session(s)
         return
     }
     planner.ui.on(mut s, move msg, mut cmds)
+    write_session(s)
 }
 
 pub fn main() -> u8 {
     provide { ui.WindowHost, std.sys.Host } {
         let s = planner.ui.initial_state()
         // macOS: reserve the top strip and left inset for the window traffic lights.
+        // (pkg/ui's standard window uses NSWindowStyleMaskFullSizeContentView with a transparent,
+        // hidden titlebar, so content extends under the lights and needs these insets.)
         if std.os.target_os() == 1u8 {
             s.inset_top = 36.0
             s.inset_left = 78.0
         }
-        ui.app.run("BloodLoss", 1200.0, 800.0, move s, planner.ui.draw, |mut s, move msg, mut cmds| {
-            on_native(mut s, move msg, mut cmds)
-        })
+        // Restore the session: preferences always, the plan only when it holds unsaved work.
+        match try_read(session_path()) {
+            .Some(text) => { let _ = planner.ui.restore_session(mut s, text) }
+            .None => {}
+        }
+        write_session(s)
+        let r = ui.app.Runner.open<ui.app.Main, planner.ui.Msg>()
+        defer r.close()
+        r.set_quit_policy(.Ask)
+        let open = true
+        while open {
+            open = r.next(mut s,
+                |st, mut sh| {
+                    sh.window_with(ui.app.MAIN, "BloodLoss", ui.app.WindowSpec {
+                        kind: .Standard { initial_size: ui.app.Size { w: 1200.0, h: 800.0 }, close: .Ask },
+                        theme: if st.dark { .Dark } else { .Light },
+                    })
+                    sh.on_close(planner.ui.Msg.CloseRequested)
+                    sh.on_quit(planner.ui.Msg.QuitRequested)
+                },
+                |_id, st, mut v| { planner.ui.draw(st, mut v) },
+                |mut st, move msg, mut cmds| { on_native(mut st, move msg, mut cmds) })
+        }
+        0u8
     }
 }

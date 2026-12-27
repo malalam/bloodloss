@@ -122,58 +122,58 @@ fn simulation_word(m: planner.core.SimulationMode) -> str {
     }
 }
 
-fn report_line(mut v: ui.View<Msg>, key: str, text: str, dark: bool) {
-    v.text(key, text, st_body(mut v, dark))
+fn report_line(mut v: ui.View<Msg>, key: str, text: str, look: Look) {
+    v.text(key, text, st_body(mut v, look))
 }
 
 pub fn draw_report_tab(s: State, mut v: ui.View<Msg>, vp: ui.Size) {
     // The report always uses the light palette, whatever the app theme is.
-    let dark = false
+    let look = Look { dark: false, pid: palette_at(s.palette) }
     let w = full_chart_width(vp)
     v.scroll("report", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
-        let cover_st = st_card(mut v, dark)
+        let cover_st = st_card(mut v, look)
         v.col("report_cover", ui.Box { style: cover_st, gap: 6.0 }) { mut v =>
-            v.label_styled("BloodLoss — retirement plan report", st_title(mut v, dark))
-            v.label_styled(s.plan.name, st_h2(mut v, dark))
+            v.label_styled("BloodLoss — retirement plan report", st_title(mut v, look))
+            v.label_styled(s.plan.name, st_h2(mut v, look))
             let rules = if s.projection.context.rules_id.is_empty() { "-" } else { s.projection.context.rules_id }
-            v.label_styled("Mode ${report_mode(s)} · Rules ${rules} · ${profiles_stamp(s)}", st_muted(mut v, dark))
-            v.label_styled("Planning estimates only — not tax, legal or investment advice. Nominal dollars; figures are projections from the plan's market assumptions.", st_muted(mut v, dark))
-            v.label_styled("Print this view from the browser (Cmd/Ctrl+P); in the desktop app, Save report writes a self-contained HTML file you can open and print to PDF.", st_muted(mut v, dark))
+            v.label_styled("Mode ${report_mode(s)} · Rules ${rules} · ${profiles_stamp(s)}", st_muted(mut v, look))
+            v.label_styled("Planning estimates only — not tax, legal or investment advice. Nominal dollars; figures are projections from the plan's market assumptions.", st_muted(mut v, look))
+            v.label_styled("Print this view from the browser (Cmd/Ctrl+P); in the desktop app, Save report writes a self-contained HTML file you can open and print to PDF.", st_muted(mut v, look))
         }
-        let inputs_st = st_card(mut v, dark)
+        let inputs_st = st_card(mut v, look)
         let lines = report_input_lines(s)
         v.col("report_inputs", ui.Box { style: inputs_st, gap: 4.0 }) { mut v =>
-            v.label_styled("Plan inputs", st_h2(mut v, dark))
-            for i in 0..lines.len() { report_line(mut v, "in", lines[i], dark) }
+            v.label_styled("Plan inputs", st_h2(mut v, look))
+            for i in 0..lines.len() { report_line(mut v, "in", lines[i], look) }
         }
         if s.mc is .Some(mc) {
             v.col("report_figs", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
-                v.label_styled("Monte Carlo summary", st_h2(mut v, dark))
-                draw_mc_cards(s, mc, mut v, dark)
+                v.label_styled("Monte Carlo summary", st_h2(mut v, look))
+                draw_mc_cards(s, mc, mut v, look)
             }
-            draw_report_derivations(s, mut v, dark, 4u64)
-            draw_report_mc_table(s, mc, mut v, dark)
+            draw_report_derivations(s, mut v, look, 4u64)
+            draw_report_mc_table(s, mc, mut v, look)
         } else if !s.has_projection {
-            v.col("report_empty", ui.Box { style: st_card(mut v, dark), gap: 4.0 }) { mut v =>
-                v.label_styled("No projection in this plan", st_h2(mut v, dark))
-                if !s.blocked.is_empty() { v.label_styled(s.blocked, st_warn(mut v, dark)) }
+            v.col("report_empty", ui.Box { style: st_card(mut v, look), gap: 4.0 }) { mut v =>
+                v.label_styled("No projection in this plan", st_h2(mut v, look))
+                if !s.blocked.is_empty() { v.label_styled(s.blocked, st_warn(mut v, look)) }
             }
         } else {
             v.col("report_figs", ui.Box { h: .Hug, gap: 10.0 }) { mut v =>
-                v.label_styled("Headline figures", st_h2(mut v, dark))
-                draw_metric_cards(s, mut v, dark)
+                v.label_styled("Headline figures", st_h2(mut v, look))
+                draw_metric_cards(s, mut v, look)
             }
-            draw_report_derivations(s, mut v, dark, 0u64)
-            draw_report_year_table(s, mut v, dark)
+            draw_report_derivations(s, mut v, look, 0u64)
+            draw_report_year_table(s, mut v, look)
         }
-        let meth_st = st_card(mut v, dark)
+        let meth_st = st_card(mut v, look)
         v.col("report_method", ui.Box { style: meth_st, gap: 4.0 }) { mut v =>
-            v.label_styled("Methodology", st_h2(mut v, dark))
-            report_line(mut v, "m1", "Monthly ledger with annual tax settlement. Each account earns its allocation's blended return (bonds vs stocks; cash for savings). Contributions follow the rules in rank order; withdrawals follow the plan's withdrawal order; spending is the withdrawal-rate or amount target grossed up for tax.", dark)
-            report_line(mut v, "m2", "Headline figures come from planner.engine.analyze; the plan check comes from planner.core.validate. Portfolio at retirement = balances at the start of the calendar year retirement begins. Success = reaches the retirement age with no spending shortfall in any year.", dark)
-            report_line(mut v, "m3", "Taxes use the year-versioned rule tables: planner.us for United States federal rules, planner.ca for Canadian federal and provincial rules (RRSP/RRIF minimums, CPP/OAS). Monte Carlo figures are percentiles and probabilities over the seeded runs.", dark)
+            v.label_styled("Methodology", st_h2(mut v, look))
+            report_line(mut v, "m1", "Monthly ledger with annual tax settlement. Each account earns its allocation's blended return (bonds vs stocks; cash for savings). Contributions follow the rules in rank order; withdrawals follow the plan's withdrawal order; spending is the withdrawal-rate or amount target grossed up for tax.", look)
+            report_line(mut v, "m2", "Headline figures come from planner.engine.analyze; the plan check comes from planner.core.validate. Portfolio at retirement = balances at the start of the calendar year retirement begins. Success = reaches the retirement age with no spending shortfall in any year.", look)
+            report_line(mut v, "m3", "Taxes use the year-versioned rule tables: planner.us for United States federal rules, planner.ca for Canadian federal and provincial rules (RRSP/RRIF minimums, CPP/OAS). Monte Carlo figures are percentiles and probabilities over the seeded runs.", look)
             let constants = "Engine ${planner.engine.engine_version()} · US rules ${planner.us.rules_id()} · CA rules ${planner.ca.rules_id()} · default return scenario spread ±${planner.core.format_rate(planner.engine.DEFAULT_SCENARIO_SPREAD, 1)} pts"
-            report_line(mut v, "m4", constants, dark)
+            report_line(mut v, "m4", constants, look)
             let _ = w
         }
     }
@@ -185,16 +185,16 @@ fn profiles_stamp(s: State) -> str {
 }
 
 /// Compact Monte Carlo bands table for the report.
-fn draw_report_mc_table(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, dark: bool) {
+fn draw_report_mc_table(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, look: Look) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let yrs = mc.years
-    let st = st_card(mut v, dark)
+    let st = st_card(mut v, look)
     v.col("report_mc_table", ui.Box { style: st, gap: 6.0 }) { mut v =>
-        v.label_styled("Monte Carlo — yearly bands (${mc.runs} runs)", st_h2(mut v, dark))
-        let head_st = st_table_head(mut v, dark)
+        v.label_styled("Monte Carlo — yearly bands (${mc.runs} runs)", st_h2(mut v, look))
+        let head_st = st_table_head(mut v, look)
         v.row("th", ui.Box { style: head_st, h: .Hug, gap: 4.0 }) { mut v =>
-            let hl = st_caption(mut v, dark)
-            let hr = st_num_header(mut v, dark)
+            let hl = st_caption(mut v, look)
+            let hr = st_num_header(mut v, look)
             tcell(mut v, "year", "Year", MC_YEAR, hl)
             tcell(mut v, "age", "Age", MC_AGE, hr)
             tcell(mut v, "mean", "Mean balance", MC_MEAN, hr)
@@ -204,9 +204,9 @@ fn draw_report_mc_table(s: State, mc: planner.core.MultiSummary, mut v: ui.View<
             tcell(mut v, "tax", "Mean taxes", MC_TAX, hr)
         }
         for i in 0..yrs.len() {
-            let num = st_num(mut v, dark)
-            let body = st_body(mut v, dark)
-            let row_st = st_zebra(mut v, dark, i)
+            let num = st_num(mut v, look)
+            let body = st_body(mut v, look)
+            let row_st = st_zebra(mut v, look, i)
             v.row_ix(i, ui.Box { style: row_st, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                 tcell(mut v, "year", "${yrs[i].year}", MC_YEAR, body)
                 tcell(mut v, "age", "${yrs[i].age}", MC_AGE, num)
@@ -222,17 +222,17 @@ fn draw_report_mc_table(s: State, mc: planner.core.MultiSummary, mut v: ui.View<
 
 
 /// Derivations block (FR-136 text) for the report's headline figures: 0-3 single-run, 4-7 MC.
-fn draw_report_derivations(s: State, mut v: ui.View<Msg>, dark: bool, first: u64) {
-    let st = st_card(mut v, dark)
+fn draw_report_derivations(s: State, mut v: ui.View<Msg>, look: Look, first: u64) {
+    let st = st_card(mut v, look)
     v.col("report_derivations", ui.Box { style: st, gap: 6.0 }) { mut v =>
-        v.label_styled("How the headline figures are derived", st_h2(mut v, dark))
+        v.label_styled("How the headline figures are derived", st_h2(mut v, look))
         for k in first..(first + 4u64) {
             let e = explain_metric(s, k)
             if !e.title.is_empty() {
-                v.label_styled("${e.title} — ${e.value}", st_strong(mut v, dark))
-                report_line(mut v, "f", "Formula: ${e.formula}", dark)
+                v.label_styled("${e.title} — ${e.value}", st_strong(mut v, look))
+                report_line(mut v, "f", "Formula: ${e.formula}", look)
                 for i in 0..e.steps.len() {
-                    report_line(mut v, "s", "•  ${e.steps[i]}", dark)
+                    report_line(mut v, "s", "•  ${e.steps[i]}", look)
                 }
             }
         }
@@ -244,16 +244,16 @@ fn report_phase_text(p: planner.core.Phase) -> str {
 }
 
 /// Year-by-year table with every row laid out (no inner scroll), for the print-friendly report.
-fn draw_report_year_table(s: State, mut v: ui.View<Msg>, dark: bool) {
+fn draw_report_year_table(s: State, mut v: ui.View<Msg>, look: Look) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let rows = s.projection.rows
-    let st = st_card(mut v, dark)
+    let st = st_card(mut v, look)
     v.col("report_year_table", ui.Box { style: st, gap: 6.0 }) { mut v =>
-        v.label_styled("Year-by-year projection (${rows.len()} years)", st_h2(mut v, dark))
-        let head_st = st_table_head(mut v, dark)
+        v.label_styled("Year-by-year projection (${rows.len()} years)", st_h2(mut v, look))
+        let head_st = st_table_head(mut v, look)
         v.row("th", ui.Box { style: head_st, h: .Hug, gap: 4.0 }) { mut v =>
-            let hl = st_caption(mut v, dark)
-            let hr = st_num_header(mut v, dark)
+            let hl = st_caption(mut v, look)
+            let hr = st_num_header(mut v, look)
             tcell(mut v, "year", "Year", COL_YEAR, hl)
             tcell(mut v, "age", "Age", COL_AGE, hr)
             tcell(mut v, "phase", "Phase", COL_PHASE, hl)
@@ -266,10 +266,10 @@ fn draw_report_year_table(s: State, mut v: ui.View<Msg>, dark: bool) {
             tcell(mut v, "conv", "Roth conv", COL_CONV, hr)
         }
         for i in 0..rows.len() {
-            let body = st_body(mut v, dark)
-            let num = st_num(mut v, dark)
-            let num_danger = st_num_danger(mut v, dark)
-            let row_st = st_zebra(mut v, dark, i)
+            let body = st_body(mut v, look)
+            let num = st_num(mut v, look)
+            let num_danger = st_num_danger(mut v, look)
+            let row_st = st_zebra(mut v, look, i)
             v.row_ix(i, ui.Box { style: row_st, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
                 tcell(mut v, "year", "${rows[i].year}", COL_YEAR, body)
                 tcell(mut v, "age", "${rows[i].age}", COL_AGE, num)
@@ -286,6 +286,6 @@ fn draw_report_year_table(s: State, mut v: ui.View<Msg>, dark: bool) {
             }
         }
         let totals = "Totals: contributions ${planner.core.format_compact(s.metrics.lifetime_contributions_cents, sym)} · withdrawals ${planner.core.format_compact(s.metrics.lifetime_withdrawals_cents, sym)} · growth ${planner.core.format_compact(s.metrics.lifetime_growth_cents, sym)} · taxes ${planner.core.format_compact(s.metrics.lifelong_taxes_cents, sym)}"
-        v.label_styled(totals, st_muted(mut v, dark))
+        v.label_styled(totals, st_muted(mut v, look))
     }
 }

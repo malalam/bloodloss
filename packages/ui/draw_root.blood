@@ -3,35 +3,59 @@
 namespace planner.ui
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
-    let dark = s.dark
-    let tk = tokens_of(dark)
-    let t = pal_of(dark)
+    let look = Look { dark: s.dark, pid: palette_at(s.palette) }
+    let tk = tokens_of(s.dark)
+    let t = pal_of(look)
     let vp = v.vp()
     let root = v.style(ui.Style { bg: .Some(t.bg) })
     v.stack("root", ui.Box { h: .Fill, style: root }) { mut v =>
         v.col("main", ui.Box { h: .Fill, gap: 0.0 }) { mut v =>
-            draw_topbar(s, mut v, dark, tk)
-            ui_divider(mut v, "topdiv", dark)
+            draw_topbar(s, mut v, look, tk)
+            ui_divider(mut v, "topdiv", look)
             v.col("body", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets { left: 16.0, right: 16.0, top: 12.0, bottom: 8.0 } }) { mut v =>
                 match s.tab {
-                    .Plan => draw_plan_tab(s, mut v, dark, tk, vp)
-                    .Results => draw_results_tab(s, mut v, dark, tk, vp)
-                    .Methodology => draw_methodology_tab(s, mut v, dark)
-                    .Help => draw_help_tab(s, mut v, dark)
+                    .Plan => draw_plan_tab(s, mut v, look, tk, vp)
+                    .Results => draw_results_tab(s, mut v, look, tk, vp)
+                    .Methodology => draw_methodology_tab(s, mut v, look)
+                    .Help => draw_help_tab(s, mut v, look)
                     .Report => draw_report_tab(s, mut v, vp)
                 }
             }
-            draw_footer(s, mut v, dark)
+            draw_footer(s, mut v, look)
         }
-        if s.pending is .Some(plan) { draw_import_dialog(s, plan, mut v, dark, tk) }
-        if s.explain is .Some(k) { draw_explain_dialog(s, k, mut v, dark, tk) }
+        if s.pending is .Some(plan) { draw_import_dialog(s, plan, mut v, look, tk) }
+        if s.explain is .Some(k) { draw_explain_dialog(s, k, mut v, look, tk) }
+        if s.close_prompt { draw_close_prompt(s, mut v, look, tk) }
+    }
+}
+
+/// Unsaved-changes prompt shown when the window is asked to close while the plan is dirty.
+fn draw_close_prompt(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
+    let _ = tk
+    let t = pal_of(look)
+    let scrim = v.style(ui.Style { bg: .Some(t.scrim), overlay: true })
+    let card = v.style(ui.Style {
+        bg: .Some(t.surface), radius: 16.0, pad: ui.Insets.all(20.0),
+        shadow_blur: 32.0, shadow_dy: 10.0, shadow_alpha: 0.45,
+    })
+    v.col("close_backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center, style: scrim }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CancelClose)
+        v.col("close_dialog", ui.Box { w: .Fixed { pt: 540.0 }, h: .Hug, gap: 10.0, style: card }) { mut v =>
+            v.label_styled("You have unsaved changes", st_title(mut v, look))
+            v.label_styled("Your edits to \"${s.plan.name}\" have not been saved. Save them to ~/bloodloss-plan.json before closing, or discard them.", st_body(mut v, look))
+            v.row("actions", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+                ui_button(mut v, "save_close", "Save and close", .Primary, .Md, look, Msg.SaveAndClose)
+                ui_button(mut v, "discard_close", "Discard and close", .Danger, .Md, look, Msg.DiscardAndClose)
+                ui_button(mut v, "cancel_close", "Cancel", .Secondary, .Md, look, Msg.CancelClose)
+            }
+        }
     }
 }
 
 /// Import preview: what replacing the current plan would load, confirmed or cancelled.
-fn draw_import_dialog(s: State, plan: planner.core.Plan, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+fn draw_import_dialog(s: State, plan: planner.core.Plan, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
     let _ = tk
-    let t = pal_of(dark)
+    let t = pal_of(look)
     let scrim = v.style(ui.Style { bg: .Some(t.scrim), overlay: true })
     let card = v.style(ui.Style {
         bg: .Some(t.surface), radius: 16.0, pad: ui.Insets.all(20.0),
@@ -41,60 +65,77 @@ fn draw_import_dialog(s: State, plan: planner.core.Plan, mut v: ui.View<Msg>, da
     v.col("import_backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center, style: scrim }) { mut v =>
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CancelImport)
         v.col("import_dialog", ui.Box { w: .Fixed { pt: 600.0 }, h: .Hug, gap: 8.0, style: card }) { mut v =>
-            v.label_styled("Load this plan?", st_title(mut v, dark))
+            v.label_styled("Load this plan?", st_title(mut v, look))
             for i in 0..lines.len() {
-                v.label_styled(lines[i], st_body(mut v, dark))
+                v.label_styled(lines[i], st_body(mut v, look))
             }
             for i in 0..s.pending_warnings.len() {
-                v.label_styled(s.pending_warnings[i], st_warn(mut v, dark))
+                v.label_styled(s.pending_warnings[i], st_warn(mut v, look))
             }
-            v.label_styled("Loading replaces your current plan. Unsaved edits will be lost.", st_muted(mut v, dark))
+            v.label_styled("Loading replaces your current plan. Unsaved edits will be lost.", st_muted(mut v, look))
             v.row("actions", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
-                ui_button(mut v, "confirm", "Replace plan", .Primary, .Md, dark, Msg.ConfirmImport)
-                ui_button(mut v, "cancel", "Cancel", .Secondary, .Md, dark, Msg.CancelImport)
+                ui_button(mut v, "confirm", "Replace plan", .Primary, .Md, look, Msg.ConfirmImport)
+                ui_button(mut v, "cancel", "Cancel", .Secondary, .Md, look, Msg.CancelImport)
             }
         }
     }
 }
 
 /// Plan check: issues reported by `planner.core.validate` for the current plan.
-fn draw_plan_issues(s: State, mut v: ui.View<Msg>, dark: bool) {
+fn draw_plan_issues(s: State, mut v: ui.View<Msg>, look: Look) {
     if s.issues.len() == 0u64 { return }
-    let st = st_callout(mut v, dark, warn_color(dark))
+    let st = st_callout(mut v, look, warn_color(look))
     v.col("issues", ui.Box { style: st, gap: 4.0 }) { mut v =>
-        v.label_styled("Plan check — ${s.issues.len()} issue(s) to review", st_strong(mut v, dark))
+        v.label_styled("Plan check — ${s.issues.len()} issue(s) to review", st_strong(mut v, look))
         for i in 0..s.issues.len() {
-            v.label_styled("•  ${s.issues[i].message}", st_warn(mut v, dark))
+            v.label_styled("•  ${s.issues[i].message}", st_warn(mut v, look))
         }
     }
 }
 
-fn draw_topbar(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+fn draw_topbar(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
     let _ = tk
-    let row_st = st_bar(mut v, dark)
+    let row_st = st_bar(mut v, look)
     let pad = ui.Insets { left: 16.0 + s.inset_left, right: 16.0, top: 8.0 + s.inset_top, bottom: 8.0 }
     v.row("topbar", ui.Box { h: .Hug, style: row_st, align: .Center, gap: 12.0, pad }) { mut v =>
-        v.label_styled("BloodLoss", st_brand(mut v, dark))
-        form_field_w(mut v, "plan_name", "Plan name", text_of(s, "plan.name", s.plan.name), 170.0, dark, |move text| Msg.Set("plan.name".clone(), move text))
-        tab_strip(mut v, "tabs", TAB_LABELS, tab_index(s.tab), dark, |ix| Msg.Tab(tab_at(ix)))
+        v.label_styled("BloodLoss", st_brand(mut v, look))
+        form_field_w(mut v, "plan_name", "Plan name", text_of(s, "plan.name", s.plan.name), 170.0, look, |move text| Msg.Set("plan.name".clone(), move text))
+        tab_strip(mut v, "tabs", TAB_LABELS, tab_index(s.tab), look, |ix| Msg.Tab(tab_at(ix)))
         v.space()
-        if !s.status.is_empty() { v.label_styled(s.status, st_muted(mut v, dark)) }
+        if !s.status.is_empty() { v.label_styled(s.status, st_muted(mut v, look)) }
         if s.errors.len() > 0u64 {
-            ui_badge(mut v, "field_errors", "${s.errors.len()} to fix", .Warn, dark)
+            ui_badge(mut v, "field_errors", "${s.errors.len()} to fix", .Warn, look)
         }
         if s.issues.len() > 0u64 {
-            ui_badge(mut v, "plan_issues", "${s.issues.len()} plan check", .Neutral, dark)
+            ui_badge(mut v, "plan_issues", "${s.issues.len()} plan check", .Neutral, look)
         }
-        ui_button(mut v, "theme", if dark { "Light" } else { "Dark" }, .Ghost, .Sm, dark, Msg.Theme)
-        ui_button(mut v, "demo", "Load demo", .Ghost, .Sm, dark, Msg.LoadDemo)
-        ui_button(mut v, "save", "Save", .Secondary, .Sm, dark, Msg.Save)
-        ui_button(mut v, "report", "Save report", .Ghost, .Sm, dark, Msg.SaveReport)
-        ui_button(mut v, "load", "Load", .Secondary, .Sm, dark, Msg.Load)
-        ui_button(mut v, "reset", "Reset", .Ghost, .Sm, dark, Msg.Reset)
+        v.col("palette", ui.Box { w: .Fixed { pt: 112.0 }, h: .Hug, gap: 0.0 }) { mut v =>
+        v.row("dots", ui.Box { h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            for k in 0..5u64 {
+                v.row_ix(k, ui.Box { h: .Hug, w: .Hug, align: .Center }) { mut v =>
+                    let sel = s.palette == k
+                    let id = v.scope_id().child("dot")
+                    let dot_st = v.style(ui.Style {
+                        bg: .Some(palette_swatch(palette_at(k), look.dark)), radius: 7.0,
+                        border_w: if sel { 2.0 } else { 1.0 },
+                        border: .Some(if sel { pal_of(look).text } else { pal_of(look).border }),
+                        hover_bg: .Some(palette_swatch(palette_at(k), look.dark)), focus_for: id,
+                    })
+                    v.button_box("dot", "", .Fixed { pt: 16.0 }, .Fixed { pt: 16.0 }, dot_st, Msg.Palette(k))
+                    v.describe_click_label("Palette ${PALETTE_LABELS[k]}")
+                }
+            }
+        }
+        }
+        ui_button(mut v, "theme", if look.dark { "Light" } else { "Dark" }, .Ghost, .Sm, look, Msg.Theme)
+        ui_button(mut v, "save", "Save", .Secondary, .Sm, look, Msg.Save)
+        ui_button(mut v, "report", "Save report", .Ghost, .Sm, look, Msg.SaveReport)
+        ui_button(mut v, "load", "Load", .Secondary, .Sm, look, Msg.Load)
+        ui_button(mut v, "reset", "Reset", .Ghost, .Sm, look, Msg.Reset)
     }
 }
 
-fn draw_footer(s: State, mut v: ui.View<Msg>, dark: bool) {
+fn draw_footer(s: State, mut v: ui.View<Msg>, look: Look) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let country = match s.plan.country { .Us => "United States".clone(), .Ca => match s.projection.context.province { .Some(p) => "Canada · ${province_label(p)}".clone(), .None => "Canada".clone() } }
     let mode = match s.plan.simulation.mode {
@@ -106,67 +147,67 @@ fn draw_footer(s: State, mut v: ui.View<Msg>, dark: bool) {
     let rules = if s.projection.context.rules_id.is_empty() { "-" } else { s.projection.context.rules_id }
     let line = "Planning estimates only — not tax, legal or investment advice.  Nominal dollars (${sym})  ·  ${country}  ·  Start ${s.plan.start_year}-${s.plan.start_month}  ·  ${mode}  ·  Scenario ${scenario_name(s.scenario)}  ·  Rules ${rules}"
     v.row("footer", ui.Box { h: .Hug, pad: ui.Insets { left: 16.0, right: 16.0, top: 4.0, bottom: 8.0 } }) { mut v =>
-        v.label_styled(line, st_muted(mut v, dark))
+        v.label_styled(line, st_muted(mut v, look))
     }
 }
 
-fn draw_plan_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
+fn draw_plan_tab(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme, vp: ui.Size) {
     let _ = tk
     if vp.w < 900.0 {
         v.scroll("stack", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
-            v.col("inputs", ui.Box { h: .Hug, gap: 12.0 }) { mut v => draw_inputs(s, mut v, dark, tk) }
-            v.col("summary", ui.Box { h: .Hug, gap: 12.0 }) { mut v => draw_summary_column(s, mut v, dark, tk, vp) }
+            v.col("inputs", ui.Box { h: .Hug, gap: 12.0 }) { mut v => draw_inputs(s, mut v, look, tk) }
+            v.col("summary", ui.Box { h: .Hug, gap: 12.0 }) { mut v => draw_summary_column(s, mut v, look, tk, vp) }
         }
     } else {
         v.row("split", ui.Box { h: .Fill, gap: 16.0 }) { mut v =>
-            v.scroll("inputs", ui.Box { w: .Fixed { pt: 500.0 }, h: .Fill, gap: 12.0 }) { mut v => draw_inputs(s, mut v, dark, tk) }
-            v.scroll("summary", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }) { mut v => draw_summary_column(s, mut v, dark, tk, vp) }
+            v.scroll("inputs", ui.Box { w: .Fixed { pt: 500.0 }, h: .Fill, gap: 12.0 }) { mut v => draw_inputs(s, mut v, look, tk) }
+            v.scroll("summary", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }) { mut v => draw_summary_column(s, mut v, look, tk, vp) }
         }
     }
 }
 
-fn draw_summary_column(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
-    draw_scenario_tabs(s, mut v, dark, tk)
+fn draw_summary_column(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme, vp: ui.Size) {
+    draw_scenario_tabs(s, mut v, look, tk)
     if s.mc is .Some(mc) && s.drill is .None {
-        draw_prepare_checklist(s, mut v, dark)
-        draw_mc_cards(s, mc, mut v, dark)
-        draw_plan_issues(s, mut v, dark)
-        draw_runout_warning(s, mut v, dark)
-        draw_mc_residual_note(s, mc, mut v, dark)
-        draw_mc_fan(s, mc, mut v, dark, summary_chart_width(vp))
-        v.label_styled("Open the Results tab for the all-simulations table and the Monte Carlo yearly bands.", st_muted(mut v, dark))
+        draw_prepare_checklist(s, mut v, look)
+        draw_mc_cards(s, mc, mut v, look)
+        draw_plan_issues(s, mut v, look)
+        draw_runout_warning(s, mut v, look)
+        draw_mc_residual_note(s, mc, mut v, look)
+        draw_mc_fan(s, mc, mut v, look, summary_chart_width(vp))
+        v.label_styled("Open the Results tab for the all-simulations table and the Monte Carlo yearly bands.", st_muted(mut v, look))
         return
     }
-    if s.drill is .Some(trial) { draw_drill_crumb(s, trial, mut v, dark, tk) }
-    draw_prepare_checklist(s, mut v, dark)
-    draw_metric_cards(s, mut v, dark)
-    draw_runout_warning(s, mut v, dark)
-    draw_limit_warnings(s, mut v, dark)
-    draw_plan_issues(s, mut v, dark)
+    if s.drill is .Some(trial) { draw_drill_crumb(s, trial, mut v, look, tk) }
+    draw_prepare_checklist(s, mut v, look)
+    draw_metric_cards(s, mut v, look)
+    draw_runout_warning(s, mut v, look)
+    draw_limit_warnings(s, mut v, look)
+    draw_plan_issues(s, mut v, look)
     if !s.has_projection {
-        draw_empty_projection(s, mut v, dark)
+        draw_empty_projection(s, mut v, look)
         return
     }
-    draw_settlement_notes(s, mut v, dark)
+    draw_settlement_notes(s, mut v, look)
     let w = summary_chart_width(vp)
-    draw_portfolio_chart(s, mut v, dark, w)
-    v.label_styled("Open the Results tab for income, tax and year-by-year detail.", st_muted(mut v, dark))
+    draw_portfolio_chart(s, mut v, look, w)
+    v.label_styled("Open the Results tab for income, tax and year-by-year detail.", st_muted(mut v, look))
 }
 
-fn draw_empty_projection(s: State, mut v: ui.View<Msg>, dark: bool) {
+fn draw_empty_projection(s: State, mut v: ui.View<Msg>, look: Look) {
     if !s.blocked.is_empty() {
-        let st = st_callout(mut v, dark, warn_color(dark))
+        let st = st_callout(mut v, look, warn_color(look))
         v.col("blocked", ui.Box { style: st, gap: 6.0 }) { mut v =>
-            v.label_styled("This plan cannot be projected in this build", st_h2(mut v, dark))
-            v.label_styled(s.blocked, st_warn(mut v, dark))
-            v.label_styled("Nothing was simulated. Fix the plan (simulation mode) and the projection will run again.", st_muted(mut v, dark))
+            v.label_styled("This plan cannot be projected in this build", st_h2(mut v, look))
+            v.label_styled(s.blocked, st_warn(mut v, look))
+            v.label_styled("Nothing was simulated. Fix the plan (simulation mode) and the projection will run again.", st_muted(mut v, look))
         }
         return
     }
-    let st = st_card(mut v, dark)
+    let st = st_card(mut v, look)
     v.col("empty", ui.Box { style: st, h: .Hug, gap: 6.0 }) { mut v =>
-        v.label_styled("No projection yet", st_h2(mut v, dark))
-        v.label_styled("The projection engine returned no rows for this plan. Check the timeline and accounts, then edit any field to recompute.", st_muted(mut v, dark))
+        v.label_styled("No projection yet", st_h2(mut v, look))
+        v.label_styled("The projection engine returned no rows for this plan. Check the timeline and accounts, then edit any field to recompute.", st_muted(mut v, look))
     }
 }
 

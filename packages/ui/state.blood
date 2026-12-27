@@ -17,6 +17,13 @@ pub struct State {
     pub plan: planner.core.Plan = planner.core.Plan {}
     pub tab: Tab = .Plan
     pub dark: bool = true
+    /// Palette choice: 0 Red (default), 1 Violet, 2 Blue, 3 Emerald, 4 Amber.
+    pub palette: u64 = 0
+    /// The plan has edits not yet written by an explicit Save (drives the close prompt and the
+    /// temporary session's unsaved flag).
+    pub dirty: bool = false
+    /// The "You have unsaved changes" prompt is showing (native close / quit request while dirty).
+    pub close_prompt: bool = false
     /// Open form sections (bit `i` = section `i` expanded).
     pub open_sections: u64 = 0x1FFu64
     /// Key of the open dropdown select, "" when none.
@@ -93,6 +100,16 @@ pub enum Msg {
     Load,
     /// FR-153: write the printable HTML report (native writes the file; browser shows a note).
     SaveReport,
+    /// Pick a palette: 0 Red (default), 1 Violet, 2 Blue, 3 Emerald, 4 Amber.
+    Palette(u64),
+    /// The window was asked to close (native close button / Cmd+Q / Cmd+W).
+    CloseRequested,
+    /// Quit the app (native app-level quit).
+    QuitRequested,
+    /// Close prompt answers: save then close, discard then close, or cancel.
+    SaveAndClose,
+    DiscardAndClose,
+    CancelClose,
     ConfirmImport,
     CancelImport,
     /// Sort the Monte Carlo "All simulations" table by column `TrialSort(key)` (same key flips order).

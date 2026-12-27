@@ -1,6 +1,6 @@
 /// Small reusable widgets over the concrete `planner.ui.Msg`: violet-themed buttons, tab
 /// strips, an inline dropdown select, switches, badges and labelled text fields. All colours
-/// come from `pal_of(dark)` (see look.blood); `ui.kit` is not used for painting.
+/// come from `pal_of(look)` (see look.blood); `ui.kit` is not used for painting.
 namespace planner.ui
 
 pub enum BadgeTone { Neutral, Accent, Ok, Warn, Danger }
@@ -12,36 +12,36 @@ pub enum BtnKind { Primary, Secondary, Ghost, Danger }
 pub enum BtnSize { Sm, Md }
 
 /// A single-line text field in the input style (soft fill, 8pt radius, hairline border).
-fn form_field(mut v: ui.View<Msg>, key: str, label: str, value: str, dark: bool, send: |move str| -> Msg) {
+fn form_field(mut v: ui.View<Msg>, key: str, label: str, value: str, look: Look, send: |move str| -> Msg) {
     let id = v.scope_id().child(key)
-    let st = st_input(mut v, dark, id)
+    let st = st_input(mut v, look, id)
     v.field(key, label, value, ui.FieldSpec { style: st }, |move text| send(move text))
 }
 
 /// A caption above a text field, then an inline validation message when `error` is set.
-fn field_box(mut v: ui.View<Msg>, key: str, caption: str, value: str, error: str, dark: bool, send: |move str| -> Msg) {
+fn field_box(mut v: ui.View<Msg>, key: str, caption: str, value: str, error: str, look: Look, send: |move str| -> Msg) {
     v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-        v.label_styled(caption, st_field_label(mut v, dark))
-        form_field(mut v, "f", caption, value, dark, send)
-        if !error.is_empty() { v.label_styled(error, st_err(mut v, dark)) }
+        v.label_styled(caption, st_field_label(mut v, look))
+        form_field(mut v, "f", caption, value, look, send)
+        if !error.is_empty() { v.label_styled(error, st_err(mut v, look)) }
     }
 }
 
 /// Like `field_box`, but the field's placeholder (and accessible name) is a short hint such as
 /// "Blank = none" instead of the caption.
-fn field_box_hint(mut v: ui.View<Msg>, key: str, caption: str, hint: str, value: str, error: str, dark: bool, send: |move str| -> Msg) {
+fn field_box_hint(mut v: ui.View<Msg>, key: str, caption: str, hint: str, value: str, error: str, look: Look, send: |move str| -> Msg) {
     v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-        v.label_styled(caption, st_field_label(mut v, dark))
-        form_field(mut v, "f", hint, value, dark, send)
-        if !error.is_empty() { v.label_styled(error, st_err(mut v, dark)) }
+        v.label_styled(caption, st_field_label(mut v, look))
+        form_field(mut v, "f", hint, value, look, send)
+        if !error.is_empty() { v.label_styled(error, st_err(mut v, look)) }
     }
 }
 
 /// A fixed-width text field (used in the top bar for the plan name).
-fn form_field_w(mut v: ui.View<Msg>, key: str, label: str, value: str, width: f32, dark: bool, send: |move str| -> Msg) {
+fn form_field_w(mut v: ui.View<Msg>, key: str, label: str, value: str, width: f32, look: Look, send: |move str| -> Msg) {
     v.col(key, ui.Box { w: .Fixed { pt: width }, h: .Hug }) { mut v =>
         let id = v.scope_id().child("f")
-        let st = st_input(mut v, dark, id)
+        let st = st_input(mut v, look, id)
         v.field("f", label, value, ui.FieldSpec { style: st, w: .Fill }, |move text| send(move text))
     }
 }
@@ -50,8 +50,8 @@ fn form_field_w(mut v: ui.View<Msg>, key: str, label: str, value: str, width: f3
 
 /// One button. `kind`: .Primary (violet fill), .Secondary (soft surface), .Ghost (text only),
 /// .Danger (quiet red text, used for "Remove").
-fn ui_button(mut v: ui.View<Msg>, key: str, label: str, kind: BtnKind, size: BtnSize, dark: bool, move msg: Msg) {
-    let t = pal_of(dark)
+fn ui_button(mut v: ui.View<Msg>, key: str, label: str, kind: BtnKind, size: BtnSize, look: Look, move msg: Msg) {
+    let t = pal_of(look)
     let small = size is .Sm
     let h: f32 = if small { 28.0 } else { 34.0 }
     let font_pt: f32 = if small { 12.0 } else { 13.0 }
@@ -92,13 +92,13 @@ fn ui_button(mut v: ui.View<Msg>, key: str, label: str, kind: BtnKind, size: Btn
 }
 
 /// Quiet destructive action: red text, no fill until hover.
-fn remove_button(mut v: ui.View<Msg>, key: str, label: str, dark: bool, move msg: Msg) {
-    ui_button(mut v, key, label, .Danger, .Sm, dark, move msg)
+fn remove_button(mut v: ui.View<Msg>, key: str, label: str, look: Look, move msg: Msg) {
+    ui_button(mut v, key, label, .Danger, .Sm, look, move msg)
 }
 
 /// A small chip with a tinted background.
-fn ui_badge(mut v: ui.View<Msg>, key: str, label: str, tone: BadgeTone, dark: bool) {
-    let t = pal_of(dark)
+fn ui_badge(mut v: ui.View<Msg>, key: str, label: str, tone: BadgeTone, look: Look) {
+    let t = pal_of(look)
     let fg: ui.Color = match tone {
         .Neutral => t.muted
         .Accent => t.accent_ink
@@ -109,9 +109,9 @@ fn ui_badge(mut v: ui.View<Msg>, key: str, label: str, tone: BadgeTone, dark: bo
     let bg: ui.Color = match tone {
         .Neutral => t.surface2
         .Accent => t.accent_soft
-        .Ok => t.ok.with_alpha(if dark { 0.16 } else { 0.12 })
-        .Warn => t.warn.with_alpha(if dark { 0.16 } else { 0.12 })
-        .Danger => t.danger.with_alpha(if dark { 0.16 } else { 0.12 })
+        .Ok => t.ok.with_alpha(if look.dark { 0.16 } else { 0.12 })
+        .Warn => t.warn.with_alpha(if look.dark { 0.16 } else { 0.12 })
+        .Danger => t.danger.with_alpha(if look.dark { 0.16 } else { 0.12 })
     }
     let st = v.style(ui.Style { bg: .Some(bg), radius: 6.0, pad: ui.Insets.xy(8.0, 3.0) })
     v.row(key, ui.Box { style: st, w: .Hug, h: .Hug, align: .Center }) { mut v =>
@@ -121,8 +121,8 @@ fn ui_badge(mut v: ui.View<Msg>, key: str, label: str, tone: BadgeTone, dark: bo
 }
 
 /// A small pill switch (clickable label + track + knob). Violet track when on.
-fn ui_switch(mut v: ui.View<Msg>, key: str, label: str, checked: bool, dark: bool, move msg: Msg) {
-    let t = pal_of(dark)
+fn ui_switch(mut v: ui.View<Msg>, key: str, label: str, checked: bool, look: Look, move msg: Msg) {
+    let t = pal_of(look)
     let id = v.scope_id().child(key)
     let row_st = v.style(ui.Style {
         radius: 8.0, pad: ui.Insets.xy(4.0, 2.0), focus_for: id,
@@ -131,7 +131,7 @@ fn ui_switch(mut v: ui.View<Msg>, key: str, label: str, checked: bool, dark: boo
     v.row(key, ui.Box { style: row_st, w: .Hug, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
         v.on_click(move msg)
         v.describe_switch(checked)
-        if !label.is_empty() { v.label_styled(label, st_muted(mut v, dark)) }
+        if !label.is_empty() { v.label_styled(label, st_muted(mut v, look)) }
         let track_st = v.style(ui.Style {
             bg: .Some(if checked { t.accent } else { t.surface2 }),
             border_w: 1.0, border: .Some(if checked { t.accent } else { t.border }), radius: 10.0,
@@ -148,18 +148,18 @@ fn ui_switch(mut v: ui.View<Msg>, key: str, label: str, checked: bool, dark: boo
 }
 
 /// Caption beside a switch (form field style).
-fn switch_box(mut v: ui.View<Msg>, key: str, caption: str, checked: bool, dark: bool, tk: ui.tokens.Theme, move msg: Msg) {
+fn switch_box(mut v: ui.View<Msg>, key: str, caption: str, checked: bool, look: Look, tk: ui.tokens.Theme, move msg: Msg) {
     let _ = tk
     v.col(key, ui.Box { w: .Hug, h: .Hug, gap: 4.0 }) { mut v =>
-        v.label_styled(caption, st_field_label(mut v, dark))
-        ui_switch(mut v, "sw", "", checked, dark, move msg)
+        v.label_styled(caption, st_field_label(mut v, look))
+        ui_switch(mut v, "sw", "", checked, look, move msg)
     }
 }
 
 // ---- tabs and selects --------------------------------------------------------------------------
 
-fn tab_pill(mut v: ui.View<Msg>, key: str, label: str, selected: bool, dark: bool, move msg: Msg) {
-    let t = pal_of(dark)
+fn tab_pill(mut v: ui.View<Msg>, key: str, label: str, selected: bool, look: Look, move msg: Msg) {
+    let t = pal_of(look)
     let id = v.scope_id().child(key)
     let bg = if selected { t.accent_soft } else { ui.Color.clear() }
     let st = v.style(ui.Style {
@@ -173,24 +173,24 @@ fn tab_pill(mut v: ui.View<Msg>, key: str, label: str, selected: bool, dark: boo
 }
 
 /// A pill tab strip on a soft track; the active tab has a violet tint and violet text.
-fn tab_strip(mut v: ui.View<Msg>, key: str, labels: [str], active: u64, dark: bool, pick: |u64| -> Msg) {
-    let t = pal_of(dark)
+fn tab_strip(mut v: ui.View<Msg>, key: str, labels: [str], active: u64, look: Look, pick: |u64| -> Msg) {
+    let t = pal_of(look)
     let track = v.style(ui.Style { bg: .Some(t.surface2), radius: 10.0, pad: ui.Insets.xy(3.0, 3.0) })
     v.row(key, ui.Box { style: track, w: .Hug, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
         for i in 0..labels.len() {
             v.row_ix(i, ui.Box { w: .Hug, h: .Hug, align: .Center }) { mut v =>
-                tab_pill(mut v, "tab", labels[i], i == active, dark, pick(i))
+                tab_pill(mut v, "tab", labels[i], i == active, look, pick(i))
             }
         }
     }
 }
 
 /// Caption above a tab strip (a small segmented choice).
-fn choice_tabs(mut v: ui.View<Msg>, key: str, caption: str, labels: [str], active: u64, dark: bool, tk: ui.tokens.Theme, pick: |u64| -> Msg) {
+fn choice_tabs(mut v: ui.View<Msg>, key: str, caption: str, labels: [str], active: u64, look: Look, tk: ui.tokens.Theme, pick: |u64| -> Msg) {
     let _ = tk
     v.col(key, ui.Box { w: .Hug, h: .Hug, gap: 4.0 }) { mut v =>
-        v.label_styled(caption, st_field_label(mut v, dark))
-        tab_strip(mut v, "tabs", labels, active, dark, pick)
+        v.label_styled(caption, st_field_label(mut v, look))
+        tab_strip(mut v, "tabs", labels, active, look, pick)
     }
 }
 
@@ -198,12 +198,12 @@ fn choice_tabs(mut v: ui.View<Msg>, key: str, caption: str, labels: [str], activ
 /// option buttons in place (pushes the content below), highlighted with the violet accent.
 fn choice_select(
     mut v: ui.View<Msg>, key: str, caption: str, placeholder: str, options: [str],
-    selected: Option<u64>, is_open: bool, move toggle: Msg, dark: bool, tk: ui.tokens.Theme, pick: |u64| -> Msg,
+    selected: Option<u64>, is_open: bool, move toggle: Msg, look: Look, tk: ui.tokens.Theme, pick: |u64| -> Msg,
 ) {
     let _ = tk
-    let t = pal_of(dark)
+    let t = pal_of(look)
     v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-        v.label_styled(caption, st_field_label(mut v, dark))
+        v.label_styled(caption, st_field_label(mut v, look))
         let id = v.scope_id().child("sel")
         let label = match selected {
             .Some(ix) => if ix < options.len() { options[ix].clone() } else { placeholder.clone() }
@@ -240,8 +240,8 @@ fn choice_select(
 
 // ---- dividers ----------------------------------------------------------------------------------
 
-fn ui_divider(mut v: ui.View<Msg>, key: str, dark: bool) {
-    let t = pal_of(dark)
+fn ui_divider(mut v: ui.View<Msg>, key: str, look: Look) {
+    let t = pal_of(look)
     let st = v.style(ui.Style { bg: .Some(t.border), radius: 0.0 })
     v.row(key, ui.Box { style: st, w: .Fill, h: .Fixed { pt: 1.0 } }) { mut v =>
         v.decorative()

@@ -81,3 +81,46 @@ pub fn MemoryStore.read(store: MemoryStore) -> Option<str> {
     if store.text.is_empty() { return .None }
     .Some(store.text.clone())
 }
+
+
+// ---- native session (temporary working draft + preferences) ---------------------------------
+
+/// What the native session file holds: the working plan, the ui preferences, and whether the
+/// plan has unsaved edits (so a crash/force-quit never loses an hour of edits).
+@derive(Show, std.Json)
+pub struct Session {
+    pub schema_version: u32 = 1,
+    pub plan: planner.core.Plan = planner.core.Plan {},
+    pub dark: bool = true,
+    pub palette: u64 = 0,
+    pub unsaved: bool = false,
+}
+
+pub fn encode_session(s: State) -> str {
+    let sess = Session { plan: s.plan.clone(), dark: s.dark, palette: s.palette, unsaved: s.dirty }
+    std.json.encode(sess)
+}
+
+/// A cleared session: preferences kept, no unsaved draft (used after Save / Discard).
+pub fn encode_session_clean(s: State) -> str {
+    let sess = Session { plan: s.plan.clone(), dark: s.dark, palette: s.palette, unsaved: false }
+    std.json.encode(sess)
+}
+
+/// Restore a session: preferences always; the plan only when the session holds unsaved work
+/// (which is then marked dirty and noted in the status line). Returns false for unreadable text.
+pub fn restore_session(mut s: State, text: str) -> bool {
+    let sess = std.json.decode<Session>(text) catch { _ => return false }
+    let dark = sess.dark
+    let palette = sess.palette
+    let unsaved = sess.unsaved
+    let version = sess.schema_version
+    s.dark = dark
+    s.palette = if palette > 4u64 { 0u64 } else { palette }
+    if unsaved && version <= 1u32 {
+        replace_plan(mut s, sess.plan)
+        s.dirty = true
+        s.status = "Restored your unsaved session — Save to keep it as ~/bloodloss-plan.json"
+    }
+    true
+}
