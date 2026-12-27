@@ -247,6 +247,7 @@ field is omitted on decode; "—" means the field is required on decode.
 | `physical_assets` | `Vec<PhysicalAsset>` | `[]` | |
 | `contribution_rules` | `Vec<ContributionRule>` | `[]` | applied in ascending `rank` |
 | `leftover` | `LeftoverRule` | `Save` | `Save` \| `Spend` |
+| `roth_conversions` | `Vec<RothConversion>` | `[]` | FR-079 (US only; `bcc843b`): `{ "id", "from_account_id" ("" = first pre-tax), "to_account_id" ("" = first Roth), "from_age" (0), "to_age" (125), "amount": {"FixedAmount":{"cents":N}} or {"FillBracket":{"rate":0.12}}, "enabled": true }`; runs each tax year where the primary's age attained in the year is in `from_age..=to_age`, at year-end settlement before the final tax passes; the conversion is ordinary income (no FICA, no early penalty, not NII) and becomes Roth contribution basis (5-year rule simplified) |
 | `glide_path` | `Option<GlidePath>` | `null` | FR-029: `GlidePath { target_bond_percent: 0..=100, end_age: 18..=110 }`; across years each account's bond share is interpolated from its `percent_bonds` at the plan start age to `target_bond_percent` at `end_age`, then held; `Savings` ignores it |
 | `withdrawal_strategy` | `WithdrawalStrategy` | `Default` | FR-073: `Default` (country order) \| `TaxDeferredFirst` \| `TaxableFirst` \| `RothFirst` \| `Proportional` \| `Custom { order: [account ids] }` (JSON: `"Proportional"` or `{"Custom":{"order":["a1","a2"]}}`); minimums always come first |
 | `spending` | `SpendingSettings` | see below | |
@@ -270,6 +271,9 @@ field is omitted on decode; "—" means the field is required on decode.
 | `cpp_start_age` | `u8` | `65` | Canada: CPP claiming age 60..=70 |
 | `oas_amount_at_65_cents` | `i64` | `0` | Canada: annual OAS pension at 65 in today's dollars; 0 = none |
 | `oas_start_age` | `u8` | `65` | Canada: OAS claiming age 65..=70 (+0.6%/mo deferral, +10% from 75) |
+| `ss_amount_at_fra_cents` | `i64` | `0` | US (`87c30fd`): annual Social Security benefit at full retirement age in today's dollars (worker PIA / spousal benefit / survivor benefit base); 0 = none. Engine applies the claim-age adjustment via `planner.us.benefit_cents` and pays it from `ss_claim_age` |
+| `ss_claim_age` | `u8` | `67` | US: Social Security claiming age 62..=70 |
+| `ss_benefit_kind` | `SsBenefitKind` | `RetiredWorker` | US: `RetiredWorker` \| `Spouse` \| `Survivor` |
 
 #### `Account`
 
@@ -416,6 +420,7 @@ of salary, 5.0 = 5%), `annual_cap_cents` (default `null`; dollar cap on the matc
 | `tax.filing_status` | `FilingStatus` | `Single` | `Single` \| `MarriedFilingJointly` \| `HeadOfHousehold` |
 | `tax.state_tax_rate` | `f64` | `0.0` | flat placeholder state tax on ordinary income after the federal standard deduction |
 | `tax.prior_year_income_cents` | `Option<i64>` | `null` | Canada: prior-year net income for year 1's OAS recovery tax (later years use the previous settled year's net income; null → planner.ca falls back to the current year) |
+| `tax.income_splitting` | `bool` | `false` | Canada only (`91dd617`, wired `bcc843b`): "taxed as a couple" even income split (twice the tax on half the household income); ignored for US. Default false = single |
 | `simulation.mode` | `SimulationMode` | `FixedReturns` | `FixedReturns` \| `StochasticReturns` \| `HistoricalReturns` \| `MonteCarloStochastic` \| `MonteCarloHistorical` |
 | `simulation.seed` | `u64` | `9521` | 1..99999 |
 | `simulation.sims` | `u32` | `500` | 1..10000 |
@@ -497,6 +502,9 @@ What a projection returns — the contract the CLI and UI read. All are `std.Jso
 | `taxes` | `TaxYear` | `gross_income_cents`, `agi_cents`, `taxable_income_cents`, `federal_tax_cents`, `capital_gains_tax_cents`, `niit_cents`, `state_tax_cents`, `payroll_tax_cents`, `penalties_cents`, `total_tax_cents`, `effective_rate`, `marginal_rate`, `ss_taxable_cents`, `withholding_cents`, `oas_clawback_cents` (Canada OAS recovery tax, `c1d45a1`) |
 | `shortfall_cents` | `i64` | spending that could not be paid |
 | `spending_target_cents` | `i64` | the year's spending goal (nominal) |
+| `cpp_cents`, `oas_cents` | `i64` | Canada: CPP / OAS benefits received this year (before recovery tax), included in `income_cents` (`91dd617`) |
+| `roth_conversion_cents` | `i64` | US: amount moved pre-tax → Roth this year (FR-079, `bcc843b`); also in the source account's withdrawals and the destination's contributions |
+| `limit_breaches` | `Vec<LimitBreach>` | contribution-limit overages per statutory group (`87c30fd`): `{ account_id, limit_kind, limit_cents, contributed_cents }`; `limit_kind` = ElectiveDeferral \| Ira \| Hsa \| Rrsp \| Tfsa \| Fhsa; employee contributions only; warn only, inputs never truncated |
 | `savings_rate` | `f64` | `contributions_cents / income_cents` (0 when income is 0) — FR-048 |
 | `withdrawal_rate` | `f64` | `withdrawals_cents / reconstructed opening portfolio` (closing − contributions − growth + withdrawals), 0 when opening ≤ 0 — FR-048 |
 | `inflation_index` | `f64` | cumulative CPI factor since plan start (start = 1.0) |
@@ -560,6 +568,7 @@ What exists in `planner.engine` today (`packages/engine/` — **implemented, eng
 | `project_many(plan, sims, seed) -> planner.core.MultiSummary` | works | Monte Carlo summary: `runs` (denominator = all runs), `successes`, `probability_of_success`, `chance_of_retiring`, `chance_of_bankruptcy`, final-balance mean/median/P10/P90, mean portfolio at retirement, mean lifetime taxes/penalties/shortfall, bankruptcy age min/max/mean, `runs_with_tax_residual`, `max_tax_residual_cents`, `trials: Vec<TrialStats>` (per trial: `trial`, `success`, `final_balance_cents`, `portfolio_at_retirement_cents`, `lifetime_taxes_cents`, `total_shortfall_cents`, `bankruptcy_age`, `mean_stock_return`, `early_stock_return`, `tax_residual_cents`), `mean_metrics: planner.core.Metrics`, `retirement_age_min/max/mean`, `p10_final_trial` / `p50_final_trial` / `p90_final_trial`, `years: Vec<planner.core.YearPercentiles>` (mean + P10/P25/P50/P75/P90 balance, mean taxes/withdrawals/spending, phase shares), run context (`start_year`, `start_age`, `retirement_age`, `end_age`, `rules_id`), `seed`, `rng_version`, `provider` (`"stochastic-philox4x32-10/v1"`, or `"rejected:<tag>"` with `runs = 0`). A trial index identifies its path: `project_stochastic(plan, seed, trial)` reproduces it |
 | `analyze(plan, projection) -> planner.core.Metrics` | works | key metrics; `success` = retirement age reached and no shortfall in any year; `retirement_spending_cents` = Σ `spending_target_cents` over every non-`Accumulation` row; `retirement_age` = `context.retirement_age` (for `SwrTarget`: the age retirement actually began, or `end_age + 1` when never triggered) — see `docs/methodology.md` §2.5 |
 | `plan_months(plan) -> u64` | works | number of simulated months (0 if the plan starts at/after life expectancy) |
+| Roth conversions (FR-079) & limit breaches (FR-027/137) | works | `Plan.roth_conversions` executed at year-end settlement (US only, `bcc843b`); `YearRow.limit_breaches` filled per statutory group (`87c30fd`); US Social Security paid from `Member.ss_*` via `planner.us.benefit_cents` |
 | `preprocess_plan(plan) -> Plan` | works | the expanded plan: original accounts, then the auto Extra savings bucket slot, then generated pre-tax employer sub-accounts for Roth 401(k)/403(b) accounts (`<id>~employer`, `<name> - employer (pre-tax)`) — row `account` indices follow this order |
 | **Return scenarios (FR-124, `returns.blood`, commit `998f328`)**: `ReturnScenario { Conservative, Expected, Optimistic }`, `DEFAULT_SCENARIO_SPREAD = 0.02`, `scenario_shift(scenario, conservative_spread, optimistic_spread) -> f64` (−c / 0 / +o), `with_return_scenario(plan, scenario, c, o) -> Plan` (copy: stock/bond/cash returns shifted by the spread, floored at −99%; yields capped at the shifted return and floored at 0; inflation unchanged), `with_default_scenario(plan, scenario)`, `project_scenario(plan, scenario) -> Projection` (= `project_single(with_default_scenario(...))`), `scenario_label(scenario) -> str` | works | view-only shift applied to a copy of the plan before projecting (fixed/stochastic/MC alike); nothing is stored in the plan; no UI switch yet |
 | `unsupported_reason(plan) -> Option<str>` / `unsupported_mode(plan) -> Option<str>` | works | why a plan cannot be projected before projecting — now equal: **only historical simulation modes** (both countries are implemented) |
@@ -842,9 +851,7 @@ commit `325d810`) and `planner.core.minimal_plan()`; `planner.core.templates()` 
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace (281 picked, 276 passed, 4 failed, 1 refused at `6cbfdfb` — QA fixtures
-  predating the age-credit wiring + bracket-fill cent fix; the refusal is the QA FR-124 scenario
-  test's argument count). Suites:
+  the whole workspace (308 picked, **308 passed, 0 failed, 0 skipped** at `c830eac`).
   `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
   `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests
   and return-scenario tests) + `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`,

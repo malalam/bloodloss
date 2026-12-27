@@ -11,26 +11,23 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[implemented]** = code exists and is covered by passing tests (the test file is named);
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
-> Last review: commit `6cbfdfb` (engine glide path `9801865`, US Roth-conversion/Roth/SS/IRMAA
-> rules `73d2cbb`/`7ca789b`, UI explainability/chrome `6cbfdfb`; `us-federal-2026.v1`,
-> `ca-2026.v1`). `blood check` ok; `blood test` → 281 picked: 276 passed, 4 failed, 1 refused
-> (the 4 QA fixtures `ca-cpp-oas`, `ca-retirement`, `unpaid-tax-residual` + settlement-convergence
-> invariant predate engine `c1d45a1`; the refused QA FR-124 test passes 3 args to a 4-arg helper
-> — thing4 re-deriving).
-> Implemented: `planner.core` (Province + Canada member fields, taxes/filing, `GlidePath` +
-> `Plan.glide_path`, `WithdrawalStrategy` + `Plan.withdrawal_strategy`, `Account.contribution_end_age`
-> / `employer_contributions_roth`, `TaxSettings.prior_year_income_cents`, YearRow
-> `savings_rate`/`withdrawal_rate`, templates), `planner.us` (US federal + age-65+ add-on, NIIT,
-> Roth-conversion field, P2 SS benefit + IRMAA helpers), `planner.ca` (ca-2026.v1 incl. age
-> credits), `planner.engine` (US + Canada, FixedAge + SwrTarget, glide path, strategies, Roth
-> employer sub-account, tax reserve, fixed/stochastic/Monte Carlo, scenarios, settlement notes,
-> `preprocess_plan`, `analyze`), `planner.cli`, `planner.ui` (country selector, checklist,
-> scenarios, withdrawal order, explainability dialog, chrome stamps) + `apps/native` +
-> `apps/web`, QA fixtures + oracles.
+> Last review: commit `c830eac` (`us-federal-2026.v1`, `ca-2026.v1`; engine `bcc843b` Roth
+> conversions + review-002 wiring, `87c30fd` limit breaches + US SS benefits, `015dbdb` ACA
+> helpers; QA re-derived CA/tax-reserve fixtures). `blood check` ok; `blood test` → **308 picked:
+> 308 passed, 0 failed, 0 skipped**.
+> Implemented: `planner.core` (Province + Canada member fields incl. `ss_*`, `GlidePath`,
+> `WithdrawalStrategy`, `RothConversion`/`ConversionAmount`, `Account.contribution_end_age` /
+> `employer_contributions_roth`, `TaxSettings.prior_year_income_cents` / `income_splitting`,
+> YearRow `savings_rate`/`withdrawal_rate`/`cpp_cents`/`oas_cents`/`roth_conversion_cents`/
+> `limit_breaches`, `RunContext.province`), `planner.us` (federal + age-65+ add-on, NIIT, Roth
+> conversion field, US SS benefit formulas, IRMAA + ACA helpers), `planner.ca`, `planner.engine`
+> (US + Canada, FixedAge + SwrTarget, glide path, strategies, Roth employer sub-account, Roth
+> conversions, limit breaches, US SS benefits, tax reserve, fixed/stochastic/Monte Carlo,
+> scenarios, settlement notes, `preprocess_plan`, `analyze`), `planner.cli`, `planner.ui` +
+> `apps/native` + `apps/web`, QA fixtures + oracles (all green).
 > Not implemented: historical provider (rejected), physical assets, `withdrawal_start_age`
-> enforcement, multi-member households (spouse_65_plus always false), engine wiring of Roth
-> conversions / US SS benefit formulas / IRMAA, worker pool/progress — see §2.6 and
-> `docs/features-status.md`.
+> enforcement, multi-member households, engine wiring of IRMAA/ACA helpers, worker pool/progress —
+> see §2.6 and `docs/features-status.md`.
 
 ---
 
@@ -194,8 +191,26 @@ At the last month of each tax year (after settlement) one `YearRow` is recorded:
 | `taxes` | the settled tax year (`TaxYear`, §10.10) |
 | `shortfall_cents` | spending (and unpaid tax beyond the $1 settlement tolerance) that no income or portfolio could fund this year |
 | `spending_target_cents` | the `SpendingSettings` target accrued in the year (nominal; 0 during accumulation) |
+| `cpp_cents`, `oas_cents` | Canada: CPP and OAS benefits received this year (before recovery tax), included in `income_cents` (`91dd617`) |
+| `roth_conversion_cents` | US: amount moved pre-tax → Roth this year (FR-079, `bcc843b`); also included in the source account's withdrawals and the destination account's contributions |
+| `limit_breaches` | `Vec<LimitBreach { account_id, limit_kind, limit_cents, contributed_cents }>` — contribution-limit overages per statutory group this year (FR-027/137, `87c30fd`); empty when all within limits. `LimitKind`: US `ElectiveDeferral` (402(g)), `Ira`, `Hsa`; CA `Rrsp`, `Tfsa`, `Fhsa`. Employee contributions only (employer money excluded); the plan's inputs are never truncated (warn only) |
+| `cpp_cents`, `oas_cents` | Canada: CPP and OAS benefits received this year (before recovery tax), included in `income_cents` (`91dd617`) |
+| `roth_conversion_cents` | US: amount moved pre-tax → Roth this year (FR-079, `bcc843b`); also included in the source account's withdrawals and the destination account's contributions |
+| `limit_breaches` | `Vec<LimitBreach { account_id, limit_kind, limit_cents, contributed_cents }>` — contribution-limit overages per statutory group this year (FR-027/137, `87c30fd`); empty when all within limits. `LimitKind`: US `ElectiveDeferral` (402(g)), `Ira`, `Hsa`; CA `Rrsp`, `Tfsa`, `Fhsa`. Employee contributions only (employer money excluded); the plan's inputs are never truncated (warn only) |
+| `cpp_cents`, `oas_cents` | Canada: CPP and OAS benefits received this year (before recovery tax), included in `income_cents` (`91dd617`) |
+| `roth_conversion_cents` | US: amount moved pre-tax → Roth this year (FR-079, `bcc843b`); also included in the source account's withdrawals and the destination account's contributions |
+| `limit_breaches` | `Vec<LimitBreach { account_id, limit_kind, limit_cents, contributed_cents }>` — contribution-limit overages per statutory group this year (FR-027/137, `87c30fd`); empty when all within limits. `LimitKind`: US `ElectiveDeferral` (402(g)), `Ira`, `Hsa`; CA `Rrsp`, `Tfsa`, `Fhsa`. Employee contributions only (employer money excluded); the plan's inputs are never truncated (warn only) |
 | `savings_rate` | `contributions_cents / income_cents` (0 when income is 0) — FR-048 |
 | `withdrawal_rate` | `withdrawals_cents / reconstructed opening portfolio` where opening = closing − contributions − growth + withdrawals; 0 when that opening ≤ 0 — FR-048 |
+| `cpp_cents`, `oas_cents` | Canada: CPP and OAS benefits received this year (before recovery tax), included in `income_cents` (`91dd617`) |
+| `roth_conversion_cents` | US: amount moved pre-tax → Roth this year (FR-079, `bcc843b`); also included in the source account's withdrawals and the destination account's contributions |
+| `limit_breaches` | `Vec<LimitBreach { account_id, limit_kind, limit_cents, contributed_cents }>` — contribution-limit overages per statutory group this year (FR-027/137, `87c30fd`); empty when all within limits. `LimitKind`: US `ElectiveDeferral` (402(g)), `Ira`, `Hsa`; CA `Rrsp`, `Tfsa`, `Fhsa`. Employee contributions only (employer money excluded); the plan's inputs are never truncated (warn only) |
+| `cpp_cents`, `oas_cents` | Canada: CPP and OAS benefits received this year (before recovery tax), included in `income_cents` (`91dd617`) |
+| `roth_conversion_cents` | US: amount moved pre-tax → Roth this year (FR-079, `bcc843b`); also included in the source account's withdrawals and the destination account's contributions |
+| `limit_breaches` | `Vec<LimitBreach { account_id, limit_kind, limit_cents, contributed_cents }>` — contribution-limit overages per statutory group this year (FR-027/137, `87c30fd`); empty when all within limits. `LimitKind`: US `ElectiveDeferral` (402(g)), `Ira`, `Hsa`; CA `Rrsp`, `Tfsa`, `Fhsa`. Employee contributions only (employer money excluded); the plan's inputs are never truncated (warn only) |
+| `cpp_cents`, `oas_cents` | Canada: CPP and OAS benefits received this year (before recovery tax), included in `income_cents` (`91dd617`) |
+| `roth_conversion_cents` | US: amount moved pre-tax → Roth this year (FR-079, `bcc843b`); also included in the source account's withdrawals and the destination account's contributions |
+| `limit_breaches` | `Vec<LimitBreach { account_id, limit_kind, limit_cents, contributed_cents }>` — contribution-limit overages per statutory group this year (FR-027/137, `87c30fd`); empty when all within limits. `LimitKind`: US `ElectiveDeferral` (402(g)), `Ira`, `Hsa`; CA `Rrsp`, `Tfsa`, `Fhsa`. Employee contributions only (employer money excluded); the plan's inputs are never truncated (warn only) |
 | `savings_rate` | `contributions_cents / income_cents` (0 when income is 0) — FR-048 |
 | `withdrawal_rate` | `withdrawals_cents / reconstructed opening portfolio` where opening = closing − contributions − growth + withdrawals; 0 when that opening ≤ 0 — FR-048 |
 | `inflation_index` | cumulative CPI factor since the plan start (1.0 at the start year, `(1 + inflation)^years` at each year end) |
@@ -916,13 +931,28 @@ See §8.4. `early_penalty_rate(kind, age)` — 10% Traditional/Roth 401(k)/403(b
 
 ### 10.11 Roth conversions (rules level) and P2 benefit helpers
 
-- **Roth conversions (FR-079, `73d2cbb`) — rules level only, not wired into the engine**:
-  `TaxFacts.roth_conversion_cents` is ordinary income (added to the pre-tax withdrawal income →
-  AGI, provisional income and NIIT MAGI) with **no FICA** (payroll is computed on wages only),
-  **no early penalty**, and it is **not** net investment income. Tests: "roth conversion is
-  ordinary income without FICA", "roth conversion counts in provisional income and MAGI but not
-  NII".
-- **US Social Security benefit formulas (FR-035/103, P2 helpers, `7ca789b`, not wired)**: early
+- **Roth conversions (FR-079, rules `73d2cbb`, engine `bcc843b`) — US plans only**:
+  `Plan.roth_conversions: Vec<RothConversion { id, from_account_id, to_account_id, from_age,
+  to_age, amount, enabled }>` — `from_account_id` empty = first enabled pre-tax account,
+  `to_account_id` empty = first enabled Roth account; the rule runs for each tax year where the
+  primary member's age attained in the year is in `from_age..=to_age`. `ConversionAmount`:
+  `FixedAmount { cents }` (annual, today's dollars inflated by the year CPI factor) or
+  `FillBracket { rate }` (as much as keeps the year's top ordinary marginal rate at or below
+  `rate` — US marginal bracket rate — capped by the source balance). At the **year-end
+  settlement, before the final tax passes**, the engine moves the amount pre-tax → Roth; it is
+  ordinary income (`TaxFacts.roth_conversion_cents` → AGI, provisional income, NIIT MAGI), **no
+  FICA**, **no early penalty**, **not NII**. `YearRow.roth_conversion_cents` records it (also
+  included in the source account's withdrawals and the destination account's contributions, so
+  conservation holds). The 5-year rule is simplified: the converted amount becomes Roth
+  contribution basis immediately. Canadian plans ignore these rules (no RRSP→TFSA transfers).
+- **US Social Security benefit formulas (FR-035/103, helpers `7ca789b`; engine `87c30fd`,
+  noted there as held pending lead OK)**: `Member.ss_amount_at_fra_cents` (annual benefit at full
+  retirement age in today's dollars: the worker's PIA for `RetiredWorker`, the spousal benefit
+  for `Spouse`, the deceased worker's benefit base for `Survivor`; 0 = none),
+  `ss_claim_age` (62..=70, default 67), `ss_benefit_kind` (`SsBenefitKind`: `RetiredWorker` |
+  `Spouse` | `Survivor`). The engine pays `planner.us.benefit_cents(kind, amount_at_fra,
+  claim_age, birth_year)` from the month the member reaches `ss_claim_age`, monthly, indexed
+  from the plan start, as Social Security income (provisional-income taxation). Formulas: early
   worker reduction 5/9 of 1% per month for the first 36 months before FRA then 5/12 of 1% per
   month (max 30% at 62 when FRA 67); delayed credits 2/3 of 1% per month (8%/yr, born 1943+) to
   70; FRA 66 (1943–1954) +2 months/yr (1955–1959) 66/2 → 67 (1960+); spousal 50% of the worker
@@ -933,7 +963,34 @@ See §8.4. `early_penalty_rate(kind, age)` — 10% Traditional/Roth 401(k)/403(b
   `spousal_benefit_factor/cents`, `survivor_benefit_factor/cents`, `BenefitKind` +
   `benefit_cents`. Simplifications: claim age taken as the month of that birthday; birth-month /
   Jan-1 rule not modelled; disability/child/family-maximum and dual-entitlement offsets not
-  modelled. Sources: SSA "Early or delayed retirement", "Benefits By Year Of Birth".
+  modelled. Sources: SSA "Early or delayed retirement", "Benefits By Year Of Birth". No UI field
+  for these member fields yet. No UI field
+  for these member fields yet. No UI field
+  for these member fields yet.
+- **US ACA premium tax credit (FR-104/045, P2 helpers, `015dbdb`, not wired)**: 2025 HHS
+  poverty lines for 2026 coverage (`FPL_2025_FIRST_2026_CENTS` $15,650,
+  `FPL_2025_ADDITIONAL_2026_CENTS` $5,500; `fpl_100_cents(family_size, idx)`,
+  `fpl_percent(income, family_size, idx)`) and the Rev. Proc. 2025-25 applicable percentage table
+  (`aca_applicable_percentage(fpl_pct)`: 2.10% below 133% FPL, linear to 3.14% at 133→150, 4.19%
+  at 150→200, 6.60% at 200→250, 8.44% at 250→300, 9.96% top band),
+  `aca_required_contribution_cents(household_income, family_size, idx)`,
+  `aca_premium_tax_credit_cents(household_income, family_size, benchmark_premium_cents, idx)`.
+- **US ACA premium tax credit (FR-104/045, P2 helpers, `015dbdb`, not wired)**: 2025 HHS
+  poverty lines for 2026 coverage (`FPL_2025_FIRST_2026_CENTS` $15,650,
+  `FPL_2025_ADDITIONAL_2026_CENTS` $5,500; `fpl_100_cents(family_size, idx)`,
+  `fpl_percent(income, family_size, idx)`) and the Rev. Proc. 2025-25 applicable percentage table
+  (`aca_applicable_percentage(fpl_pct)`: 2.10% below 133% FPL, linear to 3.14% at 133→150, 4.19%
+  at 150→200, 6.60% at 200→250, 8.44% at 250→300, 9.96% top band),
+  `aca_required_contribution_cents(household_income, family_size, idx)`,
+  `aca_premium_tax_credit_cents(household_income, family_size, benchmark_premium_cents, idx)`.
+- **US ACA premium tax credit (FR-104/045, P2 helpers, `015dbdb`, not wired)**: 2025 HHS
+  poverty lines for 2026 coverage (`FPL_2025_FIRST_2026_CENTS` $15,650,
+  `FPL_2025_ADDITIONAL_2026_CENTS` $5,500; `fpl_100_cents(family_size, idx)`,
+  `fpl_percent(income, family_size, idx)`) and the Rev. Proc. 2025-25 applicable percentage table
+  (`aca_applicable_percentage(fpl_pct)`: 2.10% below 133% FPL, linear to 3.14% at 133→150, 4.19%
+  at 150→200, 6.60% at 200→250, 8.44% at 250→300, 9.96% top band),
+  `aca_required_contribution_cents(household_income, family_size, idx)`,
+  `aca_premium_tax_credit_cents(household_income, family_size, benchmark_premium_cents, idx)`.
 - **US Medicare IRMAA (FR-104, P2 helpers, `7ca789b`, not wired)**: 2026 CMS figures — Part B
   standard monthly premium $202.90, Part D base $38.99, Part B annual deductible $283. IRMAA
   brackets keyed on MAGI from 2 years prior: Single/HOH 109,000 / 137,000 / 171,000 / 205,000 /
@@ -1132,8 +1189,11 @@ provincial tax. Accuracy review `81db749`: federal BPAF verified via T4127; Mani
 `packages/engine/country.blood` (+ `sim.blood`) dispatches on `plan.country`:
 
 - **Residence**: the primary member's `province` (`planner.core.Province`, default Ontario — 13
-  variants; mapped to `planner.ca.Province`). "Taxed as a couple" = `tax.filing_status ==
-  MarriedFilingJointly` → `couple_split` (the even-split approximation, FR-116).
+  variants; `planner.ca` now uses `planner.core.Province` directly, duplicate enum removed
+  `fa9c77b`; `RunContext.province` reports the province used, null for US plans). "Taxed as a
+  couple" (even-split approximation, FR-116) = `tax.income_splitting` (`91dd617`, default false)
+  — wired in `bcc843b` (the engine previously derived it from `filing_status ==
+  MarriedFilingJointly`).
 - **Tax facts** (`build_ca_facts`): wages (gross), pre-tax deferrals, withholding, registered
   withdrawals (RRSP/RRIF/LIRA/LIF/HFSA-type `Pretax` withdrawals) → `rrsp_withdrawals_cents`,
   other ordinary income, **interest = accrued interest + the stock yield** (dividends are taxed
