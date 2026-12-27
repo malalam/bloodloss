@@ -972,12 +972,12 @@ test "FR-026: Roth 401(k) employer money goes to a generated pre-tax sub-account
 /// year (later years use the previous settled net income). Ontario, born 1954-01 (72 in 2026),
 /// life expectancy 75 -> 2026-2028; OAS $9,150/yr at 65 + pension $20,000/yr (OtherIncome);
 /// prior_year_income $100,000 -> 2026 clawback 15% x (100,000 - 93,454) = $981.90 = 98,190c.
-/// 2026 income 29,150: federal 14% x 29,150 = 4,081 - 2,303.28 = 1,777.72 = 177,772c;
-/// Ontario basic 5.05% x 29,150 = 1,472.08 = 147,208 - 65,594 = 81,614; health premium 6% x
-/// 9,150 = 549.00 = 54,900 capped at 30,000 -> 30,000; reduction 0 -> provincial 111,614c;
-/// total 177,772 + 111,614 + 98,190 = 387,576c. 2027/2028: prior-year income 29,150 -> no
-/// clawback -> 289,386c. Leftover to the bucket: 2,915,000 - tax: 2,527,424 / 5,153,038 /
-/// 7,778,652.
+/// 2026 income 29,150, age 72 (age credits apply): federal 14% x 29,150 = 4,081 - BPA
+/// 2,303.28 - age credit 1,289.12 = 488.60 = 48,860c; Ontario basic 5.05% x 29,150 = 1,472.08
+/// = 147,208 - BPA 65,594 - age credit 32,027 = 49,587; health premium capped 30,000;
+/// reduction 10,413 -> basic 39,174 -> provincial 69,172c; total 48,860 + 69,172 + 98,190 =
+/// 216,222c. 2027/2028: prior-year income 29,150 -> no clawback -> 118,032c. Leftover to the
+/// bucket: 2,915,000 - tax: 2,698,778 / 5,495,746 / 8,292,714.
 test "CA prior-year income: OAS clawback in year 1 from TaxSettings.prior_year_income_cents" {
     let plan = planner.core.Plan {
         name: "Prior-year income probe"
@@ -992,14 +992,17 @@ test "CA prior-year income: OAS clawback in year 1 from TaxSettings.prior_year_i
     let proj = planner.engine.project_fixed(plan)
     assert proj.rows.len() == 3
     assert proj.rows[0].income_cents == 2_915_000
-    assert proj.rows[0].taxes.federal_tax_cents == 177_772
-    assert proj.rows[0].taxes.state_tax_cents == 111_614
-    assert proj.rows[0].taxes.total_tax_cents == 387_576       // incl. the 98,190 clawback
-    assert proj.rows[0].total_balance_cents == 2_527_424
-    assert proj.rows[1].taxes.total_tax_cents == 289_386       // no clawback in year 2
-    assert proj.rows[1].total_balance_cents == 5_153_038
-    assert proj.rows[2].taxes.total_tax_cents == 289_386
-    assert proj.rows[2].total_balance_cents == 7_778_652
+    // Age 72: federal 48,860 (after BPA + federal age credit) and Ontario 69,172
+    // (basic after BPA/age credit and the ON reduction, plus 30,000 health premium),
+    // plus the 98,190 clawback from prior-year income.
+    assert proj.rows[0].taxes.federal_tax_cents == 48_860
+    assert proj.rows[0].taxes.state_tax_cents == 69_172
+    assert proj.rows[0].taxes.total_tax_cents == 216_222       // incl. the 98,190 clawback
+    assert proj.rows[0].total_balance_cents == 2_698_778
+    assert proj.rows[1].taxes.total_tax_cents == 118_032       // no clawback in year 2
+    assert proj.rows[1].total_balance_cents == 5_495_746
+    assert proj.rows[2].taxes.total_tax_cents == 118_032
+    assert proj.rows[2].total_balance_cents == 8_292_714
 }
 
 // ───────────────────────────── engine acceptance fixtures ─────────────────────────────
@@ -1279,7 +1282,7 @@ test "invariant: seeded Monte Carlo is repeatable for the same seed and differs 
 /// FR-101: every tax year settles within the documented 10 passes, and reports the unpaid
 /// residual instead of hiding it. Across all fixtures every settlement note has residual 0 and
 /// at most 10 passes, except unpaid-tax-residual where the tax cannot be funded and the residual
-/// equals the shortfall recorded that year (1,317,000c).
+/// equals the shortfall recorded that year (1,271,900c).
 test "invariant: tax settlement converges within its documented pass limit; unpaid tax is reported as a residual" {
     provide { std.sys.Host } {
         for name in planner.qa.fixture_names() {
@@ -1291,7 +1294,7 @@ test "invariant: tax settlement converges within its documented pass limit; unpa
                 let note = d.settlements[i]
                 assert note.passes <= 10
                 if name == "unpaid-tax-residual" {
-                    assert note.residual_cents == 1_317_000
+                    assert note.residual_cents == 1_271_900
                 } else {
                     if note.residual_cents != 0 {
                         dbg("${name} ${note.year}: residual ${note.residual_cents} after ${note.passes} passes")
