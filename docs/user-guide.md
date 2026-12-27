@@ -2,9 +2,10 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `5f8a113` (engine 0.2.0): the shared screens (`packages/ui`), the native desktop
+Status at commit `e42033a` (engine 0.2.0): the shared screens (`packages/ui`), the native desktop
 entry (`apps/native`) and the browser build (`apps/web`, Wasm) are on `main`; `blood check`
-passes and `blood test` → 186 passed, 0 failed, 0 skipped. Labels and behaviour below are taken
+passes; `blood test` → 186 passed, 4 failed (QA fixture expectations predating the tax-reserve
+change), 0 skipped. Labels and behaviour below are taken
 from `packages/ui/{draw_root,draw_plan,draw_results,apply,state,store,widgets,enums}.blood`,
 `apps/native/{main,store}.blood` and `apps/web/`. The screens project with
 `planner.engine.project_fixed`, take headline numbers from `planner.engine.analyze` and the check
@@ -49,7 +50,7 @@ scripts/serve-web.sh [port]    # serves apps/web at http://localhost:8080/
 
 The browser build runs the same screens and the same engine locally. It keeps the plan **in
 memory for the session only** — there is no file save/load and no persistence in the browser
-(see §6).
+(see §6 and the persistence note in §7).
 
 ## 2. The window at a glance
 
@@ -250,7 +251,13 @@ summarises lifetime contributions, withdrawals, growth and taxes.
   reason and the current plan is not replaced; older schema versions are migrated forward and
   reported as warnings in the preview.
 - **Browser build**: Save/Load only show "Saving is available in the desktop app" / "Loading is
-  available in the desktop app". The plan lives in memory for the session.
+  available in the desktop app". The plan lives in memory for the session — **no** localStorage,
+  IndexedDB, autosave or cross-tab sync.
+- **Persistence scope (M0 exception):** `docs/features.md` FR-150 / UC-15 / UC-16 describe local
+  persistence for every target, including the browser. The shipped scope is **native-desktop
+  persistence only** (atomic single-slot JSON file + import preview); browser persistence is
+  deferred pending a decision (raise with Moalam / the lead). FR-150 is therefore not marked
+  complete.
 - **Load demo** loads `planner.core.demo_us()`; **Reset** returns to the empty single-member
   "My plan" (the minimal plan).
 - The saved JSON is the `Plan` document described in [`agent-guide.md`](agent-guide.md) §2 — it
@@ -259,7 +266,8 @@ summarises lifetime contributions, withdrawals, growth and taxes.
 ## 7. Browser build differences
 
 - Same screens and the same engine (Wasm); all computation is local.
-- No file save/load and no persistence: the plan is lost when the tab closes.
+- No file save/load and no persistence (no localStorage/IndexedDB): the plan is lost when the
+  tab closes — see the M0 persistence exception in §6.
 - First load needs `index.html`, the JS host (`apps/web/js/`), `ui.wgsl` and
   `apps/web/surface.wasm`; after that the app runs in the page.
 

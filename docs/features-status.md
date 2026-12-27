@@ -22,13 +22,28 @@ differ on verification, QA's record wins and this column is updated from it. FRs
 `◐ partial` here but `✅ verified` by QA mean: implemented and independently verified (the
 implementation note lists what is still missing for the full requirement).
 
-Last updated: commit `af336ff` (engine `c288870` / `16da60e`, 0.2.0; `us-federal-2026.v1`,
-`ca-2026.v1`). QA verdicts merged from `docs/qa/feature-status.md` (snapshot `7aad42b`: 186
-passed, 0 failed, 0 skipped; cli 33, qa 25, ui 25 headless; D1/D2/D3/D4/D7 resolved, D5 open
-question). **Transiently red on `main`:** engine `16da60e` moved `MultiSummary` / `TrialStats` /
-`YearPercentiles` to `planner.core.result`; UI fixed in `ba80f46`, `packages/cli` still names
-`planner.engine.MultiSummary` (`lib.blood:652`, `cli_tests.blood:410`) → `blood check` /
-`blood test` refuse to load until thing4 updates the imports.
+Last updated: commit `e42033a` (engine `c288870` / `16da60e`, 0.2.0; `us-federal-2026.v1`,
+`ca-2026.v1`; UI `ba80f46`, CLI `da475a2`). QA verdicts merged from
+`docs/qa/feature-status.md` (snapshot `7aad42b`: 186 passed; cli 33, qa 25, ui 25 headless;
+D1/D2/D3/D4/D7 resolved, D5 open question).
+
+`blood check` → ok at `e42033a`. `blood test` → **190 picked: 186 passed, 4 failed, 0 skipped**
+(the 4 are QA tests whose expectations predate engine `16da60e`'s tax reserve: fixtures
+`employer-match` (`lifetime_contributions_cents`), `single-401k-contribution-growth`
+(`lifetime_withdrawals_cents`), `unpaid-tax-residual` (`success`) and the QA invariant "tax
+settlement converges within its documented pass limit; unpaid tax is reported as a residual" —
+open, thing1/thing4 to reconcile; QA's `docs/qa/feature-status.md` snapshot will be refreshed).
+
+**Persistence scope (open requirement conflict, architect 2026-12-27):** FR-150, UC-15 and UC-16
+assume local persistence in every target including the browser build. The shipped M0 scope is
+**native-desktop only**: `apps/native` saves one pretty JSON document atomically to
+`$BLOODLOSS_PLAN` or `~/bloodloss-plan.json` (`bloodloss.app.PlanStore`), with schema-version
+checks, 1 MB cap, migration warnings and an import preview dialog; the **browser build
+(`apps/web`) is in-memory for the session only** (Save/Load show "…is available in the desktop
+app"; no localStorage/IndexedDB, no autosave, no cross-tab coherence). **Documented M0 exception**
+— FR-150 stays ◐ (partial) until either browser storage/autosave lands or Moalam accepts the
+native-only exception for v1; FR-151 (JSON save/load) is about the document format and is ◐ for
+its own remaining items (dated filename/timestamp, clipboard, file picker).
 On `main`: `planner.core` (7), `planner.us` (30), `planner.ca` (24 — Canada rules, engine NOT
 wired yet: `country = Ca` still rejected), `planner.engine` M0 + M1 (fixed + stochastic
 projections, Philox4x32-10 RNG, `project_many` Monte Carlo summary, settlement notes,
@@ -87,7 +102,7 @@ Rows without an override are **⬜ not started**. Owner column = package owner f
 | FR-006 | P1 | Defaults & templates: per-country default profile/assumptions/accounts; demo templates ("Standard... | ui | demo plan (planner.ui.demo_plan) loads on start; Load demo / Reset buttons | ui_tests.blood; run the app | ◐ demo + reset only; per-country templates not started  ⬜ not started |
 | FR-007 | P2 | Net-worth tracker (optional): list of assets (typed) and liabilities with value/balance, URL, upd... | core + ui | — | — | ⬜ not started  ⬜ not started |
 | FR-008 | P0 | Validation: every input validated by typed schema with field ranges and cross-field rules (e.g. c... | core | planner.core.validate in packages/core/validate.blood; already-retired plans allowed (retirement_age <= life_expectancy); recurring streams may be lifelong | core_tests.blood: "validation catches bad input" | ◐ core rules implemented; not every FR-008 rule yet (duplicate expense/debt/asset ids, owner bounds); UI shows field messages + issue badge  ◐ partial |
-| FR-009 | P0 | Privacy / local-first: all data stays on the device by default; per-plan private flag; no telemet... | ui | no network or telemetry code anywhere; browser build is static/local, plan in memory; desktop saves locally | — | ◐ local-first held (nothing leaves the machine); per-plan private flag not applicable yet  ◐ partial |
+| FR-009 | P0 | Privacy / local-first: all data stays on the device by default; per-plan private flag; no telemet... | ui | no network or telemetry code anywhere; browser build is static/local and keeps the plan in memory only; desktop saves locally | — | ◐ local-first held (nothing leaves the machine); browser has no persistence (native-only M0 exception, see FR-150); per-plan private flag not applicable yet; QA: ◐ partial |
 | FR-010 | P0 | Timeline: birth month/year (age derived from dates, not floats), life expectancy / planning end d... | core + engine | Member fields + Member.age_at (packages/core/plan.blood); engine timeline Timebase/timebase_of, plan_months, age_at_abs (packages/engine/sim.blood) | core_tests.blood: "member age"; engine_tests.blood: "already retired zero balance plan", "drawdown zero return" | ✅ timeline + ages implemented in engine M0; UI timeline visualisation (FR-014) pending  ✅ verified |
 | FR-011 | P1 | Retirement trigger: (a) fixed retirement age; (b) SWR target — retire when portfolio × SWR covers... | engine | FixedAge: engine retirement transition (step_month step 2); SwrTarget currently falls back to the member retirement_age (rate ignored) | engine_tests.blood: "drawdown zero return", "withdrawal rate spending mode" | ◐ FixedAge works; SWR-target trigger not implemented  ◐ partial |
 | FR-012 | P0 | Already-retired plans work: withdrawals start today, labels read "Portfolio today / this year"; a... | engine | retired detected when age >= retirement age; effective retirement age = max(start_age, ret_age); spending starts immediately | engine_tests.blood: "already retired zero balance plan", "withdrawal rate spending mode" | ✅ engine: already-retired plans and $0-balance plans run; UI labels pending  ✅ verified |
@@ -183,7 +198,7 @@ Rows without an override are **⬜ not started**. Owner column = package owner f
 | FR-140 | P1 (clone plan) / P2 (true compare) | Scenarios: create scenario variants of a plan (override facts like retirement date, spending, all... | ui + engine | — | — | ⬜ not started  ⬜ not started |
 | FR-141 | P2 | Undo history: full-plan snapshot before each mutation (max ~10), undo with ⌘Z/Ctrl+Z, restore new... | ui + engine | — | — | ⬜ not started  ⬜ not started |
 | FR-142 | P2 | Onboarding: first-run tour explaining dashboard / simulator / insights / resources; demo plan sho... | ui + engine | — | — | ⬜ not started  ⬜ not started |
-| FR-150 | P0 | Local persistence with autosave on change, schema version + migrations, all-or-nothing multi-key ... | ui + apps/native | apps/native PlanStore: pretty JSON written atomically (std.sys.Fs.write_atomic) to $BLOODLOSS_PLAN or ~/bloodloss-plan.json; planner.ui decode/encode + schema migration + preview (packages/ui/store.blood); browser in-memory only | ui_tests.blood; manual run | ◐ atomic save/load + schema version checks work; no autosave, no multi-key store, no cross-tab coherence  ◐ partial |
+| FR-150 | P0 | Local persistence with autosave on change, schema version + migrations, all-or-nothing multi-key writes with rollback, cross-tab reload coherence, one-time "couldn't save" dialog, legacy field migrations … | ui + apps/native | apps/native PlanStore: pretty JSON written atomically (std.sys.Fs.write_atomic) to $BLOODLOSS_PLAN or ~/bloodloss-plan.json; planner.ui store (encode_plan, decode_plan with schema-version check + migration warnings, preview_lines, import preview dialog); **browser: in-memory only (no persistence)** | ui_tests.blood; manual run | ◐ **native-only M0 exception**: desktop atomic single-slot save/load + schema checks work; browser has no local storage (FR-150/UC-15/UC-16 browser-persistence expectation deferred — needs a decision from Moalam), no autosave, no multi-key store, no cross-tab coherence; QA: ◐ partial |
 | FR-151 | P0 | JSON save/load: dated pretty-printed file of the whole plan + schema version + timestamp; load va... | ui + apps/native + cli | planner.ui.store: encode_plan (pretty JSON), decode_plan (rejects empty / >1 MB / malformed / newer schema; migrates older schema with warnings), preview_lines + import preview dialog (Replace plan / Cancel); CLI decode_plan rejects >1 MB | ui_tests.blood; cli_tests.blood | ◐ whole-plan JSON save/load, 1 MB cap, preview dialog, schema checks work; no dated filename/timestamp, no clipboard, no file picker  ◐ partial |
 | FR-152 | P1 | CSV export of the active table view: RFC 4180, UTF-8 BOM, CRLF, header first, raw numbers (curren... | cli | planner.cli.projection_csv: quoting via Blood csv package (csv.write_field), UTF-8 BOM, CRLF, header first, raw numbers, real + inflation factor columns, metadata block | cli_tests.blood: "projection_csv: BOM, header, exact row, metadata block, CRLF", "csv_field ..." | ◐ works in CLI (single active-view export); UI CSV export not started  ◐ partial |
 | FR-153 | P1 | Print / Save-as-PDF report: cover, plan inputs, summary with charts, accumulation, retirement, ta... | ui + cli | — | — | ⬜ not started  ⬜ not started |
@@ -193,7 +208,7 @@ Rows without an override are **⬜ not started**. Owner column = package owner f
 | FR-162 | P0 (responsive) / P1 (polish) | Results presentation: tabs/category selector, collapsible regions, chart tooltips, responsive (st... | ui | Results tab: metric cards, 3 canvas charts (portfolio by account, income vs spending, taxes), year-by-year table (scrollable), responsive single-column below 900pt | ui_tests.blood | ◐ implemented; chart tooltips, collapsible regions, category tables not started  ◐ partial |
 | FR-163 | P1 | Theme: System / Light / Dark following OS live, applied before first paint and persisted; theme-c... | ui | Light/Dark toggle in the top bar (dark default; session only) | ui_tests.blood (both themes) | ◐ toggle works; no System/OS-follow, no persisted preference  ◐ partial |
 | FR-164 | P1 | Accessibility: focus-trapped modals with restore, keyboard operable controls, screen-reader value... | ui | built on the ui toolkit (controls + names exposed via surface read_surface_controls/names); not independently audited | — | ◐ pending accessibility audit  ⬜ not started |
-| FR-165 | P1 | PWA / offline: installable manifest, service worker caching the app shell, network-first pages, s... | apps/web | static web build (scripts/build-web.sh -> surface.wasm, index.html + JS host); no PWA manifest/service worker | — | ◐ static browser build exists; offline PWA caching not started  ⬜ not started |
+| FR-165 | P1 | PWA / offline: installable manifest, service worker caching the app shell, network-first pages, stale-while-revalidate assets | apps/web | static web build (scripts/build-web.sh -> surface.wasm, index.html + JS host); no PWA manifest / service worker; browser build has no persistence | — | ⬜ not started (static browser build exists; offline PWA caching + browser persistence deferred); QA: ⬜ not started |
 | FR-166 | P2 | Keyboard shortcuts (undo, leave drill-down), feedback drawer, help centre. | ui | — | — | ⬜ not started  ⬜ not started |
 | FR-167 | P0 (static) / P1 (Docker) | Deployment: static hosting (GitHub Pages / any host with base path) and/or Docker; optional self-... | apps/web + scripts | scripts/build-native.sh (./bloodloss-native), scripts/build-web.sh, scripts/serve-web.sh (http://localhost:8080); static hosting of apps/web | manual build | ◐ native + static web builds work; Docker not started  ◐ partial |
 | FR-170 | P2 | AI chat per plan: streamed markdown answers grounded in plan data, key metrics and (toggleable) f... | later (not core) | — | — | ⬜ not started  ⬜ not started |

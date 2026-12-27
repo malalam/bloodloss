@@ -187,7 +187,7 @@ browser (Wasm); light/dark theme.
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Rules work in `planner.ca`** (24 tests); the engine still rejects `country = Ca` (`unsupported-country:ca`) until wired (M4) |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood test` | 186 passed, 0 failed, 0 skipped at `5f8a113`; after engine `16da60e` moved `MultiSummary` to `planner.core.result`, `cli`/`ui` still name the old type — `blood check` red until thing3/thing4 update imports |
+| `blood check` / `blood test` (`e42033a`) | `blood check` ok; `blood test`: 190 picked, 186 passed, 4 failed (QA fixture expectations predating the engine's tax-reserve change — open, thing1/thing4), 0 skipped |
 
 ## Known limitations
 
@@ -210,6 +210,11 @@ browser (Wasm); light/dark theme.
 - **Windows** native builds are experimental in Blood; expect rough edges.
 - **No market data** is bundled: historical datasets must be separately licensed, attributed and
   checksummed before they ship (D-007).
+- **Persistence is desktop-only in this build (M0 exception)**: the native app saves one JSON file
+  atomically (`$BLOODLOSS_PLAN` or `~/bloodloss-plan.json`) with schema checks and an import
+  preview; the browser build keeps the plan in memory for the session only (no localStorage /
+  IndexedDB / autosave). FR-150 / UC-15 / UC-16 assume browser persistence too — open decision for
+  Moalam; FR-150 is not marked complete.
 - **Not tax advice.**
 
 ## Contributing

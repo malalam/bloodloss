@@ -1052,10 +1052,9 @@ unpaid-tax-residual, plus ss-taxation cases) and row-level invariants in
 Carlo repeatability, settlement convergence, dividend-character and short-return-path oracles).
 QA's own verification record is [`docs/qa/feature-status.md`](qa/feature-status.md) (owner:
 thing4) — it says whether a requirement was independently verified; this page says how the
-calculation works. Unit suites at `abfdc16` (engine `16da60e`): core 7, us 30, ca 24, engine + mc, cli, ui,
-qa. **Note (transient):** after engine `16da60e` moved `MultiSummary`/`TrialStats`/
-`YearPercentiles` to `planner.core.result`, `packages/cli` and `packages/ui` still name
-`planner.engine.MultiSummary`, so `blood check` / `blood test` on `main` are red at the time of
-writing (thing3/thing4 updating the imports); QA's 186-passed snapshot in
-`docs/qa/feature-status.md` predates the move.
+calculation works. Unit suites at `e42033a`: `blood check` ok; `blood test` → 190 picked: 186 passed, 4 failed,
+0 skipped. The 4 failures are QA tests whose expectations predate engine `16da60e`'s tax reserve
+(fixtures `employer-match`, `single-401k-contribution-growth`, `unpaid-tax-residual`, and the QA
+settlement-convergence invariant) — open, thing1/thing4. QA's `docs/qa/feature-status.md` is the
+authoritative verification record.
 See `docs/features-status.md` for the FR-by-FR status.
