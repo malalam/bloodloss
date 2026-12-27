@@ -8,12 +8,14 @@ desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm, installab
 
 **Palette (`9dadb62`)** — the default palette is now **Red** (classic crimson), one of **five**
 palettes selectable from the row of colour dots in the top bar (between the tabs and Light/Dark):
-**Red (default), Violet, Blue, Emerald, Amber**. Dark Red: accent `#EF4444`, hover `#F87171`,
+**Red (default), Violet, Blue, Emerald, Amber** (each dot announces e.g. "Palette Red" to
+assistive tech). Dark Red: accent `#EF4444`, hover `#F87171`,
 primary button `#DC2626`, accent text `#FCA5A5`, page `#141012`, cards `#1E1A1B`, nested
 `#262122`. Light Red: accent `#C52B30`, hover `#A51F25`, tint `#FEF2F2`, page `#FFFAFA`, white
 cards. Status colours stay green / amber / rose. The earlier violet palette is still available as
 **Violet**. Theme and palette are remembered across restarts on the desktop app (kept in the
-session file, §6).
+session file, §6); there is no OS-follow "System" mode yet (Light/Dark + palette are explicit
+choices), and the browser does not persist them. The PWA manifest theme colour stays `#8B5CF6`.
 
 **Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
 and flows below are unchanged; the look is:
@@ -449,7 +451,8 @@ announce their on/off state to assistive technology; Escape closes dialogs.
   draft. So a crash or force-quit never loses edits.
 - **Unsaved-changes prompt (desktop, `9dadb62`)**: closing the window or Cmd+Q with unsaved edits
   shows **"You have unsaved changes"** with **Save and close** / **Discard and close** / **Cancel**
-  (Escape = Cancel). A clean plan closes immediately. *Discard and close* clears the draft.
+  (Escape = Cancel). A clean plan closes immediately. *Discard and close* writes a clean session
+(the draft is cleared; the session file itself is kept so preferences survive) and closes.
 - **Plans and templates (Plan tab, top of the inputs column)**: **New from template** buttons —
   **Standard** (`demo_us`), **Early retirement** (`demo_early_retirement`: Amount-mode spending
   with a step at 75), **Minimal** (`minimal_plan`); a right-aligned ghost **Clone plan** button
