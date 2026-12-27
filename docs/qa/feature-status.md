@@ -135,8 +135,9 @@ QA tests that pass today:
 
 ## Fixtures (`fixtures/`)
 
-Each fixture is `plan.json` + `expected.json` (hand arithmetic in `arithmetic`) + QA comparison in
-`packages/qa/qa_tests.blood`.
+Each plan fixture is `plan.json` + `expected.json` (hand arithmetic in `arithmetic`) + QA comparison in
+`packages/qa/qa_tests.blood`. Rule-only fixtures are `cases.json` (arithmetic + sources) checked by
+the oracle tests in the same file: `fixtures/ss-taxation` (US) and `fixtures/ca-tax` (Canada).
 
 | Fixture | Pins | Result |
 |---|---|---|
@@ -151,6 +152,7 @@ Each fixture is `plan.json` + `expected.json` (hand arithmetic in `arithmetic`) 
 | `cash-vs-taxable-order` | Retirement order: pre-tax bracket-fill -> Roth -> **Cash (Savings) -> taxable**; $10,000 savings + $20,000 taxable vs $15,000/yr -> savings, then taxable, then shortfall at 67 | ✅ |
 | `unpaid-tax-residual` | Tax owed with no assets to pay it: $100,000/yr pension + $100,000/yr living expense (so the tax reserve is empty at year end), nothing saved -> tax $13,170/yr recorded in `total_tax_cents` AND added to shortfall and the settlement residual (3 x 13,170 = 39,510), Bankrupt from year 1, never negative | ✅ (tolerance 12c) |
 | `ss-taxation` (cases.json) | taxable Social Security tiers (IRC 86 / Pub 915), full settle case, standard deduction, bracket boundaries, penalties, RMD table | ✅ all oracle assertions pass |
+| `ca-tax` (cases.json) | Canada ca-2026.v1: 2026 federal brackets + BPA credit, Ontario surtax tiers + health premium, Quebec abatement, couple even-split, CPP early/late + clamping, OAS deferral/75+/clawback, RRIF minimums + start age 72, RRSP/TFSA/FHSA limits, no early penalty (CRA/ESDC/ITA sources) | ✅ all 8 QA oracle tests pass |
 
 ## CLI (`packages/cli`, verified)
 
