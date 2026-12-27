@@ -10,13 +10,54 @@
 /// assumptions from `plan.market`.
 namespace planner.engine
 
-pub fn engine_version() -> str { "0.1.0" }
+pub fn engine_version() -> str { "0.2.0" }
+
+/// Errors that make a projection request invalid (never silently turned into an empty run).
+@derive(Copy, Eq, Show)
+pub enum EngineError {
+    /// The plan's country has no rules implementation yet (Canada: M4).
+    UnsupportedCountry,
+    /// A monthly rate path shorter than the plan's simulated months.
+    ShortRatePath { need: u64, got: u64 },
+}
+
+/// One tax year's settlement diagnostics (FR-101).
+@derive(Copy, Eq, Show, std.Json)
+pub struct SettlementNote {
+    pub year: i32 = 0,
+    /// Withdrawal passes executed after the first settle call (0..=10).
+    pub passes: u32 = 0,
+    /// Tax still unpaid beyond the $1 tolerance after settlement (0 when converged).
+    pub residual_cents: i64 = 0,
+}
+
+/// A projection plus its per-year settlement notes.
+@derive(Show, std.Json)
+pub struct DetailedProjection {
+    pub projection: planner.core.Projection = planner.core.Projection {},
+    pub settlements: Vec<SettlementNote> = [],
+}
 
 /// Run a fixed-return projection of the plan (M0: deterministic; US federal tax via planner.us).
+/// A plan in a country without rules (Canada) is rejected visibly: no rows and
+/// `context.rules_id == "unsupported-country:ca"` (see `unsupported_reason`).
 pub fn project_fixed(plan: planner.core.Plan) -> planner.core.Projection {
     let n = plan_months(plan)
     let rates = fixed_rate_path(plan, n)
-    project_with_rates(plan, rates)
+    project_with_rates(plan, rates) catch {
+        EngineError.UnsupportedCountry => rejected_projection(plan, "unsupported-country:ca"),
+        EngineError.ShortRatePath { .. } => rejected_projection(plan, "rejected:short-rate-path"),
+    }
+}
+
+/// Fixed-return projection with FR-101 settlement notes (one per tax year).
+pub fn project_fixed_detailed(plan: planner.core.Plan) -> DetailedProjection {
+    let n = plan_months(plan)
+    let rates = fixed_rate_path(plan, n)
+    project_with_rates_detailed(plan, rates) catch {
+        EngineError.UnsupportedCountry => DetailedProjection { projection: rejected_projection(plan, "unsupported-country:ca"), settlements: [] },
+        EngineError.ShortRatePath { .. } => DetailedProjection { projection: rejected_projection(plan, "rejected:short-rate-path"), settlements: [] },
+    }
 }
 
 /// Key numbers for one projection, derived from its annual rows.
@@ -25,8 +66,8 @@ pub fn project_fixed(plan: planner.core.Plan) -> planner.core.Projection {
 /// which retirement begins (the end of the last accumulation year, or the plan's opening
 /// portfolio when retirement starts with the plan) — the same baseline the WithdrawalRate
 /// spending target uses.
-/// `success` = the plan reaches the retirement age, ends with a positive total balance and has
-/// no spending shortfall in any year.
+/// `success` = the plan reaches the retirement age and has no spending shortfall in any year
+/// (an empty portfolio that still met every year's spending is a success, not a failure).
 pub fn analyze(plan: planner.core.Plan, proj: planner.core.Projection) -> planner.core.Metrics {
     let ctx = proj.context
     let rows = proj.rows
@@ -67,10 +108,9 @@ pub fn analyze(plan: planner.core.Plan, proj: planner.core.Projection) -> planne
         total_shortfall += rows[i].shortfall_cents
         for j in 0..rows[i].accounts.len() { total_growth += rows[i].accounts[j].growth_cents }
         let ph = rows[i].phase
-        if ph != planner.core.Phase.Accumulation {
-            if first_ret < 0 { first_ret = i.to_i64() }
-            ret_spending += rows[i].spending_target_cents
-        }
+        if ph != planner.core.Phase.Accumulation && first_ret < 0 { first_ret = i.to_i64() }
+        // Retirement spending counts funded retirement years only (Bankrupt rows excluded).
+        if ph == planner.core.Phase.Retirement { ret_spending += rows[i].spending_target_cents }
         if ph == planner.core.Phase.Bankrupt && bankrupt_age == 0 { bankrupt_age = rows[i].age }
     }
 
@@ -85,7 +125,9 @@ pub fn analyze(plan: planner.core.Plan, proj: planner.core.Projection) -> planne
 
     let final_balance = rows[n - 1].total_balance_cents
     let reached = ctx.retirement_age <= ctx.end_age
-    let success = reached && final_balance > 0 && total_shortfall == 0
+    // Success: the retirement age is reached and every year's spending was funded. Spending the
+    // portfolio down to exactly zero by the end of the horizon is still a success.
+    let success = reached && total_shortfall == 0
 
     planner.core.Metrics {
         success: success,

@@ -26,8 +26,8 @@ fn worker(life_expectancy: u8) -> planner.core.Member {
 // Drawdown: zero return, zero inflation, Amount-mode spending from a Roth account.
 //   Roth 1,000,000 cents with 1,000,000 contribution basis; retire 2030-01 (age 60), live to 65.
 //   Plan starts 2026-01 -> 9 calendar years: 4 accumulation (2026..2029), 5 retirement (2030..2034).
-//   Spending 100,000 cents/yr (today's dollars, inflation 0) -> 8,333/month -> 99,996/yr.
-//   Withdrawals: 5 x 99,996 = 499,980 (Roth basis, no tax) -> final 1,000,000 - 499,980 = 500,020.
+//   Spending 100,000 cents/yr (today's dollars, inflation 0) -> prorated monthly, 100,000/yr.
+//   Withdrawals: 5 x 100,000 = 500,000 (Roth basis, no tax) -> final 1,000,000 - 500,000 = 500,000.
 // ---------------------------------------------------------------------------------------------
 test "drawdown zero return" {
     let plan = planner.core.Plan {
@@ -43,18 +43,18 @@ test "drawdown zero return" {
     assert proj.rows[0].year == 2026 && proj.rows[8].year == 2034
     assert proj.rows[3].phase == .Accumulation
     assert proj.rows[4].phase == .Retirement && proj.rows[4].age == 60
-    assert proj.rows[4].spending_target_cents == 99_996
-    assert proj.rows[4].accounts[0].withdrawals_cents == 99_996
+    assert proj.rows[4].spending_target_cents == 100_000
+    assert proj.rows[4].accounts[0].withdrawals_cents == 100_000
     assert proj.rows[4].taxes.total_tax_cents == 0
-    assert proj.rows[8].total_balance_cents == 500_020
+    assert proj.rows[8].total_balance_cents == 500_000
     assert proj.context.start_age == 56 && proj.context.retirement_age == 60 && proj.context.end_age == 64
     let m = planner.engine.analyze(plan, proj)
     assert m.success
     assert m.portfolio_at_retirement_cents == 1_000_000
-    assert m.final_balance_cents == 500_020
+    assert m.final_balance_cents == 500_000
     assert m.years_to_retirement == 4
-    assert m.lifetime_withdrawals_cents == 499_980
-    assert m.retirement_spending_cents == 5 * 99_996
+    assert m.lifetime_withdrawals_cents == 500_000
+    assert m.retirement_spending_cents == 5 * 100_000
     assert m.lifetime_growth_cents == 0
 }
 
@@ -221,11 +221,11 @@ test "employer match and flat contribution" {
 // ---------------------------------------------------------------------------------------------
 // Inflation, Amount mode with spending steps, and inflation-adjusted vs fixed income.
 //   Already retired at 2026-01 (born 1961-01, age 65), lives to 67 -> 2026 and 2027.
-//   Inflation 12%/yr effective monthly: cpi(month k) = 1.12^(k/12): 2026-01 = 1.0, 2027-01 = 1.12.
-//   Spending Amount 120,000 today's dollars: monthly = round(10,000 x cpi):
-//     2026 total = 126,465; 2027 total = 141,641 (computed independently).
-//   Inflation-adjusted stream 12,000/yr monthly -> 1,000/mo x cpi.
-//   Fixed-nominal stream 1,200,000/yr (inflation_adjusted false) -> 100,000/mo never changes.
+//   Inflation 12%/yr: amounts are inflated once per calendar year from the start year
+//   (year factor 1.0 in 2026, 1.12 in 2027); the year-end CPI index is (1+inf)^years.
+//   Spending Amount 120,000 today's dollars: 120,000 in 2026; 120,000 x 1.12 = 134,400 in 2027.
+//   Inflation-adjusted stream 12,000/yr: 12,000 in 2026; 13,440 in 2027.
+//   Fixed-nominal stream 1,200,000/yr (inflation_adjusted false) -> 1,200,000 every year.
 // ---------------------------------------------------------------------------------------------
 test "inflation index and streams" {
     let plan = planner.core.Plan {
@@ -241,15 +241,14 @@ test "inflation index and streams" {
     }
     let proj = planner.engine.project_fixed(plan)
     assert proj.rows.len() == 2
-    assert proj.rows[0].spending_target_cents == 126_465
-    assert proj.rows[1].spending_target_cents == 141_641
+    assert proj.rows[0].spending_target_cents == 120_000
+    assert proj.rows[1].spending_target_cents == 134_400
     assert near(proj.rows[0].inflation_index, 1.12, 0.0000001)
     assert near(proj.rows[1].inflation_index, 1.2544, 0.0000001)
-    // 2026 income: adjusted stream sum over k=0..11 of round(1000 x 1.12^(k/12)) = 12,644,
-    // plus the fixed-nominal stream 1,200,000.
-    assert proj.rows[0].income_cents == 12_644 + 1_200_000
-    // 2027: adjusted stream inflated by 1.12 -> 14,164 + 1,200,000 fixed; no step applies.
-    assert proj.rows[1].income_cents == 14_164 + 1_200_000
+    // 2026 income: adjusted stream 12,000 + fixed-nominal stream 1,200,000.
+    assert proj.rows[0].income_cents == 12_000 + 1_200_000
+    // 2027: adjusted stream 12,000 x 1.12 = 13,440 + 1,200,000 fixed; no step applies.
+    assert proj.rows[1].income_cents == 13_440 + 1_200_000
 }
 
 // Spending steps in Amount mode: steps at or below the retirement age are ignored; among the
@@ -496,7 +495,7 @@ test "shortfall and bankruptcy" {
 }
 
 // Withdrawal-rate spending: retired at start with 1,000,000 Roth, rate 4% -> 40,000/yr
-// = 3,333/month -> 39,996/yr; zero inflation and zero returns -> 920,008 after two years.
+// (prorated monthly, exact for the year); zero inflation and zero returns -> 920,000 after two years.
 test "withdrawal rate spending mode" {
     let plan = planner.core.Plan {
         start_year: 2026, start_month: 1,
@@ -506,10 +505,10 @@ test "withdrawal rate spending mode" {
         market: zero_market(),
     }
     let proj = planner.engine.project_fixed(plan)
-    assert proj.rows[0].spending_target_cents == 39_996
-    assert proj.rows[0].withdrawals_cents == 39_996
-    assert proj.rows[1].spending_target_cents == 39_996
-    assert proj.rows[1].total_balance_cents == 920_008
+    assert proj.rows[0].spending_target_cents == 40_000
+    assert proj.rows[0].withdrawals_cents == 40_000
+    assert proj.rows[1].spending_target_cents == 40_000
+    assert proj.rows[1].total_balance_cents == 920_000
     let m = planner.engine.analyze(plan, proj)
     assert m.portfolio_at_retirement_cents == 1_000_000
     assert m.success
@@ -528,14 +527,14 @@ test "withholding refund path" {
         market: zero_market(),
     }
     let proj = planner.engine.project_fixed(plan)
-    // Pension 500,000/yr pays 41,667/month -> 500,004 for the year; half is withheld -> 250,008.
-    assert proj.rows[0].income_cents == 500_004
-    assert proj.rows[0].taxes.withholding_cents == 250_008
+    // Pension 500,000/yr prorated monthly totals exactly 500,000 for the year; half withheld.
+    assert proj.rows[0].income_cents == 500_000
+    assert absdiff(proj.rows[0].taxes.withholding_cents, 250_000) <= 12
     assert proj.rows[0].withdrawals_cents == 0
     assert proj.rows[0].shortfall_cents == 0
     // Income plus any refund flows into the Savings account (leftover Save).
-    let refund = 250_008 - proj.rows[0].taxes.total_tax_cents
-    let expected = if refund > 0 { 500_004 + refund } else { 500_004 }
+    let refund = proj.rows[0].taxes.withholding_cents - proj.rows[0].taxes.total_tax_cents
+    let expected = if refund > 0 { 500_000 + refund } else { 500_000 }
     assert absdiff(proj.rows[0].accounts[0].balance_cents, expected) <= 100
     // Second year: same again, so the balance doubles.
     assert proj.rows[1].accounts[0].balance_cents == 2 * proj.rows[0].accounts[0].balance_cents
@@ -747,4 +746,106 @@ test "disabled items are skipped" {
     assert proj.rows[0].expenses_cents == 100_000
     assert proj.rows[0].accounts[0].contributions_cents == 0
     assert proj.rows[0].total_balance_cents == 1_000
+}
+
+// ---------------------------------------------------------------------------------------------
+// Contract guards (design review 001)
+// ---------------------------------------------------------------------------------------------
+
+// M0 rules are US-only: a Canada plan is visibly rejected, never simulated with US rules.
+test "canada plan is rejected" {
+    let plan = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [senior(67)],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 1_000_000 }],
+        market: zero_market(),
+    }
+    assert planner.engine.unsupported_reason(plan) is .Some(_)
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 0
+    assert proj.context.rules_id == "unsupported-country:ca"
+    let d = planner.engine.project_fixed_detailed(plan)
+    assert d.projection.rows.len() == 0 && d.settlements.len() == 0
+    let m = planner.engine.analyze(plan, proj)
+    assert !m.success
+    let s = planner.engine.project_many(plan, 5, 1)
+    assert s.runs == 0 && s.provider == "rejected:unsupported-country:ca"
+    // US plans are supported.
+    let us = planner.core.Plan { start_year: 2026, start_month: 1, members: [senior(66)], market: zero_market() }
+    assert planner.engine.unsupported_reason(us) is .None
+}
+
+// A monthly rate path shorter than the plan is a typed error, not an empty run.
+test "short rate path is a typed error" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(67)],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 1_000_000 }],
+        market: zero_market(),
+    }
+    let months = planner.engine.plan_months(plan)
+    assert months == 24
+    let short: Vec<planner.engine.MonthReturns> = []
+    let got = planner.engine.project_with_rates(plan, short) catch {
+        planner.engine.EngineError.ShortRatePath { need, got } => {
+            assert need == 24 && got == 0
+            planner.core.Projection { context: planner.core.RunContext { rules_id: "caught-short-path" } }
+        },
+        planner.engine.EngineError.UnsupportedCountry => planner.core.Projection { context: planner.core.RunContext { rules_id: "wrong-error" } },
+    }
+    assert got.context.rules_id == "caught-short-path"
+    // Canada at the same seam is UnsupportedCountry.
+    let ca = planner.core.Plan { country: .Ca, start_year: 2026, start_month: 1, members: [senior(67)], market: zero_market() }
+    let caught = planner.engine.project_with_rates(ca, planner.engine.fixed_rate_path(ca, 24)) catch {
+        planner.engine.EngineError.UnsupportedCountry => planner.core.Projection { context: planner.core.RunContext { rules_id: "caught-country" } },
+        planner.engine.EngineError.ShortRatePath { .. } => planner.core.Projection { context: planner.core.RunContext { rules_id: "wrong-error" } },
+    }
+    assert caught.context.rules_id == "caught-country"
+    // A full-length path runs normally.
+    let ok = planner.engine.project_with_rates(plan, planner.engine.fixed_rate_path(plan, months)) catch {
+        _ => planner.core.Projection {},
+    }
+    assert ok.rows.len() == 2
+}
+
+// Settlement notes (FR-101): one per tax year; a year whose tax is funded by withdrawals
+// records the passes executed and no residual.
+test "settlement notes record passes and zero residual" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(66)],
+        accounts: [
+            planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 10_000_000 },
+            planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 6_000_000 },
+        market: zero_market(),
+    }
+    let d = planner.engine.project_fixed_detailed(plan)
+    assert d.settlements.len() == d.projection.rows.len()
+    assert d.settlements[0].year == 2026
+    assert d.settlements[0].passes >= 1
+    assert d.settlements[0].residual_cents == 0
+    assert d.projection.rows[0].shortfall_cents == 0
+}
+
+// When tax cannot be paid (nothing left to withdraw) the residual is reported explicitly and
+// counted in the year's shortfall: pension 6,000,000 covers spending exactly, the 401(k)'s
+// 100,000 is withdrawn for tax and still leaves tax unpaid.
+test "settlement residual reported when tax cannot be paid" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(66)],
+        accounts: [planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 100_000 }],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .Pension, amount_cents: 6_000_000, frequency: .Yearly }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 6_000_000 },
+        market: zero_market(),
+    }
+    let d = planner.engine.project_fixed_detailed(plan)
+    let row = d.projection.rows[0]
+    assert row.taxes.total_tax_cents > 500_000
+    assert d.settlements[0].residual_cents > 0
+    assert row.shortfall_cents >= d.settlements[0].residual_cents
+    // Total tax = leniently: the residual is what was still owed after the last withdrawal.
+    assert d.settlements[0].residual_cents <= row.taxes.total_tax_cents
 }

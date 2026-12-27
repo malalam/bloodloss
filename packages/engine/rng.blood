@@ -158,5 +158,17 @@ pub fn stochastic_rate_path(plan: planner.core.Plan, seed: u64, trial: u32) -> V
 /// One stochastic projection for a trial index.
 pub fn project_stochastic(plan: planner.core.Plan, seed: u64, trial: u32) -> planner.core.Projection {
     let rates = stochastic_rate_path(plan, seed, trial)
-    project_with_rates(plan, rates)
+    project_with_rates(plan, rates) catch {
+        EngineError.UnsupportedCountry => rejected_projection(plan, "unsupported-country:ca"),
+        EngineError.ShortRatePath { .. } => rejected_projection(plan, "rejected:short-rate-path"),
+    }
+}
+
+/// One stochastic projection with its per-year settlement notes.
+pub fn project_stochastic_detailed(plan: planner.core.Plan, seed: u64, trial: u32) -> DetailedProjection {
+    let rates = stochastic_rate_path(plan, seed, trial)
+    project_with_rates_detailed(plan, rates) catch {
+        EngineError.UnsupportedCountry => DetailedProjection { projection: rejected_projection(plan, "unsupported-country:ca"), settlements: [] },
+        EngineError.ShortRatePath { .. } => DetailedProjection { projection: rejected_projection(plan, "rejected:short-rate-path"), settlements: [] },
+    }
 }

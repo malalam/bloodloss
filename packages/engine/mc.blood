@@ -53,6 +53,10 @@ pub struct MultiSummary {
     pub min_bankruptcy_age: u8 = 0,
     pub max_bankruptcy_age: u8 = 0,
     pub mean_bankruptcy_age: f64 = 0.0,
+    /// Runs in which some tax year settled with an unpaid residual beyond the $1 tolerance
+    /// (FR-101 nonconvergence / nothing left to withdraw), and the largest such residual.
+    pub runs_with_tax_residual: u32 = 0,
+    pub max_tax_residual_cents: i64 = 0,
     pub years: Vec<YearStats> = [],
     pub seed: u64 = 0,
     pub rng_version: u32 = 0,
@@ -78,6 +82,14 @@ fn mean_cents(sum: i64, n: u64) -> i64 {
 /// Deterministic: the summary depends only on (plan, sims, seed), never on scheduling order.
 pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> MultiSummary {
     if sims == 0 { return MultiSummary {} }
+    if unsupported_reason(plan) is .Some(_) {
+        // Rejected plan: no runs, and a provider tag that names the rejection.
+        let tag = match plan.country {
+            .Ca => "rejected:unsupported-country:ca",
+            .Us => "rejected",
+        }
+        return MultiSummary { runs: 0, seed: seed, rng_version: RNG_VERSION, provider: tag }
+    }
     let n = sims.to_u64()
     // Size the year axis from one trial (every trial shares the same calendar).
     let probe = project_stochastic(plan, seed, 0)
@@ -105,10 +117,22 @@ pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> MultiSumma
     let min_bank: i32 = 1000
     let max_bank: u8 = 0
     let sum_bank_age: i64 = 0
+    let runs_with_residual: i64 = 0
+    let max_residual: i64 = 0
     let finals: Vec<i64> = Vec.with_capacity(n)
 
     for trial in 0..sims {
-        let proj = project_stochastic(plan, seed, trial)
+        let detailed = project_stochastic_detailed(plan, seed, trial)
+        let notes = detailed.settlements
+        let had_residual = false
+        for k in 0..notes.len() {
+            if notes[k].residual_cents > 0 {
+                had_residual = true
+                if notes[k].residual_cents > max_residual { max_residual = notes[k].residual_cents }
+            }
+        }
+        if had_residual { runs_with_residual += 1 }
+        let proj = detailed.projection
         let m = analyze(plan, proj)
         if m.success { successes += 1 }
         if m.retirement_age <= proj.context.end_age { ret_reached += 1 }
@@ -184,6 +208,8 @@ pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> MultiSumma
         min_bankruptcy_age: if bankrupt_runs > 0 { min_bank.to_u8() } else { 0 },
         max_bankruptcy_age: max_bank,
         mean_bankruptcy_age: if bankrupt_runs > 0 { sum_bank_age.to_f64() / bankrupt_runs.to_f64() } else { 0.0 },
+        runs_with_tax_residual: runs_with_residual.to_u32(),
+        max_tax_residual_cents: max_residual,
         years: year_stats,
         seed: seed,
         rng_version: RNG_VERSION,

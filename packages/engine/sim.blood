@@ -79,6 +79,8 @@ struct Sim {
     extra_used: bool,
     debt_bal: Vec<i64>,
     rule_order: Vec<u64>,
+    /// Inflation factor applied to today's-dollar amounts in the current calendar year:
+    /// 1.0 in the plan's start year, multiplied by (1 + inflation) once per completed year.
     cpi: f64,
     year_start_cpi: f64,
     year_start_bal: i64,
@@ -100,6 +102,7 @@ struct Sim {
     yr_cash: f64,
     yr_infl: f64,
     rows: Vec<planner.core.YearRow>,
+    notes: Vec<SettlementNote>,
 }
 
 /// Funding order used by withdrawals. `retired && age >= 60` selects the US retirement order
@@ -168,14 +171,18 @@ fn total_balance(st: Sim, plan: planner.core.Plan) -> i64 {
     t
 }
 
-/// The primary member's nominal monthly salary (0 when retired, no salary or no member).
-fn monthly_salary(st: Sim, plan: planner.core.Plan, t: u64) -> i64 {
+/// The primary member's nominal salary for calendar month `month` of `year`: the annual salary
+/// (today's dollars, inflated by the year's CPI factor and grown at the real salary growth rate
+/// from the plan's start year) prorated across the year's months with `monthly_slice`.
+/// 0 when retired, without salary or without a member.
+fn monthly_salary(st: Sim, plan: planner.core.Plan, year: i32, month: u8) -> i64 {
     if st.retired || plan.members.len() == 0 { return 0 }
     let annual_today = plan.members[0].salary_cents
     if annual_today <= 0 { return 0 }
     let g = plan.members[0].salary_growth_rate
-    let real_growth = std.f64.pow(1.0 + g, t.to_f64() / 12.0)
-    round_cents(annual_today.to_f64() * st.cpi * real_growth / 12.0)
+    let real_growth = std.f64.pow(1.0 + g, (year - plan.start_year).to_f64())
+    let annual = round_cents(annual_today.to_f64() * st.cpi * real_growth)
+    monthly_slice(annual, (month - 1).to_u64())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -285,6 +292,7 @@ fn sim_init(plan: planner.core.Plan) -> Sim {
         yr_cash: 1.0,
         yr_infl: 1.0,
         rows: Vec.with_capacity(tb.n_months / 12 + 2),
+        notes: Vec.with_capacity(tb.n_months / 12 + 2),
     }
 }
 
@@ -478,8 +486,13 @@ fn bracket_fill_room(st: Sim, plan: planner.core.Plan, year: i32, cap: i64) -> i
 /// the shortfall (need - raised) is the caller's responsibility.
 ///
 /// Retirement order (FR-071, retired and past 59.5):
-///   1. bracket fill from pre-tax  2. Roth (basis first)  3. cash (Savings)  4. taxable
-///   5. HSA  6. remaining pre-tax  7. anything else left.
+///   1. bracket fill from pre-tax  2. Roth (basis first)  3. taxable  4. HSA
+///   5. remaining pre-tax  6. anything else left.
+/// Step 3 "taxable" covers all after-tax money: cash (Savings accounts and the extra-savings
+/// bucket) is drawn first inside that step, then taxable brokerage (pro-rata gains). Cash is
+/// the same tax character as a taxable account whose basis equals its balance (no gains), so it
+/// sits in the taxable step rather than being a separate class; it does not jump ahead of Roth.
+/// (design review 001 item 4)
 /// Early-access order (FR-071 under 59.5, and pre-retirement deficits):
 ///   1. cash (Savings)  2. taxable  3. Roth contribution basis  4. 401(k)  5. 403(b)
 ///   6. traditional IRA  7. other pre-tax  8. Roth earnings  9. HSA  10. anything else left.
@@ -521,6 +534,13 @@ fn fund_need(mut st: Sim, plan: planner.core.Plan, need: i64, age: u8, retired: 
 /// total return; the yield portion is reported as interest / qualified dividends only for
 /// taxable and cash accounts (dividends inside pre-tax/Roth/HSA accounts are not taxed until
 /// withdrawn). `expected_return` overrides the allocation-blended return in accumulation.
+///
+/// Yield character (design review 001 item 5): the plan model carries a single `stock_yield`,
+/// so the engine treats the stock share's yield on taxable accounts as QUALIFIED dividends
+/// (assumption: diversified equity index holdings) and the bond share's yield plus cash
+/// interest as ordinary interest / non-qualified dividends. The yield is a share of the total
+/// return (price return = total return minus yield), never additional growth. Splitting
+/// qualified vs non-qualified equity yield needs a new MarketAssumptions field (lead's call).
 fn apply_returns(mut st: Sim, plan: planner.core.Plan, rs: MonthReturns, in_accum: bool) {
     let cash_m = to_monthly(rs.cash_return)
     let stock_ym = to_monthly(rs.stock_yield)
@@ -554,37 +574,48 @@ fn apply_returns(mut st: Sim, plan: planner.core.Plan, rs: MonthReturns, in_accu
     }
 }
 
-/// Nominal payment of a stream for the month at absolute month `abs` that starts at `start_abs`.
-///  - Periodic frequencies are prorated monthly: amount x payments_per_year / 12.
+/// One month's slice of an annual nominal amount: the difference of cumulative rounded
+/// amounts, so any full calendar year of payments sums to exactly `annual_cents` and a stream
+/// that starts or stops mid-year is paid only for its active months (FR-181 rounding policy).
+fn monthly_slice(annual_cents: i64, month0: u64) -> i64 {
+    let hi = round_cents(annual_cents.to_f64() * (month0 + 1).to_f64() / 12.0)
+    let lo = round_cents(annual_cents.to_f64() * month0.to_f64() / 12.0)
+    hi - lo
+}
+
+/// Nominal payment of a stream for calendar month `month` (1..=12) of calendar year `year`.
+///  - Periodic frequencies are prorated monthly: annual nominal = amount x payments_per_year,
+///    prorated across the calendar year's months with `monthly_slice`.
 ///  - OneTime pays the full amount once, in its first active month.
-///  - inflation_adjusted amounts grow with the cumulative CPI index and the real growth rate
-///    (compounded from the plan start); fixed-nominal amounts never change.
-fn stream_month_amount(amount_cents: i64, freq: planner.core.Frequency, infl_adj: bool, growth: f64, abs: i64, start_abs: i64, t: u64, cpi: f64) -> i64 {
+///  - inflation_adjusted amounts are inflated by the year's CPI factor and compound the real
+///    growth_rate from the plan's start year; fixed-nominal amounts never change.
+fn stream_month_amount(amount_cents: i64, freq: planner.core.Frequency, infl_adj: bool, growth: f64, abs: i64, start_abs: i64, year: i32, start_year: i32, cpi_year: f64, month: u8) -> i64 {
     if amount_cents <= 0 { return 0 }
     if freq == planner.core.Frequency.OneTime && abs != start_abs { return 0 }
     let factor = 1.0
-    if infl_adj { factor = cpi * std.f64.pow(1.0 + growth, t.to_f64() / 12.0) }
-    let per_month = if freq == planner.core.Frequency.OneTime {
-        amount_cents.to_f64()
-    } else {
-        amount_cents.to_f64() * freq.payments_per_year() / 12.0
+    if infl_adj { factor = cpi_year * std.f64.pow(1.0 + growth, (year - start_year).to_f64()) }
+    if freq == planner.core.Frequency.OneTime {
+        return round_cents(amount_cents.to_f64() * factor)
     }
-    round_cents(per_month * factor)
+    let annual = round_cents(amount_cents.to_f64() * freq.payments_per_year() * factor)
+    monthly_slice(annual, (month - 1).to_u64())
 }
 
 /// Nominal monthly retirement spending target from `plan.spending` (0 before retirement).
 ///  - WithdrawalRate: withdrawal_rate x portfolio at retirement, growing with CPI;
 ///  - Amount: today's-dollar annual amount (latest spending step reached, steps at or below the
-///    retirement age are ignored), inflated by the cumulative CPI index.
-fn spending_monthly(plan: planner.core.Plan, st: Sim, age: u8) -> i64 {
+///    retirement age are ignored), inflated by the year's CPI factor.
+/// The annual target is then prorated across the calendar year's months with `monthly_slice`.
+fn spending_monthly(plan: planner.core.Plan, st: Sim, age: u8, month: u8) -> i64 {
     match plan.spending.mode {
         .WithdrawalRate => {
-            let annual = plan.spending.withdrawal_rate * st.port_ret.to_f64() * (st.cpi / st.cpi_ret)
-            round_cents(annual / 12.0)
+            let annual = round_cents(plan.spending.withdrawal_rate * st.port_ret.to_f64() * (st.cpi / st.cpi_ret))
+            monthly_slice(annual, (month - 1).to_u64())
         }
         .Amount => {
             let real = step_amount(plan, st.tb.ret_age, age)
-            round_cents(real.to_f64() * st.cpi / 12.0)
+            let annual = round_cents(real.to_f64() * st.cpi)
+            monthly_slice(annual, (month - 1).to_u64())
         }
     }
 }
@@ -624,12 +655,12 @@ fn limit_group(kind: planner.core.AccountKind) -> u8 {
 /// Run the contribution rules in rank order against `cash` (the month's remaining surplus after
 /// regular outflows and shortfall repayment). Returns the leftover cash, which the caller routes
 /// through the leftover rule. Rules run only while the household is in accumulation.
-fn run_contributions(mut st: Sim, plan: planner.core.Plan, cash: i64, t: u64, age: u8, year: i32) -> i64 {
+fn run_contributions(mut st: Sim, plan: planner.core.Plan, cash: i64, age: u8, year: i32, month: u8) -> i64 {
     if st.retired { return cash }
     let remaining = cash
     let cpi = st.cpi
     let tax_infl = std.f64.pow(1.0 + plan.market.inflation, (year - planner.us.RULES_YEAR).to_f64())
-    let salary_m = monthly_salary(st, plan, t)
+    let salary_m = monthly_salary(st, plan, year, month)
     for k in 0..st.rule_order.len() {
         let ri = st.rule_order[k]
         if plan.contribution_rules[ri].disabled { continue }
@@ -646,7 +677,7 @@ fn run_contributions(mut st: Sim, plan: planner.core.Plan, cash: i64, t: u64, ag
         // Employee target for this month.
         let desired: i64 = 0
         match plan.contribution_rules[ri].amount {
-            .DollarAmount { cents } => { desired = round_cents(cents.to_f64() * cpi / 12.0) }
+            .DollarAmount { cents } => { desired = monthly_slice(round_cents(cents.to_f64() * cpi), (month - 1).to_u64()) }
             .PercentRemaining { percent } => { desired = round_cents(remaining.to_f64() * fclamp(percent, 0.0, 100.0) / 100.0) }
             .Unlimited => {
                 let grp = limit_group(kind)
@@ -756,20 +787,25 @@ fn apply_leftover(mut st: Sim, plan: planner.core.Plan, amount: i64) {
 /// owed (each withdrawal can add taxable income, so iterate up to 10 passes, $1 tolerance),
 /// route refunds / over-withdrawals through the leftover rule, carry unpaid tax into the
 /// shortfall, and record the annual row. Resets the yearly accumulators.
-fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8) {
+fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, rs: MonthReturns) {
     // 1. Iterative settlement.
     let res0 = planner.us.settle(build_facts(st, plan, year))
     let done = loop (pass: u64 = 0, withdrawn: i64 = 0, res: planner.us.TaxResult = res0) {
         let due = res.net_tax_due_cents
-        if pass >= 10 || due <= withdrawn + 100 { break (res, withdrawn) }
+        if pass >= 10 || due <= withdrawn + 100 { break (res, withdrawn, pass) }
         let raised = fund_need(mut st, plan, due - withdrawn, age, st.retired, year)
-        if raised <= 0 { break (res, withdrawn) }
+        if raised <= 0 { break (res, withdrawn, pass) }
         let r2 = planner.us.settle(build_facts(st, plan, year))
         continue(pass + 1, withdrawn + raised, r2)
     }
     let res = done.0
     let withdrawn = done.1
     let due = res.net_tax_due_cents
+    // Convergence note (FR-101): passes executed, and tax still unpaid beyond the $1 tolerance
+    // after the pass limit or when the portfolio had nothing left to withdraw.
+    let unpaid_total = imax(0, due - withdrawn)
+    let residual = if unpaid_total > 100 { unpaid_total } else { 0 }
+    st.notes.push(SettlementNote { year: year, passes: done.2.to_u32(), residual_cents: residual })
     if due < 0 {
         // Refund: cash back into the leftover rule (savings bucket or discretionary spending).
         apply_leftover(mut st, plan, -due)
@@ -842,14 +878,15 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8) 
         taxes: ty,
         shortfall_cents: st.ytd.shortfall,
         spending_target_cents: st.ytd.spending_target,
-        inflation_index: st.cpi,
+        inflation_index: st.cpi * (1.0 + rs.inflation),
         stock_return: st.yr_stock - 1.0,
         bond_return: st.yr_bond - 1.0,
         cash_return: st.yr_cash - 1.0,
         inflation: st.yr_infl - 1.0,
     })
 
-    // 3. Reset yearly accumulators.
+    // 3. Advance the annual CPI factor and reset yearly accumulators.
+    st.cpi = st.cpi * (1.0 + rs.inflation)
     st.ytd = Ytd {}
     for i in 0..st.slot_ytd.len() { st.slot_ytd[i] = AcctYtd {} }
     for i in 0..st.incomes_ytd.len() { st.incomes_ytd[i] = 0 }
@@ -912,7 +949,7 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
     apply_returns(mut st, plan, rs, !st.retired)
 
     // 5. Income: salary while working, then income streams.
-    let sal = monthly_salary(st, plan, t)
+    let sal = monthly_salary(st, plan, year, month)
     if sal > 0 {
         cash += sal
         st.ytd.wages += sal
@@ -925,7 +962,7 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
         let e_abs = tb.end_abs + 1
         if plan.incomes[i].end is .Some(tp) { e_abs = resolve_tp(tb, tp) }
         if abs >= e_abs { continue }
-        let amt = stream_month_amount(plan.incomes[i].amount_cents, plan.incomes[i].frequency, plan.incomes[i].inflation_adjusted, plan.incomes[i].growth_rate, abs, s_abs, t, st.cpi)
+        let amt = stream_month_amount(plan.incomes[i].amount_cents, plan.incomes[i].frequency, plan.incomes[i].inflation_adjusted, plan.incomes[i].growth_rate, abs, s_abs, year, plan.start_year, st.cpi, month)
         if amt <= 0 { continue }
         cash += amt
         st.ytd.income_total += amt
@@ -954,10 +991,10 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
         let e_abs = tb.end_abs + 1
         if plan.expenses[i].end is .Some(tp) { e_abs = resolve_tp(tb, tp) }
         if abs >= e_abs { continue }
-        out += stream_month_amount(plan.expenses[i].amount_cents, plan.expenses[i].frequency, plan.expenses[i].inflation_adjusted, plan.expenses[i].growth_rate, abs, s_abs, t, st.cpi)
+        out += stream_month_amount(plan.expenses[i].amount_cents, plan.expenses[i].frequency, plan.expenses[i].inflation_adjusted, plan.expenses[i].growth_rate, abs, s_abs, year, plan.start_year, st.cpi, month)
     }
     let starget: i64 = 0
-    if st.retired { starget = spending_monthly(plan, st, age) }
+    if st.retired { starget = spending_monthly(plan, st, age, month) }
     cash -= out + starget
     st.ytd.expenses += out + starget
     st.ytd.spending_target += starget
@@ -987,7 +1024,7 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
             if st.retired {
                 apply_leftover(mut st, plan, cash)
             } else {
-                let left = run_contributions(mut st, plan, cash, t, age, year)
+                let left = run_contributions(mut st, plan, cash, age, year, month)
                 if left > 0 { apply_leftover(mut st, plan, left) }
             }
         }
@@ -1001,16 +1038,14 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
         }
     }
 
-    // 9. Inflation index and annual return products; year-end settlement on the last month.
-    let infl_m = to_monthly(rs.inflation)
-    st.cpi = st.cpi * (1.0 + infl_m)
+    // 9. Realised-return products for the row; year-end settlement on the last month.
     st.yr_stock = st.yr_stock * (1.0 + to_monthly(rs.stock_return))
     st.yr_bond = st.yr_bond * (1.0 + to_monthly(rs.bond_return))
     st.yr_cash = st.yr_cash * (1.0 + to_monthly(rs.cash_return))
-    st.yr_infl = st.yr_infl * (1.0 + infl_m)
+    st.yr_infl = st.yr_infl * (1.0 + to_monthly(rs.inflation))
 
     if last_of_year {
-        settle_and_capture(mut st, plan, year, age)
+        settle_and_capture(mut st, plan, year, age, rs)
     }
 }
 
@@ -1018,21 +1053,74 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
 // The projection
 // ---------------------------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------------------------
+// Entry points
+// ---------------------------------------------------------------------------------------------
+
+/// Why a plan cannot be projected by the current rules, or None when it can.
+/// M0 implements the United States only; Canada is rejected until M4.
+pub fn unsupported_reason(plan: planner.core.Plan) -> Option<str> {
+    match plan.country {
+        .Us => .None,
+        .Ca => .Some("Canada rules are not implemented yet (M4)"),
+    }
+}
+
+/// A visibly rejected projection: no rows, and a `rules_id` naming the rejection so a caller
+/// can never mistake it for a simulated run (compare `unsupported_reason`).
+pub fn rejected_projection(plan: planner.core.Plan, why: str) -> planner.core.Projection {
+    let rid = why.clone()
+    planner.core.Projection {
+        rows: [],
+        context: planner.core.RunContext {
+            start_year: plan.start_year,
+            end_year: plan.start_year,
+            start_age: 0,
+            retirement_age: 0,
+            end_age: 0,
+            rules_id: rid,
+        },
+    }
+}
+
 /// Run the monthly projection over a prepared path of monthly return assumptions.
 /// Pure: no clock, no I/O, no randomness (deterministic for the same plan and path).
-pub fn project_with_rates(plan: planner.core.Plan, rates: Vec<MonthReturns>) -> planner.core.Projection {
+/// Fails with `UnsupportedCountry` for plans the rules cannot model yet, and with
+/// `ShortRatePath` when `rates` has fewer entries than the plan simulates — never returns a
+/// plausible-looking empty run for either.
+pub fn project_with_rates(plan: planner.core.Plan, rates: Vec<MonthReturns>) -> planner.core.Projection fails { EngineError } {
+    let tb = timebase_of(plan)
+    if unsupported_reason(plan) is .Some(_) { fail .UnsupportedCountry }
+    if rates.len() < tb.n_months { fail .ShortRatePath { need: tb.n_months, got: rates.len() } }
+    let d = run_projection(plan, rates, tb)
+    d.projection
+}
+
+/// Like `project_with_rates`, also returning one settlement note per tax year (passes executed
+/// and any unpaid residual beyond the $1 tolerance) for FR-101 reporting.
+pub fn project_with_rates_detailed(plan: planner.core.Plan, rates: Vec<MonthReturns>) -> DetailedProjection fails { EngineError } {
+    let tb = timebase_of(plan)
+    if unsupported_reason(plan) is .Some(_) { fail .UnsupportedCountry }
+    if rates.len() < tb.n_months { fail .ShortRatePath { need: tb.n_months, got: rates.len() } }
+    run_projection(plan, rates, tb)
+}
+
+/// The simulation loop itself. Assumes the plan country is supported and `rates.len() >= n_months`.
+pub fn run_projection(plan: planner.core.Plan, rates: Vec<MonthReturns>, tb: Timebase) -> DetailedProjection {
     let st = sim_init(plan)
-    let n = st.tb.n_months
-    if n == 0 || rates.len() < n {
-        return planner.core.Projection { rows: [], context: run_context(plan, st.tb, 0) }
-    }
-    loop (t: u64 = 0) {
-        if t >= n { break }
-        step_month(mut st, plan, rates, t)
-        continue(t + 1)
+    let n = tb.n_months
+    if n > 0 {
+        loop (t: u64 = 0) {
+            if t >= n { break }
+            step_month(mut st, plan, rates, t)
+            continue(t + 1)
+        }
     }
     let last_year = if st.rows.len() > 0 { st.rows[st.rows.len() - 1].year } else { plan.start_year }
-    planner.core.Projection { rows: st.rows, context: run_context(plan, st.tb, last_year) }
+    DetailedProjection {
+        projection: planner.core.Projection { rows: st.rows, context: run_context(plan, tb, last_year) },
+        settlements: st.notes,
+    }
 }
 
 fn run_context(plan: planner.core.Plan, tb: Timebase, end_year: i32) -> planner.core.RunContext {

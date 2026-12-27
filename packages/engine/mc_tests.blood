@@ -170,7 +170,7 @@ test "stochastic projection determinism and row returns" {
 // portfolio, 20 years (ages 65..84). 60 runs keeps the test fast.
 test "project_many summary" {
     let plan = base_plan()
-    let s = planner.engine.project_many(plan.clone(), 60, 9521)
+    let s = planner.engine.project_many(plan, 60, 9521)
     assert s.runs == 60
     assert s.successes <= 60
     assert near(s.probability_of_success, s.successes.to_f64() / 60.0, 1e-12)
@@ -193,7 +193,7 @@ test "project_many summary" {
     assert s.seed == 9521 && s.rng_version == 1
     assert s.provider == "stochastic-philox4x32-10/v1"
     // Deterministic: same inputs -> identical summary; a different seed -> different bands.
-    let again = planner.engine.project_many(plan.clone(), 60, 9521)
+    let again = planner.engine.project_many(plan, 60, 9521)
     assert std.json.encode(s) == std.json.encode(again)
     let other = planner.engine.project_many(plan, 60, 424242)
     assert std.json.encode(other) != std.json.encode(s)
