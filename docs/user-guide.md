@@ -2,9 +2,9 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `da2b019` (engine **0.3.0**): the shared screens (`packages/ui`), the native
-desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm, now an installable PWA)
-are on `main`; `blood check` passes; `blood test` → 333 picked, 333 passed, 0 failed, 0 skipped.
+Status at commit `641d465` (engine **0.3.0**): the shared screens (`packages/ui`), the native
+desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm, installable PWA) are on
+`main`; `blood check` passes; `blood test` → 335 picked, 335 passed, 0 failed, 0 skipped.
 
 **Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
 and flows below are unchanged; the look is:
@@ -77,7 +77,7 @@ memory for the session only** — there is no file save/load and no persistence 
 
 | Area | What it does |
 |---|---|
-| **Top bar** | **BloodLoss** title · **Plan name** field (edits `plan.name` live) · the four tabs **Plan · Results · Methodology · Help** · the status line (last action's feedback) · **"N to fix"** badge (inline field validation errors) · **"N plan check"** badge (`planner.core.validate` issues) · **Light/Dark** theme toggle (shows the theme it switches to) · **Load demo** · **Save** · **Load** · **Reset** |
+| **Top bar** | **BloodLoss** title · **Plan name** field (edits `plan.name` live) · the five tabs **Plan · Results · Methodology · Help · Report** · the status line (last action's feedback) · **"N to fix"** badge (inline field validation errors) · **"N plan check"** badge (`planner.core.validate` issues) · **Light/Dark** theme toggle (shows the theme it switches to) · **Load demo** · **Save** · **Load** · **Reset** |
 | **Body** | The active tab, or the **import preview dialog** ("Load this plan?") while a loaded file waits for confirmation |
 | **Footer** | "Planning estimates only — not tax, legal or investment advice.  Nominal dollars ($)  ·  United States [· Province]  ·  Start 2026-1  ·  <Fixed returns | Stochastic (seed S) | Monte Carlo (N runs, seed S)>  ·  Scenario <Conservative | Expected | Optimistic>  ·  Rules <rules_id>" (Canada adds the province; rules id `us-federal-2026.v1` or `ca-2026.v1`) |
 
@@ -242,7 +242,7 @@ modes are not offered (rejected without a licensed dataset). The footer shows th
 **Health-cost opt-ins (US only, both off by default)**: switches **Include Medicare Part B+D
 premiums (age 65+)** (writes `plan.include_medicare`) and **ACA premium tax credit (before 65)**
 (writes `plan.include_aca_credit`); when ACA is on, **Benchmark silver premium $/yr (0 = no
-credit)** and **Family size (1-12)** appear. See methodology §10.11 for how the premiums and the
+credit)** and **Family size (1–15)** appear. See methodology §10.11 for how the premiums and the
 refundable credit are computed.
 
 ### 3.9 Field formats
@@ -369,6 +369,24 @@ taxes.
   reference with sources is [`methodology.md`](methodology.md).
 - **Help** — getting started, field formats and notes (planning and education only — not advice;
   the browser build has no save/load and no persistence; nothing leaves your machine either way).
+
+## 5a. The Report tab (print-friendly report view)
+
+The fifth tab **Report** (`641d465`, FR-153) is a print-friendly view of the whole plan, always
+rendered in the light palette with no motion:
+
+- **Cover** — "BloodLoss — retirement plan report", the plan name, stamps for Mode / Rules /
+  Country / Start / Scenario and the disclaimer.
+- **Plan inputs summary**, then the **headline figures and the year-by-year projection table**
+  (in Monte Carlo mode: the Monte Carlo summary cards and the "Monte Carlo — yearly bands"
+  table instead), then a **Methodology block with the build constants**.
+
+It is an in-app view only — **no PDF file is generated**; in the browser (or from the desktop
+window) use the system **Print** to produce a PDF or paper copy.
+
+**Accessibility notes (FR-164 partial)**: the explain dialog moves keyboard focus to its **Close**
+button; metric cards and section headers announce "Explain …" / "Expand/Collapse …"; Escape
+closes dialogs.
 
 ## 6. Saving, loading, resetting
 
