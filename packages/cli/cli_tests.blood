@@ -1,0 +1,391 @@
+/// Tests for the pure CLI layer (argv parsing, formatting, metrics, table, CSV, commands).
+/// The expected strings are worked out by hand in the comments.
+namespace planner.cli_tests
+
+
+priv fn row_sample() -> planner.core.YearRow {
+    planner.core.YearRow {
+        year: 2026
+        age: 35
+        phase: .Accumulation
+        total_balance_cents: 105_000
+        accounts: [planner.core.AccountYear { account: 0, balance_cents: 105_000, contributions_cents: 5_000, growth_cents: 0 }]
+        income_cents: 10_000
+        expenses_cents: 0
+        contributions_cents: 5_000
+        withdrawals_cents: 0
+        shortfall_cents: 0
+        spending_target_cents: 0
+        inflation_index: 1.0
+    }
+}
+
+/// Four rows: two accumulation years, one retirement year, one bankrupt year.
+///   2026 age 35 Accumulation  balance 105_000  contributions 5_000        growth 0
+///   2027 age 36 Accumulation  balance 210_000  contributions 5_000        growth 100_000
+///   2028 age 37 Retirement    balance 210_000  expenses 60_000, withdrawals 60_000,
+///                                            taxes 5_000 (penalties 500), inflation index 1.1
+///   2029 age 38 Bankrupt      balance 0        expenses 60_000, shortfall 60_000, inflation index 1.15
+priv fn sample_projection() -> planner.core.Projection {
+    planner.core.Projection {
+        rows: [
+            planner.core.YearRow {
+                year: 2026, age: 35, phase: .Accumulation, total_balance_cents: 105_000
+                accounts: [planner.core.AccountYear { account: 0, balance_cents: 105_000, contributions_cents: 5_000 }]
+                income_cents: 10_000, contributions_cents: 5_000, inflation_index: 1.0
+            }
+            planner.core.YearRow {
+                year: 2027, age: 36, phase: .Accumulation, total_balance_cents: 210_000
+                accounts: [planner.core.AccountYear { account: 0, balance_cents: 210_000, contributions_cents: 5_000, growth_cents: 100_000 }]
+                income_cents: 10_000, contributions_cents: 5_000, inflation_index: 1.05
+            }
+            planner.core.YearRow {
+                year: 2028, age: 37, phase: .Retirement, total_balance_cents: 210_000
+                accounts: [planner.core.AccountYear { account: 0, balance_cents: 210_000 }]
+                expenses_cents: 60_000, withdrawals_cents: 60_000
+                taxes: planner.core.TaxYear { total_tax_cents: 5_000, penalties_cents: 500 }
+                inflation_index: 1.1
+            }
+            planner.core.YearRow {
+                year: 2029, age: 38, phase: .Bankrupt, total_balance_cents: 0
+                expenses_cents: 60_000, shortfall_cents: 60_000, inflation_index: 1.15
+            }
+        ]
+        context: planner.core.RunContext { start_year: 2026, end_year: 2029, start_age: 35, retirement_age: 37, end_age: 38, rules_id: "test-rules" }
+    }
+}
+
+test "parse_args: help, version, example" {
+    assert planner.cli.parse_args(["help"]) is .Help
+    assert planner.cli.parse_args(["-h"]) is .Help
+    assert planner.cli.parse_args(["--help"]) is .Help
+    assert planner.cli.parse_args(["version"]) is .Version
+    assert planner.cli.parse_args(["--version"]) is .Version
+    assert planner.cli.parse_args(["example"]) is .Example
+    assert planner.cli.parse_args([]) is .Usage { .. }
+    assert planner.cli.parse_args(["example", "extra"]) is .Usage { .. }
+    assert planner.cli.parse_args(["bogus"]) is .Usage { .. }
+}
+
+test "parse_args: validate" {
+    let v = planner.cli.parse_args(["validate", "plan.json"])
+    assert v is .Validate { path: "plan.json" }
+    assert planner.cli.parse_args(["validate"]) is .Usage { .. }
+    assert planner.cli.parse_args(["validate", "a.json", "b.json"]) is .Usage { .. }
+    assert planner.cli.parse_args(["validate", "--json", "a.json"]) is .Usage { .. }
+}
+
+test "parse_args: run flags" {
+    assert planner.cli.parse_args(["run", "p.json"]) is .Run { path: "p.json", format: .Text }
+    assert planner.cli.parse_args(["run", "p.json", "--json"]) is .Run { path: "p.json", format: .Json }
+    assert planner.cli.parse_args(["run", "--csv", "p.json"]) is .Run { path: "p.json", format: .Csv }
+    assert planner.cli.parse_args(["run", "p.json", "--json", "--json"]) is .Run { path: "p.json", format: .Json }
+    // two different format flags, an unknown flag, a second path, or no path are usage errors
+    assert planner.cli.parse_args(["run", "p.json", "--json", "--csv"]) is .Usage { .. }
+    assert planner.cli.parse_args(["run", "p.json", "--verbose"]) is .Usage { .. }
+    assert planner.cli.parse_args(["run", "a.json", "b.json"]) is .Usage { .. }
+    assert planner.cli.parse_args(["run", "--json"]) is .Usage { .. }
+}
+
+test "parse_args: export-csv and mc" {
+    assert planner.cli.parse_args(["export-csv", "p.json", "out.csv"]) is .ExportCsv { path: "p.json", out_path: "out.csv" }
+    assert planner.cli.parse_args(["export-csv", "p.json"]) is .Usage { .. }
+    assert planner.cli.parse_args(["export-csv", "p.json", "o.csv", "x"]) is .Usage { .. }
+    let m = planner.cli.parse_args(["mc", "p.json", "--sims", "200", "--seed", "42"])
+    assert m is .Mc { path: "p.json", sims: .Some(200), seed: .Some(42) }
+    let d = planner.cli.parse_args(["mc", "p.json"])
+    assert d is .Mc { path: "p.json", sims: .None, seed: .None }
+    assert planner.cli.parse_args(["mc", "p.json", "--sims", "0"]) is .Usage { .. }
+    assert planner.cli.parse_args(["mc", "p.json", "--sims", "10001"]) is .Usage { .. }
+    assert planner.cli.parse_args(["mc", "p.json", "--sims", "abc"]) is .Usage { .. }
+    assert planner.cli.parse_args(["mc", "p.json", "--seed", "0"]) is .Usage { .. }
+    assert planner.cli.parse_args(["mc", "p.json", "--sims"]) is .Usage { .. }
+    assert planner.cli.parse_args(["mc"]) is .Usage { .. }
+}
+
+test "fixed_dec rounds half up and pads zeros" {
+    assert planner.cli.fixed_dec(0.07, 10) == "0.0700000000"
+    assert planner.cli.fixed_dec(1.0, 10) == "1.0000000000"
+    assert planner.cli.fixed_dec(2.0, 10) == "2.0000000000"
+    assert planner.cli.fixed_dec(0.0425, 3) == "0.043"
+    assert planner.cli.fixed_dec(0.0, 0) == "0"
+    assert planner.cli.fixed_dec(12.345, 2) == "12.35"
+    assert planner.cli.fixed_dec(-0.5, 0) == "-1"
+    // 0.00000000004 rounds to zero, which prints without a sign
+    assert planner.cli.fixed_dec(0.00000000004, 10) == "0.0000000000"
+}
+
+test "dollars_whole rounds to the nearest dollar and groups digits" {
+    assert planner.cli.dollars_whole(0, "$") == "$0"
+    assert planner.cli.dollars_whole(49, "$") == "$0"
+    assert planner.cli.dollars_whole(50, "$") == "$1"
+    assert planner.cli.dollars_whole(105_000, "$") == "$1,050"
+    assert planner.cli.dollars_whole(123_456_789, "$") == "$1,234,568"
+    assert planner.cli.dollars_whole(-905, "$") == "-$9"
+    assert planner.cli.dollars_whole(1_000_000, "C$") == "C$10,000"
+}
+
+test "pad_left and pad_right" {
+    assert planner.cli.pad_left("abc", 5) == "  abc"
+    assert planner.cli.pad_left("abcde", 3) == "abcde"
+    assert planner.cli.pad_right("abc", 5) == "abc  "
+    assert planner.cli.pad_right("", 3) == "   "
+}
+
+test "real_cents deflates by the inflation index" {
+    assert planner.cli.real_cents(100_000, 1.0) == 100_000
+    assert planner.cli.real_cents(100_000, 2.0) == 50_000
+    assert planner.cli.real_cents(1_234_567, 2.0) == 617_284
+    assert planner.cli.real_cents(100_000, 0.0) == 100_000
+}
+
+test "metrics_of agrees with the hand-worked sample" {
+    let m = planner.cli.metrics_of(sample_projection())
+    // context: start age 35, retirement age 37 -> 2 years to retirement
+    assert m.retirement_age == 37
+    assert m.years_to_retirement == 2
+    // last Accumulation row is 2027 with 210_000
+    assert m.portfolio_at_retirement_cents == 210_000
+    assert m.final_balance_cents == 0
+    // first Bankrupt row is 2029 at age 38
+    assert m.bankruptcy_age == 38
+    // taxes 5_000 in 2028 only; penalties 500
+    assert m.lifelong_taxes_cents == 5_000
+    assert m.lifelong_penalties_cents == 500
+    // growth only on 2027's account year
+    assert m.lifetime_growth_cents == 100_000
+    // contributions 5_000 + 5_000
+    assert m.lifetime_contributions_cents == 10_000
+    assert m.lifetime_withdrawals_cents == 60_000
+    assert m.total_shortfall_cents == 60_000
+    // only Retirement-phase rows count as retirement spending (2028: 60_000)
+    assert m.retirement_spending_cents == 60_000
+    assert !m.success
+}
+
+test "metrics_of on an empty projection is all zeroes" {
+    let m = planner.cli.metrics_of(planner.core.Projection {})
+    assert m.retirement_age == 0
+    assert m.final_balance_cents == 0
+    assert m.bankruptcy_age == 0
+    assert !m.success
+}
+
+test "render_table: exact columns for the sample's first row" {
+    let table = planner.cli.render_table(sample_projection(), "$")
+    let lines = table.lines()
+    // header + rule + 4 rows
+    assert lines.len() == 6
+    // header columns: 6, 4, 12(left), 13, 11, 11, 13, 10, 12 wide, joined by two spaces
+    let header = "  Year   Age  Phase               Balance       Income        Spend    Withdrawals       Taxes     Shortfall"
+    assert lines[0] == header
+    // 2026: year "  2026", age "  35", phase "Accumulation" (12 wide, no pad),
+    // balance 105_000 -> "$1,050" right in 13 -> "       $1,050",
+    // income 10_000 -> "$100" right in 11 -> "       $100",
+    // spend "$0" in 11 -> "         $0", withdrawals "$0" in 13 -> "           $0",
+    // taxes "$0" in 10 -> "        $0", shortfall "$0" in 12 -> "          $0"
+    let row1 = "  2026    35  Accumulation         $1,050         $100           $0             $0          $0            $0"
+    assert lines[2] == row1
+}
+
+test "render_table shows the bankrupt row" {
+    let table = planner.cli.render_table(sample_projection(), "$")
+    let lines = table.lines()
+    // 2029: "  2029    38  Bankrupt    " + balance "$0" in 13 -> "           $0"
+    // + expenses 60_000 -> "$600" in 11 -> "       $600" + withdrawals $0 in 13
+    // + taxes $0 in 10 + shortfall "$600" in 12 -> "        $600"
+    let row4 = "  2029    38  Bankrupt                 $0           $0         $600             $0          $0          $600"
+    assert lines[5] == row4
+}
+
+test "render_summary contains the header, table and metrics lines" {
+    let plan = planner.core.Plan { name: "Sample plan" }
+    let text = planner.cli.render_summary(plan, sample_projection())
+    assert text.contains("BloodLoss projection — Sample plan\n")
+    assert text.contains("Start 2026 (age 35) · retirement age 37 · plan end age 38 · years 2026–2029\n")
+    assert text.contains("Rules: test-rules · engine ")
+    assert text.contains("\nYear-by-year\n")
+    assert text.contains("\nMetrics\n")
+    // success line explains the shortfall and the depletion age
+    assert text.contains("no — shortfall $600 in total, portfolio depleted at age 38")
+    assert text.contains("Lifetime taxes")
+    assert text.contains("$50 (penalties $5)")
+    assert text.contains("Bankruptcy age             38")
+}
+
+test "render_summary on an empty projection says the engine is a stub" {
+    let plan = planner.core.Plan { name: "Empty" }
+    let text = planner.cli.render_summary(plan, planner.core.Projection {})
+    assert text.contains("(no rows: planner.engine returned an empty projection — the engine is still a stub)")
+    assert text.contains("Success                    no")
+}
+
+test "csv_field quotes, neutralises text cells and leaves numbers alone" {
+    assert planner.cli.csv_field("plain") == "plain"
+    assert planner.cli.csv_field("") == ""
+    assert planner.cli.csv_field("-123456") == "-123456"
+    assert planner.cli.csv_field("0.0700000000") == "0.0700000000"
+    assert planner.cli.csv_field("a,b") == "\"a,b\""
+    assert planner.cli.csv_field("He said \"hi\"") == "\"He said \"\"hi\"\"\""
+    // text starting with a formula character is prefixed with an apostrophe
+    assert planner.cli.csv_field("=1+1") == "'=1+1"
+    assert planner.cli.csv_field("+SUM(A1)") == "'+SUM(A1)"
+    assert planner.cli.csv_field("@cmd") == "'@cmd"
+    assert planner.cli.csv_field("-cmd") == "'-cmd"
+    assert planner.cli.csv_field("a,b\nc") == "\"a,b\nc\""
+}
+
+test "projection_csv: BOM, header, exact row, metadata block, CRLF" {
+    let plan = planner.core.Plan { name: "Test plan", country: .Us }
+    let proj = planner.core.Projection {
+        rows: [
+            planner.core.YearRow {
+                year: 2027, age: 36, phase: .Retirement, total_balance_cents: 1_234_567
+                accounts: [planner.core.AccountYear { account: 0, balance_cents: 1_234_567 }]
+                income_cents: 200_000, expenses_cents: 90_000, withdrawals_cents: 100_000
+                shortfall_cents: 0, spending_target_cents: 90_000, inflation_index: 2.0
+                stock_return: 0.07, bond_return: 0.04, cash_return: 0.03, inflation: 0.025
+                taxes: planner.core.TaxYear { federal_tax_cents: 10_000, total_tax_cents: 12_345 }
+            }
+        ]
+        context: planner.core.RunContext { start_year: 2026, end_year: 2027, start_age: 35, retirement_age: 37, end_age: 36, rules_id: "test-rules" }
+    }
+    let csv = planner.cli.projection_csv(plan, proj)
+    // UTF-8 BOM then the header record
+    assert csv.starts_with("\u{FEFF}Year,Age,Phase,Total Balance (cents),Total Balance (real cents),Inflation Factor,")
+    // real = 1_234_567 / 2.0 = 617_283.5 -> 617_284 (nearest, ties away)
+    let expected_row = "2027,36,Retirement,1234567,617284,2.0000000000,200000,90000,0,100000,0,0,0,10000,0,0,0,0,0,12345,0.0000000000,0.0000000000,0,0,0,90000,0.0700000000,0.0400000000,0.0300000000,0.0250000000,0:1234567\r\n"
+    assert csv.contains(expected_row)
+    // blank line then the metadata block
+    assert csv.contains("\r\n\r\n# BloodLoss yearly rows export v1\r\n")
+    assert csv.contains("# plan: Test plan\r\n")
+    assert csv.contains("# country: United States\r\n")
+    assert csv.contains("# currency: USD\r\n")
+    assert csv.contains("# rules_id: test-rules\r\n")
+    assert csv.contains("# start_year: 2026\r\n")
+    assert csv.contains("# end_year: 2027\r\n")
+    assert csv.contains("# rows: 1\r\n")
+    assert csv.contains("# generated by: planner.cli 0.1.0\r\n")
+    assert csv.ends_with("\r\n")
+    // no bare LF anywhere (every record ends CRLF)
+    assert !csv.replace("\r\n", "").contains("\n")
+}
+
+test "example plan is valid, has the documented shape and round-trips" {
+    let out = planner.cli.cmd_example()
+    assert out.code == 0
+    let decoded = planner.cli.decode_plan(out.stdout)
+    assert decoded.is_ok()
+    let plan = match decoded { .Ok(p) => p, .Err(_) => planner.core.Plan {} }
+    assert planner.cli.collect_issues(plan.clone()).len() == 0
+    assert plan.members.len() == 1
+    let m = plan.members[0]
+    assert m.birth_year == 1991 && m.retirement_age == 65 && m.life_expectancy == 90
+    assert m.salary_cents > 0
+    // 401(k) + Roth IRA + taxable brokerage, plus savings
+    let kinds: Vec<planner.core.AccountKind> = []
+    for a in plan.accounts { kinds.push(a.kind) }
+    assert kinds.contains(.Traditional401k)
+    assert kinds.contains(.RothIra)
+    assert kinds.contains(.TaxableBrokerage)
+    assert plan.expenses.len() >= 1
+    assert plan.contribution_rules.len() >= 2
+    // the primary member is 35 at the plan start (2026 - 1991 = 35, born in January)
+    assert planner.core.Member.age_at(m, plan.start_year, plan.start_month) == 35
+}
+
+test "validate: the example plan is valid" {
+    let out = planner.cli.cmd_validate_json(planner.cli.cmd_example().stdout)
+    assert out.code == 0
+    assert out.stdout.contains("valid: Demo plan")
+    assert out.stdout.contains("4 account(s)")
+}
+
+test "validate: duplicate account id is reported" {
+    let plan = planner.core.Plan {
+        name: "Dup"
+        members: [planner.core.Member { birth_year: 1991, retirement_age: 65, life_expectancy: 90 }]
+        accounts: [
+            planner.core.Account { id: "a1", name: "One", kind: .Savings, balance_cents: 100 }
+            planner.core.Account { id: "a1", name: "Two", kind: .Savings, balance_cents: 200 }
+        ]
+    }
+    let text = std.json.encode(plan)
+    let out = planner.cli.cmd_validate_json(text)
+    assert out.code == 1
+    assert out.stderr.contains("error: accounts: Duplicate account id: a1")
+    assert out.stderr.contains("problem(s) found; the plan is not valid")
+    assert out.stdout.is_empty()
+}
+
+test "validate: schema_version other than 1 is rejected" {
+    let out = planner.cli.cmd_validate_json("{\"schema_version\": 2, \"name\": \"Future\"}")
+    assert out.code == 1
+    assert out.stderr.contains("schema_version")
+    assert out.stderr.contains("not supported")
+}
+
+test "validate: broken JSON and broken fields give clear errors (exit 1)" {
+    let bad = planner.cli.cmd_validate_json("{\"name\": 12}")
+    assert bad.code == 1
+    assert bad.stderr.contains("not a valid plan JSON")
+    // life expectancy below the current age, and retirement age not below life expectancy
+    let plan_json = "{\"name\":\"Bad\",\"members\":[{\"name\":\"P\",\"birth_year\":1991,\"retirement_age\":95,\"life_expectancy\":80}]}"
+    let out = planner.cli.cmd_validate_json(plan_json)
+    assert out.code == 1
+    assert out.stderr.contains("Retirement age must be below life expectancy")
+}
+
+test "run: text output on the example plan (engine stub gives a 0-row projection)" {
+    let out = planner.cli.cmd_run_json(planner.cli.cmd_example().stdout, .Text)
+    assert out.code == 0
+    assert out.stdout.starts_with("BloodLoss projection — Demo plan\n")
+    assert out.stdout.contains("\nMetrics\n")
+}
+
+test "run --json prints a Projection document that decodes back" {
+    let out = planner.cli.cmd_run_json(planner.cli.cmd_example().stdout, .Json)
+    assert out.code == 0
+    let proj = std.json.decode<planner.core.Projection>(out.stdout) catch { _ => { assert false; return } }
+    // whatever the engine returns, the number of rows is a number and the JSON is a Projection
+    let _ = proj.rows.len()
+    assert out.stdout.starts_with("{")
+}
+
+test "run --csv starts with the BOM and the header" {
+    let out = planner.cli.cmd_run_json(planner.cli.cmd_example().stdout, .Csv)
+    assert out.code == 0
+    assert out.stdout.starts_with("\u{FEFF}Year,Age,Phase,")
+    assert out.stdout.contains("\r\n\r\n# BloodLoss yearly rows export v1\r\n")
+}
+
+test "run rejects an invalid plan without calling the engine" {
+    let out = planner.cli.cmd_run_json("{\"name\":\"Bad\",\"members\":[]}", .Text)
+    assert out.code == 1
+    assert out.stderr.contains("error: members: Add at least one member")
+}
+
+test "mc exits 3 with a clear not-implemented message" {
+    let out = planner.cli.cmd_mc_json(planner.cli.cmd_example().stdout, .Some(50), .Some(7))
+    assert out.code == 3
+    assert out.stderr.contains("Monte Carlo is not available yet")
+    assert out.stderr.contains("50 simulations with seed 7")
+    // an invalid plan is still rejected as a plan error first
+    let bad = planner.cli.cmd_mc_json("{\"members\":[]}", .None, .None)
+    assert bad.code == 1
+}
+
+test "help text lists every command" {
+    let t = planner.cli.usage_text()
+    for word in ["example", "validate", "run", "export-csv", "mc", "version", "help", "EXIT CODES"] {
+        assert t.contains(word)
+    }
+}
+
+test "export-csv command equals run --csv" {
+    let json = planner.cli.cmd_example().stdout
+    let a = planner.cli.cmd_export_csv_json(json.clone())
+    let b = planner.cli.cmd_run_json(json, .Csv)
+    assert a.code == 0 && b.code == 0
+    assert a.stdout == b.stdout
+}
