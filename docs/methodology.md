@@ -11,9 +11,9 @@ for the "Methodology" view in the app.
 > **[implemented]** = code exists and is covered by tests (the test file is named);
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
-> The document is updated when the owner's code lands. Last full review: commit `0dd2719`
-> (nothing in `planner.engine`/`planner.us`/`planner.ca` is implemented yet — see
-> `docs/features-status.md`).
+> The document is updated when the owner's code lands. Last review: commit `86a78dc`
+> (`planner.us` US federal 2026 rules implemented and tested; `planner.engine` and
+> `planner.ca` are still stubs — see `docs/features-status.md`).
 
 ---
 
@@ -47,8 +47,9 @@ for the "Methodology" view in the app.
 ## 2. The projection (`planner.engine`)
 
 **[contract]** — `planner.engine.project_fixed(plan: planner.core.Plan) -> planner.core.Projection`
-is a stub returning an empty `Projection` (commit `0dd2719`). Everything in this section is the
-specification the implementation is written against.
+is a stub returning an empty `Projection` (commit `86a78dc`). Everything in this section is the
+specification the implementation is written against; §10 (US federal tax rules) is already
+**[implemented]** in `planner.us` and waits for the engine to call it.
 
 ### 2.1 What the engine is
 
@@ -162,8 +163,10 @@ increments a version recorded in provenance. Monte Carlo defaults: `simulation.s
 
 ## 5. Contributions and employer money
 
-**[planned]** (FR-023, FR-024, FR-025, FR-027) — model present: `ContributionRule`,
-`ContributionAmount`, `EmployerFormula`, `MatchTier`; `planner.us.contribution_limit` is a stub.
+**[planned]** (FR-023, FR-024, FR-025, FR-027) — the contribution loop is the engine's (stub).
+Model present: `ContributionRule`, `ContributionAmount`, `EmployerFormula`, `MatchTier`;
+`planner.us.contribution_limit` / `catch_up_limit` / `hsa_limit` / `section_415c_limit` are
+**[implemented]** (§10.8) — the engine does not call them yet.
 
 **Rule model.** Contribution rules are applied in ascending `rank` order every month, from the
 month's remaining surplus (income available that month after expenses, debt payments and taxes):
@@ -180,12 +183,12 @@ month's remaining surplus (income available that month after expenses, debt paym
 - **`disabled`**: rule skipped.
 - **Leftover rule** (`plan.leftover`): what happens to surplus not claimed by any rule —
   `Save` (into an auto "Extra savings" account) or `Spend` (discretionary expense). (FR-024.)
-- **Statutory limits** (US, §12): `planner.us.contribution_limit(kind, age, year, inflation_index)`
+- **Statutory limits** (US, §10.8): `planner.us.contribution_limit(kind, age, year, inflation_index)`
   gives the annual limit in cents, indexed from `RULES_YEAR` by the plan's cumulative inflation
-  factor. Behaviour: **warn** when exceeded and project inputs as entered (conflict C-4: warnings
-  by default, optional cap later). Limits include catch-ups (age 50+ and 60–63 for 401(k)/403(b),
-  50+ for IRA, 55+ for HSA), HSA self/family, §415(c) total additions, mega-backdoor Roth on Roth
-  401(k)/403(b), shared-limit groups. **[contract]**
+  factor — **[implemented]** in `planner.us`, to be called by the engine. Behaviour: **warn**
+  when exceeded and project inputs as entered (conflict C-4: warnings by default, optional cap
+  later). Limits include catch-ups (age 50+ and 60–63 for 401(k)/403(b), 50+ for IRA, 55+ for
+  HSA), HSA self/family, §415(c) total additions, shared-limit groups.
 
 **Employer formula** (`EmployerFormula`, per rule):
 
@@ -278,7 +281,9 @@ An empty portfolio fully covered by income is not a depletion. (FR-042.)
 
 ## 8. Withdrawals, RMDs, cost basis
 
-**[planned]** (FR-070–FR-078) — model present; the engine and US rules functions are stubs.
+**[planned]** (FR-070–FR-078) — the withdrawal loop is the engine's (stub). The US rule
+functions it will call (`rmd_start_age`, `rmd_divisor`, `rmd_cents`, `early_penalty_rate`,
+`contribution_limit`) are **[implemented]** in `planner.us` (§10).
 
 ### 8.1 Withdrawal order — United States
 
@@ -305,10 +310,13 @@ that owes a minimum distribution is always available from the minimum's start ag
 
 - **Start age** (`planner.us.rmd_start_age(birth_year)` — **[implemented]**): SECURE 2.0 —
   **73** for those born before 1960, **75** for those born in 1960 or later.
-- **Divisor** (`planner.us.rmd_divisor(age)` — **[contract]**, stub returns 26.5): the IRS
-  Uniform Lifetime Table (IRS Publication 590-B, Table III), applied per pre-tax account to the
-  prior December 31 balance, taken in the first month of the tax year. Source and table version
-  are cited in `packages/us/lib.blood`; update `rules_id` if the table changes.
+- **Divisor** (`planner.us.rmd_divisor(age)` and `rmd_cents(balance_cents, age)` —
+  **[implemented]**): the IRS Uniform Lifetime Table (IRS Pub. 590-B (2025) Appendix B,
+  Table III), ages 73–120+ (73 → 26.5, 74 → 25.5, 75 → 24.6, … 90 → 12.2, 100 → 6.4,
+  110 → 3.5, 120+ → 2.0), returns 0.0 below 73. `rmd_cents` = balance ÷ divisor (nearest cent).
+  The engine applies it per pre-tax account to the prior December 31 balance in the first month
+  of the tax year. Source and table version are cited in `packages/us/lib.blood`; update
+  `rules_id` if the table changes.
 - RMD proceeds are ordinary income; they count toward the year's spending need first and are
   still due from accounts configured to start later. (FR-074.)
 
@@ -325,11 +333,13 @@ that owes a minimum distribution is always available from the minimum's start ag
 
 ### 8.4 Early-withdrawal penalties
 
-**[contract]** — `planner.us.early_penalty_rate(kind, age)` is a stub returning 0.0.
+**[implemented in `planner.us`; engine application planned]** — `planner.us.early_penalty_rate(kind, age)`
+returns 10% for Traditional/Roth 401(k)/403(b)/IRA at integer age < 60 (under 59½), 20% for
+HSA at age < 65, 0 otherwise (and 0 for Canadian kinds).
 
 - US: **10%** additional tax on pre-tax withdrawals before 59½ (wherever in the order), **10%**
-  on Roth earnings before 59½, **20%** on HSA withdrawals not for qualified medical expenses
-  before 65. Per-account penalty detail; total in `TaxYear.penalties_cents` and `total_tax_cents`.
+  on Roth earnings before 59½ (the engine applies the rate to earnings only), **20%** on HSA
+  withdrawals before 65. Total in `TaxYear.penalties_cents` / `total_tax_cents`.
 - Canada: no early-withdrawal penalties. (FR-078, FR-072.)
 
 ### 8.5 Canadian minimum withdrawals
@@ -365,76 +375,202 @@ for primary residences when it lands). (FR-061.)
 
 ## 10. Taxes — United States (`planner.us`)
 
-**[contract]** — `settle(facts: TaxFacts) -> TaxResult` is a stub that echoes withholding and
-early penalty only. `rules_id()` = `"us-federal-2026.v1"`, `RULES_YEAR` = 2026. Every table must
-cite its published source in `packages/us/lib.blood`; the values here are described by their
-structure and filled in with source names as the rules land (the owner, thing2, cites the exact
-revenue procedure/publication).
+**[implemented]** — `packages/us/lib.blood`, covered by `packages/us/us_tests.blood`
+(30 tests: bracket boundaries for all three filing statuses, Social Security tiers, LTCG
+stacking, NIIT, capital-loss netting and carryover, FICA, indexing, RMDs, limits, penalty
+rates, rules id). `rules_id()` = `"us-federal-2026.v1"`; `RULES_YEAR` = 2026.
+The engine (`planner.engine`) does not call `settle` yet — it is still a stub — so the
+year-row tax fields in a projection are not yet populated.
 
-### 10.1 The year's facts (`TaxFacts`) → settlement (`TaxResult`)
+### 10.0 Source of the table set (US federal, tax year 2026)
 
-Inputs: `year`, `filing_status`, `wages_cents`, `pre_tax_deferrals_cents`, `withholding_cents`,
-`tax_deferred_withdrawals_cents`, `other_ordinary_income_cents`,
-`interest_and_nonqualified_dividends_cents`, `qualified_dividends_cents`, `social_security_cents`,
-`realized_ltcg_cents`, `realized_stcg_cents`, `capital_loss_carryover_in_cents`,
-`early_penalty_cents`, `state_tax_rate`, `inflation_index`.
+Every citation below is reproduced in the header comment of `packages/us/lib.blood`:
 
-Outputs: `gross_income_cents`, `agi_cents`, `standard_deduction_cents`, `taxable_income_cents`,
-`taxable_social_security_cents`, `ordinary_taxable_income_cents`, `federal_income_tax_cents`,
-`capital_gains_tax_cents`, `niit_cents`, `state_tax_cents`, `payroll_tax_cents`,
-`early_penalty_cents`, `total_tax_cents`, `withholding_cents`, `net_tax_due_cents`
-(`total − withholding`; positive = owed, negative = refund), `marginal_rate`, `effective_rate`,
-`capital_loss_carryover_out_cents`.
+| Item | Source (2026) |
+|---|---|
+| Ordinary brackets, LTCG 0/15/20% thresholds, standard deduction | IRS Rev. Proc. 2025-32 (Oct 9, 2025), § 4.01, 4.03, 4.14 (2026 inflation adjustments, incl. OBBBA changes) |
+| Capital loss limit $3,000/yr, unlimited carryover | IRC 1211(b), 1212(b) |
+| Social Security taxation tiers | IRC 86; IRS Pub 915 (for use in 2026) Worksheet 1; base amounts $25k/$34k (Single, HOH), $32k/$44k (MFJ) — statutory, **not indexed** |
+| Net Investment Income Tax 3.8% | IRC 1411; thresholds $200k (Single/HOH), $250k (MFJ) — not indexed |
+| Payroll | IRC 3101(a) 6.2% OASDI up to the wage base, 3101(b)(1) 1.45% Medicare, 3101(b)(2) 0.9% Additional Medicare over $200k/$250k; wage base **$184,500** for 2026 (SSA; IRS Pub 15 (2026)) |
+| RMD ages and table | SECURE 2.0 Act § 107, IRC 401(a)(9)(C); IRS Pub 590-B (2025) Appendix B Table III (Uniform Lifetime) |
+| Contribution limits | IRS Notice 2025-67 (2026): 402(g) $24,500; age 50+ catch-up $8,000; ages 60–63 catch-up $11,250 (SECURE 2.0); IRA $7,500 (+$1,100 age 50+); 415(c) $72,000. HSA: Rev. Proc. 2025-19, self-only $4,400 / family $8,750, plus statutory $1,000 age 55+ catch-up (IRC 223(b)(3), not indexed) |
+| Early-withdrawal additional taxes | IRC 72(t) 10% before 59½ (modeled as **integer age < 60**, convention agreed with the engine); HSA 20% before 65 (IRC 223(f)(4)); Roth earnings 10% before 59½ (IRC 408A(d)(2); the engine applies the rate to earnings only) |
 
-### 10.2 Income tax
+**Indexing convention.** Indexed table amounts = `base_2026 × inflation_index`, rounded to the
+nearest whole **dollar**, ties away from zero. Statutory fixed amounts (Social Security tier
+thresholds, NIIT and Additional Medicare thresholds, HSA catch-up) are never indexed.
+`inflation_index ≤ 0` falls back to 1.0. `inflation_index` is
+`(1 + inflation)^(year − 2026)` (D-005; supplied by the engine).
 
-- **Brackets and standard deduction** by filing status (`Single`, `MarriedFilingJointly`,
-  `HeadOfHousehold`), from the IRS annual inflation-adjustment revenue procedure for the tax
-  year. Tables are indexed from `RULES_YEAR` (2026) by `inflation_index`
-  (`(1 + inflation)^(year − RULES_YEAR)`).
-- **Ordinary income** = wages (after pre-tax deferrals) + taxable pre-tax withdrawals + pensions,
-  annuities and other ordinary income + interest and non-qualified dividends + taxable Social
-  Security + short-term gains; AGI = gross income; `taxable_income = AGI − standard deduction`
-  (≥ 0).
-- **Long-term capital gains and qualified dividends** are stacked on top of ordinary taxable
-  income and taxed at the 0/15/20% LTCG rate thresholds for the year.
-- **NIIT**: 3.8% on the lesser of net investment income and the excess of MAGI over the
-  threshold for the filing status.
-- **Social Security**: the taxable share comes from **provisional income** (AGI excluding Social
-  Security + tax-exempt interest + half the benefits) against the year's thresholds; the result
-  is `TaxYear.ss_taxable_cents`. (FR-033, §10.3.)
-- **Capital losses**: the capital loss carryover is applied (`capital_loss_carryover_in_cents`);
-  deductible loss limited to $3,000/yr against ordinary income ($1,500 MFS), remainder carried
-  forward in `capital_loss_carryover_out_cents`. (FR-033.)
+### 10.1 What `settle(facts: TaxFacts) -> TaxResult` does, step by step
 
-### 10.3 Payroll (FICA)
+Inputs (`TaxFacts`): `year`, `filing_status`, `wages_cents` (gross, before deferrals),
+`pre_tax_deferrals_cents`, `withholding_cents`, `tax_deferred_withdrawals_cents`,
+`other_ordinary_income_cents`, `interest_and_nonqualified_dividends_cents`,
+`qualified_dividends_cents`, `social_security_cents` (gross), `realized_ltcg_cents`,
+`realized_stcg_cents`, `capital_loss_carryover_in_cents`, `early_penalty_cents` (computed by
+the engine from `early_penalty_rate`), `state_tax_rate`, `inflation_index`.
 
-7.65% on wages: Social Security 6.2% up to the annual wage base (indexed) and Medicare 1.45%
-(all wages), with the Additional Medicare 0.9% above the high-wage threshold as a later item.
-Pre-tax retirement/HSA contributions deducted above the line do not bear income tax; employer
-match is not deducted from the employee's wages. Reported in `payroll_tax_cents`. (FR-033.)
+1. **Capital gain/loss netting** (§10.6) produces net `st_net`, `lt_net`, the capital-loss
+   deduction and `carry_out`.
+2. **Ordinary income and AGI excluding Social Security**:
+   `taxable_wages = wages − clamp(pre_tax_deferrals, 0, wages)`;
+   `net_capital_in_agi = st_net + lt_net − capital_loss_deduction`;
+   `other_agi = taxable_wages + withdrawals + other_ordinary + interest + qualified_dividends + net_capital_in_agi`.
+   Negative inputs for withdrawals/other/interest/dividends/Social Security are treated as 0.
+3. **Taxable Social Security** from provisional income (§10.2).
+4. **AGI** = `other_agi + taxable_ss`; **standard deduction** by status (indexed);
+   **total taxable** = `max(0, AGI − standard_deduction)`.
+5. **Split taxable income**: preferential income = `qualified_dividends + lt_net`
+   (floored at 0), `pref_taxable = min(preferential, total_taxable)`,
+   `ordinary_taxable = total_taxable − pref_taxable`. The standard deduction offsets ordinary
+   income first.
+6. **Federal ordinary tax** = progressive brackets over `ordinary_taxable` (§10.1 tables).
+7. **Preferential tax** = 0/15/20% LTCG brackets stacked on `ordinary_taxable` (§10.1).
+8. **NIIT** (§10.3), **flat state placeholder** (§10.5), **payroll** (§10.4),
+   **early penalty** (`early_penalty_cents` as given).
+9. **Totals**: `total_tax = federal_income_tax + capital_gains_tax + niit + state_tax +
+   payroll_tax + early_penalty`; `net_tax_due = total_tax − withholding`;
+   `effective_rate = total_tax / gross_income` (0 if gross income ≤ 0), where
+   `gross_income = wages + withdrawals + other_ordinary + interest + qualified_dividends +
+   social_security + st_net + lt_net` (wages **before** pre-tax deferrals; net capital gain/loss
+   before the $3,000 deduction).
+   `marginal_rate = marginal_bracket_rate(status, ordinary_taxable, inflation_index)` — the
+   ordinary bracket of the last dollar, the **lower** bracket at an exact boundary, 0.0 when
+   ordinary taxable income is 0.
 
-### 10.4 State
+**2026 ordinary bracket upper bounds (taxable income, dollars)** — single filers, from
+Rev. Proc. 2025-32 § 4.01 Tables 1–3 (rates 10, 12, 22, 24, 32, 35, 37% over the seven
+slices):
 
-Flat placeholder state tax (`plan.tax.state_tax_rate`) on ordinary income after the federal
-standard deduction, reported in `state_tax_cents`; full state modules are a later slice
-(FR-099). (FR-003/FR-099.)
+| Status | Bracket upper bounds ($) |
+|---|---|
+| Single | 12,400 · 50,400 · 105,700 · 201,775 · 256,225 · 640,600 · above |
+| Married filing jointly | 24,800 · 100,800 · 211,400 · 403,550 · 512,450 · 768,700 · above |
+| Head of household | 17,700 · 67,450 · 105,700 · 201,750 · 256,200 · 640,600 · above |
 
-### 10.5 Penalties and total
+**Standard deduction 2026** (Rev. Proc. 2025-32 § 4.14): Single $16,100; MFJ $32,200;
+HOH $24,150. Age-65/blind additional amounts are **not modelled** (`TaxFacts` has no
+age/blind flags — later slice).
 
-`total_tax_cents = federal_income_tax + capital_gains_tax + niit + state_tax + payroll_tax +
-early_penalty`. `effective_rate` = total tax ÷ gross income; `marginal_rate` = the rate on the
-next dollar of ordinary taxable income. `withholding_cents` is credited in `net_tax_due_cents`.
-(FR-078, FR-093.)
+**LTCG / qualified-dividend breakpoints 2026** (Rev. Proc. 2025-32 § 4.03) — maximum amount
+taxed at 0% / maximum taxed at 15%:
 
-### 10.6 Settlement in the engine
+| Status | 0% up to | 15% up to |
+|---|---|---|
+| Single | $49,450 | $545,500 |
+| Married filing jointly | $98,900 | $613,700 |
+| Head of household | $66,200 | $579,600 |
 
-Tax-driven withdrawals and refunds are part of the year-end settlement, not a UI adjustment: tax
-paid by taxable withdrawals can itself create tax due, so the engine solves the settlement as a
-bounded fixed point (convergence tolerance, maximum iterations, explicit unresolved-residual
-warning) and keeps the jurisdiction calculation pure. (ARCHITECTURE "Engine API".)
+Preferential income fills the 0% band first from `ordinary_taxable` upward, then 15%, then 20%.
 
----
+### 10.2 Social Security taxation (IRC 86; Pub 915 Worksheet 1)
+
+`provisional = other_agi + 50% × benefits`. Base amounts (not indexed): $25,000 and $34,000
+(Single, HOH); $32,000 and $44,000 (MFJ).
+
+- `provisional ≤ base1` → 0.
+- Between the bases: `min(50% × benefits, 50% × (min(provisional, base2) − base1))`.
+- Above `base2`: add `85% × (provisional − base2)`; the result is capped at `85% × benefits`.
+
+The result is `TaxResult.taxable_social_security_cents` (also `TaxYear.ss_taxable_cents`).
+Functions: `taxable_social_security(status, other_agi_cents, social_security_cents)`,
+`ss_thresholds(status)`.
+
+### 10.3 Net Investment Income Tax (IRC 1411)
+
+`nii = max(0, interest + qualified_dividends + st_net + lt_net)` (net of loss netting, before
+the $3,000 deduction). `niit = 3.8% × min(nii, max(0, AGI − threshold))`, threshold $200,000
+Single/HOH, $250,000 MFJ (not indexed). Helps drive `TaxYear.niit_cents`.
+
+### 10.4 Payroll taxes (FICA; IRC 3101)
+
+On **gross wages** (the full `wages_cents`):
+`6.2% × min(wages, wage_base)` + `1.45% × wages` + `0.9% × max(0, wages − additional_medicare_threshold)`,
+where `wage_base = $184,500 × inflation_index` (indexed) and the Additional Medicare threshold
+is $200,000 Single/HOH, $250,000 MFJ (not indexed). **Pre-tax deferrals are not removed from
+FICA wages** (401(k)/403(b) deferrals are FICA-taxed, IRC 3121(v); HSA cafeteria-plan
+contributions would be exempt but this model treats every pre-tax deferral as FICA-taxed — a
+documented simplification). Result in `TaxResult.payroll_tax_cents` / `TaxYear.payroll_tax_cents`.
+
+### 10.5 State (placeholder) and withholding
+
+Flat `state_tax_rate` applied to `max(0, total_taxable − taxable_social_security)` (taxable
+income excluding taxable Social Security); negative rates treated as 0. Result in
+`state_tax_cents`. Withholding is **not** subtracted from AGI; it is credited only in
+`net_tax_due_cents = total_tax − withholding` (negative = refund), reported in
+`TaxYear.withholding_cents`. Effective rate = total tax ÷ gross income.
+
+### 10.6 Capital gain/loss netting (IRC 1211(b), 1212(b))
+
+The carryover from prior years has long-term character: it first reduces long-term gains, then
+any net loss nets against the other character (short-term losses reduce long-term gains and
+vice versa). A remaining net capital loss deducts at most **$3,000** against ordinary income
+and the rest carries forward to `capital_loss_carryover_out_cents` (`TaxFacts` carries it in
+again next year — the engine restores it on each settlement pass, FR-097). Losses never reduce
+taxable income below zero through this route beyond the $3,000 deduction.
+
+### 10.7 Required minimum distributions
+
+- **Start age** `rmd_start_age(birth_year)`: **73** for birth years before 1960, **75** from
+  1960 (SECURE 2.0 § 107).
+- **Divisor** `rmd_divisor(age)`: the IRS Uniform Lifetime Table (Pub 590-B (2025) App. B
+  Table III) for ages 73–120+: 73 → 26.5, 74 → 25.5, 75 → 24.6, … 90 → 12.2, 100 → 6.4,
+  110 → 3.5, 115 → 2.9, 120+ → 2.0; returns 0.0 below 73.
+- **Amount** `rmd_cents(balance_cents, age)`: `balance / divisor`, rounded to the nearest cent;
+  0 when no distribution is required.
+
+The engine applies RMDs per pre-tax account in the first month of the tax year to the prior
+December 31 balance; proceeds are ordinary income and count toward spending first. (FR-074.)
+
+### 10.8 Contribution limits (IRS Notice 2025-67; HSA Rev. Proc. 2025-19)
+
+`contribution_limit(kind, age, year, inflation_index)` — annual limit in cents for a member's
+age at the end of the tax year (attaining age N during the year counts for catch-ups). Indexed
+amounts scale by `inflation_index` to the nearest dollar:
+
+| Account kind | 2026 limit | Catch-up |
+|---|---|---|
+| Traditional/Roth 401(k), Traditional/Roth 403(b) (share the 402(g) limit) | $24,500 | +$8,000 age 50+; +$11,250 ages 60–63 (SECURE 2.0, replaces the 50+ amount) |
+| Traditional/Roth IRA (share the 219(b)(5)(A) limit) | $7,500 | +$1,100 age 50+ |
+| HSA (self-only via `contribution_limit`; `hsa_limit(age, family_coverage, idx)` exposes family $8,750) | $4,400 | +$1,000 age 55+ (statutory, not indexed) |
+| Other kinds | 0 | — |
+
+Also exported: `catch_up_limit(age, idx)`, `hsa_limit(age, family_coverage, idx)`,
+`section_415c_limit(idx)` = $72,000 (IRC 415(c)(1)(A) total additions per person, employee +
+employer, excluding catch-ups). Shared-limit groups are enforced by summing per group in the
+engine. Behaviour when exceeded: **warn**, project inputs as entered (C-4). (FR-027.)
+
+### 10.9 Early-withdrawal penalties
+
+`early_penalty_rate(kind, age)` — additional-tax rate applied by the engine:
+10% for Traditional/Roth 401(k)/403(b)/IRA at integer age < 60 (i.e. under 59½); 20% for HSA
+at age < 65; 0 otherwise and 0 for all Canadian kinds. For Roth kinds the engine applies the
+rate to **earnings only**. `TaxFacts.early_penalty_cents` is carried into `total_tax_cents`
+and `TaxYear.penalties_cents`. (FR-078.)
+
+### 10.10 `TaxResult` field definitions
+
+`gross_income_cents`, `agi_cents`, `standard_deduction_cents`, `taxable_income_cents`,
+`taxable_social_security_cents`, `ordinary_taxable_income_cents`,
+`preferential_taxable_income_cents` (qualified dividends + net LTCG actually taxed),
+`federal_income_tax_cents`, `capital_gains_tax_cents`, `niit_cents`, `state_tax_cents`,
+`payroll_tax_cents`, `early_penalty_cents`, `total_tax_cents`, `withholding_cents`,
+`net_tax_due_cents`, `marginal_rate`, `effective_rate`, `capital_loss_carryover_out_cents`.
+In a projection these map to `TaxYear` (`federal_tax_cents`, `capital_gains_tax_cents`,
+`niit_cents`, `state_tax_cents`, `payroll_tax_cents`, `penalties_cents`, `total_tax_cents`,
+`effective_rate`, `marginal_rate`, `ss_taxable_cents`, `withholding_cents`, …).
+
+### 10.11 Not yet implemented (engine or later slices)
+
+- **Engine integration**: wiring `settle` into the annual settlement loop and the iterative
+  tax/withdrawal convergence (FR-101, §10.6 above was the earlier draft of that procedure —
+  the loop is engine-owned and not implemented).
+- Itemized deductions (FR-092), credits/AMT/estate (FR-100), IRMAA/ACA (FR-104), age-65/blind
+  standard-deduction add-ons, HSA family coverage through `TaxFacts`, SEPP/72(t) (FR-078 P2),
+  Social Security benefit calculation/claiming (FR-103), and the 50-state modules (FR-099 P2 —
+  flat placeholder only).
 
 ## 11. Taxes and benefits — Canada (`planner.ca`)
 
@@ -486,7 +622,7 @@ the rows report the historical year each simulated year came from; provenance li
 
 | Ruleset | Year / version | Source (cited in code) | Status |
 |---|---|---|---|
-| US federal | 2026, `us-federal-2026.v1` | IRS annual inflation-adjustment revenue procedure (brackets, standard deduction, LTCG thresholds, NIIT, FICA wage base), IRS Pub. 590-B (Uniform Lifetime Table, RMDs); exact citations live above each table in `packages/us/lib.blood` | contract (stubs) |
+| US federal | 2026, `us-federal-2026.v1` | IRS Rev. Proc. 2025-32 (brackets, standard deduction, LTCG thresholds); IRC 86 + Pub 915 (Social Security); IRC 1411 (NIIT); IRC 3101 + SSA wage base $184,500 (FICA); IRC 1211/1212 (capital losses); Pub 590-B Table III (RMDs); Notice 2025-67 + Rev. Proc. 2025-19 (limits); IRC 72(t)/223(f)(4)/408A(d)(2) (penalties). Exact citations in `packages/us/lib.blood` and §10.0 | **implemented** in `planner.us` (30 tests); engine integration pending |
 | Canada | — | CRA and provincial tables; `packages/ca/lib.blood` | planned |
 | Historical market data | — | To be selected; licensed, attributed, checksummed (D-007) | planned |
 

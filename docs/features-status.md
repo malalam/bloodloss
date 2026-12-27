@@ -12,10 +12,10 @@ Live status of every requirement in [`docs/features.md`](features.md): **where**
 | ◐ partial | part exists (usually the model / validation in `planner.core`, or a single function) — the requirement is not complete |
 | ⬜ not started | no code yet, or a stub that returns a placeholder |
 
-Last updated: commit `248f482` (README + agent guide + methodology v0). `planner.core` works and
-has 7 passing tests; `planner.engine`, `planner.us` (except `rmd_start_age`, `rules_id`,
-`RULES_YEAR`), `planner.ca` are stubs or empty; `packages/ui`, `packages/cli`, `apps/*`, `fixtures/`
-are under construction.
+Last updated: commit `533c26c`. `blood test` → 37 passed (core 7 + us 30). `planner.core` works;
+`planner.us` (US federal 2026 rules) works and is tested; `planner.cli` works (validate/run/example/
+export-csv; mc exits 3); `planner.engine` and `planner.ca` are stubs/empty; `packages/ui`, `apps/*`,
+`fixtures/` are under construction.
 
 **What exists in code today (summary)**
 
@@ -24,11 +24,16 @@ are under construction.
   `AccountYear`, `TaxYear`, `Projection`, `RunContext`, `Metrics`, `Phase`), money formatting and
   dollar parsing, member age arithmetic, account-kind classification and default withdrawal ages.
 - `planner.engine` — `engine_version()`; `project_fixed(plan)` **stub** (returns `Projection {}`).
-- `planner.us` — `RULES_YEAR = 2026`, `rules_id() = "us-federal-2026.v1"`, `rmd_start_age(birth_year)`
-  (73 / 75); stubs: `rmd_divisor`, `contribution_limit`, `early_penalty_rate`, `settle`.
+- `planner.us` — **US federal 2026 rules implemented and tested** (30 tests): `settle` (ordinary
+  brackets, standard deduction, Social Security provisional income, 0/15/20% LTCG stacking, NIIT,
+  capital-loss netting/carryover, FICA, flat state placeholder), RMDs (`rmd_start_age`,
+  `rmd_divisor`, `rmd_cents`), contribution limits (`contribution_limit`, `catch_up_limit`,
+  `hsa_limit`, `section_415c_limit`), `early_penalty_rate`, `rules_id() = "us-federal-2026.v1"`,
+  `RULES_YEAR = 2026`. The engine does not call them yet.
+- `planner.cli` — **works** (v0.1.0): `example`, `validate`, `run [--json|--csv]`, `export-csv`,
+  `version`, `help`; `mc` exits 3 (not implemented).
 - `planner.ca` — empty namespace.
 - `planner.ui` — in progress (thing3, not on `main` when this file was generated).
-- `planner.cli` — in progress (thing4, not on `main` when this file was generated).
 
 Rows without an override are **⬜ not started**. Owner column = package owner from
 `docs/working-agreement.md`.
@@ -56,13 +61,13 @@ Rows without an override are **⬜ not started**. Owner column = package owner f
 | FR-024 | P1 | Contribution waterfall / rules (Ignidash model): ordered rules (integer rank, drag-reorder), type... | core | ContributionRule (rank, max_balance_cents, income_id, disabled), Plan.leftover (LeftoverRule), Plan.contribution_rules | — | ◐ model only; engine pending |
 | FR-025 | P1 | Employer contributions: flat % of salary (non-elective) + stacked match tiers ("100% of first 3%,... | core | EmployerFormula(flat_salary_percent, match_tiers, annual_cap_cents), MatchTier in model.blood | — | ◐ model only; engine pending |
 | FR-026 | P1 | Roth 401(k) employer money goes to a generated pre-tax sub-account by default ("‹name› – employer... | engine + us | — | — | ⬜ not started |
-| FR-027 | P1 | Statutory contribution limits with catch-ups, indexed by the plan's inflation assumption from the... | engine + us | — | — | ⬜ not started |
+| FR-027 | P1 | Statutory contribution limits with catch-ups, indexed by the plan's inflation assumption from the... | us | planner.us.contribution_limit, catch_up_limit, hsa_limit, section_415c_limit in packages/us/lib.blood | us_tests.blood: "elective deferral limits with catch-ups", "ira and hsa limits", "415c and catch-up helpers" | ✅ limit rules work in planner.us; engine enforcement/warning pending |
 | FR-028 | P0 | Accumulation projection: year-by-year balance × (1 + r) + contributions to the effective retireme... | engine + us | — | — | ⬜ not started |
 | FR-029 | P2 | Glide path: enable toggle, end time point (date or age), target bond allocation; linear interpola... | engine + us | — | — | ⬜ not started |
 | FR-030 | P0 | Income stream entity: name, amount (pre-tax), frequency (one-time, yearly, quarterly, monthly, bi... | core | IncomeStream, Frequency, TimePoint in model.blood | — | ◐ model only; engine pending |
 | FR-031 | P0 (wages, SS, other, tax-free) / P2 (SE, pension, rental) | Income tax treatments: wages (W-2) with required withholding %, Social Security (withholding 0/7/... | core | IncomeKind enum in model.blood | — | ◐ model only; tax treatment pending (us) |
 | FR-032 | P0 | Inflation-adjusted vs fixed nominal income streams; optional end age (inclusive, ≥ start); lifelo... | core | IncomeStream.inflation_adjusted, growth_rate, end in model.blood | — | ◐ model only; engine pending |
-| FR-033 | P0 (basic) / P1 (caps) | Payroll: FICA 7.65% on wages (with SS wage-base cap and 0.9% Additional Medicare on high wages in... | engine | — | — | ⬜ not started |
+| FR-033 | P0 (basic) / P1 (caps) | Payroll: FICA 7.65% on wages (with SS wage-base cap and 0.9% Additional Medicare on high wages in... | us | planner.us.payroll_tax_cents (6.2% to wage base, 1.45% Medicare, 0.9% Additional Medicare); TaxFacts notes pre-tax deferrals stay FICA-taxed | us_tests.blood: "fica and additional medicare", "pre-tax deferrals reduce income tax but not FICA" | ✅ FICA rules work in planner.us; engine wiring pending |
 | FR-034 | P2 | Pensions & annuities: pension with survivor fraction; annuity with exclusion-ratio partly tax-fre... | engine | — | — | ⬜ not started |
 | FR-035 | P1 (CPP/OAS) / P2 (US claiming) | Jurisdiction-calculated benefits (see FR-100..115): US Social Security benefit estimate from earn... | engine | — | — | ⬜ not started |
 | FR-036 | P0 | Income pays for spending first: income streams and benefits count toward the year's spending need... | engine | — | — | ⬜ not started |
@@ -92,24 +97,24 @@ Rows without an override are **⬜ not started**. Owner column = package owner f
 | FR-075 | P1 | Canadian minimum withdrawals: RRSP/LIRA convert at 71, first minimum at 72, existing RRIF/LIF eve... | engine + us | — | — | ⬜ not started |
 | FR-076 | P1 | Withdrawal start ages: per-account start age (default per type, stored only when non-default, val... | core | AccountKind.default_withdrawal_age (60 401k/403b/IRA, 65 HSA, 71 RRSP/LIRA) in plan.blood; Account.withdrawal_start_age | — | ◐ defaults only; engine pending |
 | FR-077 | P0 | Cost basis & basis ordering: taxable withdrawals realise gains by pro-rata cost basis ratio; Roth... | engine + us | — | — | ⬜ not started |
-| FR-078 | P0 (US 10%) / P2 (SEPP) | Penalties: 10% early-withdrawal penalty on US pre-tax withdrawals before 59½ (wherever in the ord... | us | planner.us.early_penalty_rate (stub 0.0) | — | ⬜ stub |
+| FR-078 | P0 (US 10%) / P2 (SEPP) | Penalties: 10% early-withdrawal penalty on US pre-tax withdrawals before 59½ (wherever in the ord... | us | planner.us.early_penalty_rate (10% Traditional/Roth 401k/403b/IRA age < 60; HSA 20% age < 65) | us_tests.blood: "early withdrawal penalty rates" | ✅ rate rules work in planner.us; engine applies them (stub) |
 | FR-079 | P2 | Roth conversions: user-entered conversions and strategy modes (bracket-fill to top of a chosen br... | engine + us | — | — | ⬜ not started |
 | FR-080 | P1 | Portfolio sufficiency: (a) show "portfolio at retirement / portfolio today" with real equivalent ... | engine + us | — | — | ⬜ not started |
 | FR-081 | P0 | Sequencing/ordering of phases: phase each year is Accumulation / Retirement / Bankrupt (sticky SW... | engine + us | — | — | ⬜ not started |
 | FR-082 | P0 | Excess income / surplus handling: repay prior shortfall from surplus first, then contribute per c... | engine + us | — | — | ⬜ not started |
-| FR-090 | P0 | Federal ordinary income tax from versioned, citable bracket tables by filing status (Single, MFJ,... | us | — | — | ⬜ not started |
-| FR-091 | P0 | Standard deduction (by filing status, indexed) applied before brackets, greedily to ordinary inco... | us | — | — | ⬜ not started |
-| FR-092 | P2 | Itemized deductions (P2): mortgage interest, SALT cap, charitable, medical above AGI floor; max(s... | us | — | — | ⬜ not started |
-| FR-093 | P0 | Long-term capital gains 0/15/20% stacked on taxable ordinary income (US), with qualified vs non-q... | us | — | — | ⬜ not started |
-| FR-094 | P1 | Net Investment Income Tax 3.8% on the lesser of net investment income or MAGI above $200k/$250k/$... | us | — | — | ⬜ not started |
-| FR-095 | P0 | Taxable Social Security via provisional income: 0 / 50% / up to 85% tiers; thresholds frozen (Sin... | us | — | — | ⬜ not started |
-| FR-096 | P1 (FICA), P2 (SE tax) | FICA & payroll (see FR-033): 7.65% wages; wage-base cap and Additional Medicare tax 0.9% over $20... | us | — | — | ⬜ not started |
-| FR-097 | P1 | Capital loss deduction capped at $3,000/yr with unlimited carry-forward, carry-over restored each... | us | — | — | ⬜ not started |
+| FR-090 | P0 | Federal ordinary income tax from versioned, citable bracket tables by filing status (Single, MFJ,... | us | planner.us.settle ordinary brackets (10/12/22/24/32/35/37%) for Single/MFJ/HOH, indexed from 2026 (Rev. Proc. 2025-32) | us_tests.blood: "single bracket boundaries", "mfj bracket boundaries", "hoh bracket boundaries", "indexing standard deduction, brackets, thresholds" | ✅ rules work in planner.us; engine wiring pending |
+| FR-091 | P0 | Standard deduction (by filing status, indexed) applied before brackets, greedily to ordinary inco... | us | planner.us.standard_deduction (2026: 16,100 / 32,200 / 24,150 indexed) applied in settle; offsets ordinary income first | us_tests.blood: bracket tests, "qualified dividends use preferential rates and standard deduction offsets ordinary first" | ✅ rules work in planner.us; age/blind add-ons not modelled; engine pending |
+| FR-092 | P2 | Itemized deductions (P2): mortgage interest, SALT cap, charitable, medical above AGI floor; max(s... | us | — | — | ⬜ P2, not started |
+| FR-093 | P0 | Long-term capital gains 0/15/20% stacked on taxable ordinary income (US), with qualified vs non-q... | us | planner.us.settle preferential_tax: 0/15/20% LTCG + qualified dividends stacked on ordinary taxable income (Rev. Proc. 2025-32 §4.03) | us_tests.blood: "ltcg stacks on ordinary taxable income", "ltcg fully in 0 percent band", "ltcg in 20 percent band", "mfj gains split across zero 15 and 20 bands" | ✅ rules work in planner.us; engine wiring pending |
+| FR-094 | P1 | Net Investment Income Tax 3.8% on the lesser of net investment income or MAGI above $200k/$250k/$... | us | planner.us.settle NIIT 3.8% on lesser of NII or AGI over 200k/250k (IRC 1411) | us_tests.blood: "niit", "niit with capital loss carryover" | ✅ rules work in planner.us; engine wiring pending |
+| FR-095 | P0 | Taxable Social Security via provisional income: 0 / 50% / up to 85% tiers; thresholds frozen (Sin... | us | planner.us.taxable_social_security + ss_thresholds (IRC 86 / Pub 915 Worksheet 1) | us_tests.blood: "social security tiers single and hoh", "social security tiers mfj", "social security settled into tax" | ✅ rules work in planner.us; engine wiring pending |
+| FR-096 | P1 (FICA), P2 (SE tax) | FICA & payroll (see FR-033): 7.65% wages; wage-base cap and Additional Medicare tax 0.9% over $20... | us | planner.us.payroll_tax_cents (see FR-033); self-employment tax not started | us_tests.blood: FICA tests, "indexing wage base and ltcg thresholds" | ◐ FICA works in planner.us; SE tax P2 not started |
+| FR-097 | P1 | Capital loss deduction capped at $3,000/yr with unlimited carry-forward, carry-over restored each... | us | planner.us.settle capital gain/loss netting, $3,000 deduction, capital_loss_carryover_out (IRC 1211/1212) | us_tests.blood: "capital loss carryover", "capital loss netting between short and long term", "niit with capital loss carryover" | ✅ rules work in planner.us; engine restores carryover each settlement pass (pending) |
 | FR-098 | P1 | Section 121 exclusion on primary residence sale applied as adjustment (see FR-061). | us | — | — | ⬜ not started |
-| FR-099 | P1 (flat placeholder) / P2 (50 states) | State & local income tax: state selection with state-specific bracket/retirement-income-exemption... | us | — | — | ⬜ not started |
+| FR-099 | P1 (flat placeholder) / P2 (50 states) | State & local income tax: state selection with state-specific bracket/retirement-income-exemption... | us | planner.us.settle flat state_tax_rate placeholder on taxable income excluding taxable Social Security | us_tests.blood: "withholding, state placeholder and effective rate" | ◐ flat placeholder works; 50-state modules P2 not started |
 | FR-100 | P3 | Tax credits (child, saver's, education) with refundable/non-refundable & phase-out; AMT; estate/g... | us | — | — | ⬜ not started |
-| FR-101 | P0 | Annual tax settlement with iterative convergence: withdrawals used to pay tax can themselves crea... | us | — | — | ⬜ not started |
-| FR-102 | P0 | Tax reporting aggregates: annual AGI, taxable income, ordinary income, capital gains, dividends, ... | us | — | — | ⬜ not started |
+| FR-101 | P0 | Annual tax settlement with iterative convergence: withdrawals used to pay tax can themselves crea... | engine | — | — | ⬜ planned; engine settlement loop (stub) |
+| FR-102 | P0 | Tax reporting aggregates: annual AGI, taxable income, ordinary income, capital gains, dividends, ... | us | TaxResult/TaxYear fields: agi, taxable income, ordinary, capital gains, NIIT, ss_taxable, marginal/effective rates (packages/us/lib.blood, packages/core/result.blood) | us_tests.blood: "withholding, state placeholder and effective rate" | ◐ rules compute the aggregates; engine does not populate YearRow yet |
 | FR-103 | P1 (stream) / P2 (claiming) | Social Security benefit modelling: benefit entered at claiming age or computed from earnings; ear... | us | — | — | ⬜ not started |
 | FR-104 | P2 | IRMAA (2-year lookback MAGI surcharges, bracket/tier insight), ACA premium tax credits (MAGI vs F... | us | — | — | ⬜ not started |
 | FR-110 | P1 | Federal tax: indexed brackets (14 / 20.5 / 26 / 29 / 33%) with the basic personal amount as a non... | ca | — | — | ⬜ not started |
@@ -141,7 +146,7 @@ Rows without an override are **⬜ not started**. Owner column = package owner f
 | FR-142 | P2 | Onboarding: first-run tour explaining dashboard / simulator / insights / resources; demo plan sho... | ui + engine | — | — | ⬜ not started |
 | FR-150 | P0 | Local persistence with autosave on change, schema version + migrations, all-or-nothing multi-key ... | ui | — | — | ⬜ planned |
 | FR-151 | P0 | JSON save/load: dated pretty-printed file of the whole plan + schema version + timestamp; load va... | core | std.json encode/decode of Plan; missing defaulted fields fill defaults, unknown fields ignored, required-field errors reported (docs/agent-guide.md §2.1); planner.core.validate | core_tests.blood: "plan json roundtrip", "demo plan is valid and json-roundtrips" | ◐ JSON codec + validation in core; file save/load, preview modal pending |
-| FR-152 | P1 | CSV export of the active table view: RFC 4180, UTF-8 BOM, CRLF, header first, raw numbers (curren... | ui + cli | — | — | ⬜ not started |
+| FR-152 | P1 | CSV export of the active table view: RFC 4180, UTF-8 BOM, CRLF, header first, raw numbers (curren... | cli | planner.cli.projection_csv / csv_header / csv_row / csv_field in packages/cli/lib.blood (BOM, CRLF, RFC 4180, formula neutralisation, real + inflation factor columns, metadata block) | checked manually via planner.cli export-csv / run --csv; no automated test committed yet | ◐ works in CLI; single active-view export only (not every UI table) |
 | FR-153 | P1 | Print / Save-as-PDF report: cover, plan inputs, summary with charts, accumulation, retirement, ta... | ui + cli | — | — | ⬜ not started |
 | FR-154 | P3 | Sync / sharing (not local-first): accounts, multi-device sync, view-only plan sharing with spouse... | ui + cli | — | — | ⬜ not started |
 | FR-160 | P0 (planner) / P2 (rest) | Navigation & screens: dashboard/plans, planner/simulator (inputs | ui | — | — | ⬜ not started |
@@ -158,8 +163,8 @@ Rows without an override are **⬜ not started**. Owner column = package owner f
 | FR-173 | P3 | Programmatic access: local MCP server / JSON API so an external assistant can read the plan, run ... | later (not core) | — | — | ⬜ not started |
 | FR-180 | P0 | Pure core: project(plan, scenario, rules, returns) and project_many(...) are deterministic and fr... | engine | core is pure (no I/O/clock/randomness); planner.engine.project_fixed stub | blood check/test; core_tests.blood | ◐ core pure; engine not implemented |
 | FR-181 | P0 | Units & conventions: integer minor-unit ledger; rates as decimals; every amount declares real(bas... | core | cents/decimals/months documented in model.blood and docs/agent-guide.md §2.2 | — | ◐ conventions in model; engine rounding rules pending |
-| FR-182 | P0 | Versioned rules & data provenance: jurisdiction tables carry source, year/version, units, attribu... | us | planner.us.RULES_YEAR = 2026, planner.us.rules_id() -> "us-federal-2026.v1"; RunContext.rules_id in result.blood | — | ◐ ids exist; tables + provenance per result pending |
-| FR-183 | P0 | Testing: independently authored hand-checked acceptance fixtures; behavior-level parity report ag... | qa | packages/core/core_tests.blood (7 tests) | blood test packages/core -> 7 passed | ◐ core unit tests exist; fixtures/parity/invariants/rng vectors pending |
+| FR-182 | P0 | Versioned rules & data provenance: jurisdiction tables carry source, year/version, units, attribu... | us | planner.us tables cite IRS/CRA sources per table (packages/us/lib.blood header + comments); rules_id() -> "us-federal-2026.v1", RULES_YEAR = 2026; RunContext.rules_id in result.blood | us_tests.blood: "rules id" | ◐ US tables sourced + versioned; per-result provenance fields filled by the engine (pending) |
+| FR-183 | P0 | Testing: independently authored hand-checked acceptance fixtures; behavior-level parity report ag... | qa | packages/core/core_tests.blood (7 tests), packages/us/us_tests.blood (30 tests) | blood test -> 37 passed (core 7 + us 30) | ◐ unit tests for core + us economics; independent oracle fixtures, parity, invariants, rng vectors pending (qa) |
 | FR-184 | P1 | Performance: a single-life monthly projection fast enough to run on every input change; 500-run M... | all | — | — | ⬜ not started |
 | FR-185 | P0 | Extensibility: new jurisdiction (Canada) without touching the engine loop; new account type, inco... | lead/core | planner.us / planner.ca packages scaffolded; Plan JSON portable; AccountKind shared | blood check | ◐ scaffolding only |
 | FR-186 | P0 (before code) | Clean-room / licensing gate: no copied code, tests, tables, CSVs, fixtures, copy or presentation ... | lead | LICENSE = AGPL-3.0 (commit 0dd2719); clean-room rule in docs/working-agreement.md | — | ✅ licence in repo; no copied code/tables/fixtures |

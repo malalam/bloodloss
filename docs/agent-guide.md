@@ -498,25 +498,37 @@ What exists in `planner.engine` today (`packages/engine/lib.blood`):
 | Function | Status | Contract |
 |---|---|---|
 | `engine_version() -> str` | works | `"0.1.0"` |
-| `project_fixed(plan: planner.core.Plan) -> planner.core.Projection` | **contract** | deterministic fixed-return projection; returns `Projection {}` today |
+| `project_fixed(plan: planner.core.Plan) -> planner.core.Projection` | **contract** | deterministic fixed-return projection; returns `Projection {}` (no rows) today |
 
-What exists in `planner.us` today (`packages/us/lib.blood`), the interface the engine calls:
+What exists in `planner.us` today (`packages/us/lib.blood`) — **implemented**, covered by 30 tests
+in `packages/us/us_tests.blood`; the engine does not call it yet. Rules and tables are documented
+with sources in `docs/methodology.md` §10:
 
 | Function | Status | Contract |
 |---|---|---|
 | `RULES_YEAR: i32` | works | `2026` |
 | `rules_id() -> str` | works | `"us-federal-2026.v1"` |
-| `rmd_start_age(birth_year: i32) -> u8` | works | SECURE 2.0: 75 for born ≥ 1960, else 73 |
-| `rmd_divisor(age: u8) -> f64` | **contract** | IRS Uniform Lifetime Table; `0.0` below start age; today returns `26.5` for age ≥ 73 |
-| `contribution_limit(kind, age, year, inflation_index) -> i64` | **contract** | annual limit in cents; today returns `0` |
-| `early_penalty_rate(kind, age) -> f64` | **contract** | additional-tax rate for an early withdrawal; today returns `0.0` |
-| `settle(facts: TaxFacts) -> TaxResult` | **contract** | one tax year's federal + flat state + payroll tax; today echoes withholding and early penalty only |
+| `settle(facts: TaxFacts) -> TaxResult` | works | one tax year: capital gain/loss netting, AGI, taxable Social Security, standard deduction, ordinary brackets, 0/15/20% LTCG stacking, NIIT 3.8%, flat state tax, FICA, early penalty, carryover out |
+| `marginal_bracket_rate(status, ordinary_taxable_cents, inflation_index) -> f64` | works | bracket of the last ordinary dollar (lower bracket at an exact boundary; 0.0 if none) |
+| `standard_deduction(status, inflation_index) -> i64` | works | 2026: $16,100 Single / $32,200 MFJ / $24,150 HOH, indexed to the nearest dollar |
+| `ss_thresholds(status) -> (i64, i64)` | works | $25k/$34k Single & HOH, $32k/$44k MFJ (not indexed) |
+| `taxable_social_security(status, other_agi_cents, social_security_cents) -> i64` | works | Pub 915 Worksheet 1 provisional-income formula |
+| `niit_threshold_cents(status)` / `additional_medicare_threshold_cents(status)` | works | $200k Single/HOH, $250k MFJ (not indexed) |
+| `wage_base(inflation_index) -> i64` | works | $184,500 for 2026, indexed |
+| `payroll_tax_cents(wages_cents, status, inflation_index) -> i64` | works | 6.2% up to the wage base + 1.45% + 0.9% over the threshold |
+| `rmd_start_age(birth_year) -> u8` | works | SECURE 2.0: 75 for born ≥ 1960, else 73 |
+| `rmd_divisor(age) -> f64` | works | IRS Uniform Lifetime Table (73 → 26.5 … 120+ → 2.0); 0.0 below 73 |
+| `rmd_cents(balance_cents, age) -> i64` | works | balance ÷ divisor, nearest cent; 0 below 73 |
+| `contribution_limit(kind, age, year, inflation_index) -> i64` | works | 401(k)/403(b)/Roth variants $24,500 + catch-up ($8,000 age 50+; $11,250 ages 60–63); IRA/Roth IRA $7,500 (+$1,100 age 50+); HSA self-only $4,400 (+$1,000 age 55+); else 0 |
+| `catch_up_limit(age, inflation_index) -> i64` | works | $8,000 age 50+, $11,250 ages 60–63 |
+| `hsa_limit(age, family_coverage, inflation_index) -> i64` | works | $4,400 self / $8,750 family (+$1,000 age 55+, not indexed) |
+| `section_415c_limit(inflation_index) -> i64` | works | $72,000 (IRC 415(c)) |
+| `early_penalty_rate(kind, age) -> f64` | works | 10% for 401(k)/403(b)/IRA (Traditional and Roth) at age < 60; HSA 20% at age < 65; else 0.0 |
 
-`planner.ca` is an empty `namespace planner.ca` (placeholder).
-
-The engine will add multi-run and provider entry points (`project_many`, return providers,
-`Metrics` computation) as it is implemented — the design is in `ARCHITECTURE.md`; this section is
-updated when the signatures land. Check with `blood show planner.engine` for the current list.
+`planner.ca` is an empty `namespace planner.ca` (placeholder). The engine will add multi-run and
+provider entry points (`project_many`, return providers, `Metrics` computation) as it is
+implemented — the design is in `ARCHITECTURE.md`; this section is updated when the signatures
+land. Check with `blood show planner.engine` / `blood map packages/us --sig` for the current list.
 
 ### Running from the shell without writing a package
 
@@ -528,24 +540,113 @@ tree cannot path-depend on a workspace member — Blood requires both in one wor
 
 ---
 
-## 5. CLI
+## 5. CLI (`planner.cli`)
 
-*Status: **planned** — `packages/cli` (`planner.cli`) is being built by the CLI owner (thing4).
-Today `planner.cli.main` is a placeholder that prints its arguments. **This section is a draft and
-will be replaced by the real command reference as soon as the CLI lands.***
+*Status: **works** (v0.1.0, commit `533c26c`) — commands `example`, `validate`, `run`,
+`export-csv`, `version`, `help` work as documented below; `mc` exits 3 ("not implemented yet").
+`run` prints the text report, JSON or CSV from `planner.engine.project_fixed`, which is still a
+stub, so a `run` today yields an empty projection (`rows: []`) and zero metrics — the CLI itself is
+complete and will show numbers as soon as the engine lands.*
 
-Intended shape (to be confirmed against `blood run planner.cli.main -- --help`):
+Build a standalone binary or run it in the workspace:
 
 ```sh
-blood build planner.cli.main -o bloodloss-cli          # or: blood run planner.cli.main -- ...
-./bloodloss-cli project plan.json                      # Projection JSON to stdout
-./bloodloss-cli project plan.json --csv > rows.csv     # year rows as CSV
-./bloodloss-cli validate plan.json                     # exit 0 + "ok", or issues + exit 1
-./bloodloss-cli demo --us > demo.json                  # write a built-in demo plan (planner.core.demo_us)
+# from the repository root, with ~/.blood/bin on PATH:
+blood run planner.cli.main -- validate plan.json
+# or build a binary:
+blood build planner.cli.main -o bloodloss-cli
+./bloodloss-cli validate plan.json
 ```
 
-Arguments: `std.os.args()[0]` is the **first argument**, not the program name (Blood convention).
-Output formats and exit codes will be specified here when implemented.
+**Note**: `std.os.args()[0]` is the first argument, not the program name (Blood convention) — the
+command name is `args[0]`, as shown above.
+
+### Commands
+
+| Command | Behaviour |
+|---|---|
+| `example` | Prints a realistic demo plan (`planner.core.demo_us()`) as pretty JSON to stdout. No arguments. |
+| `validate <plan.json>` | Decodes the file, checks `schema_version == 1`, then runs `planner.core.validate`. Valid: prints `valid: <name> — <Country>, N member(s), N account(s), N income(s), N expense(s), N debt(s), N contribution rule(s)` and exits 0. Invalid: prints one `error: <field>: <message>` line per problem plus `<n> problem(s) found; the plan is not valid` to **stderr** and exits 1. A JSON syntax/type error prints `error: not a valid plan JSON: <details>` and exits 1. |
+| `run <plan.json> [--json \| --csv]` | Validates the plan, then runs `planner.engine.project_fixed` and prints, by default, a readable report; `--json` prints the `Projection` as pretty JSON; `--csv` prints the yearly-rows CSV (same format as `export-csv`). Invalid plan → same errors as `validate`, exit 1. |
+| `export-csv <plan.json> <out.csv>` | Runs the projection and writes the yearly-rows CSV to `<out.csv>`; prints `wrote <out.csv>`. |
+| `mc <plan.json> [--sims N] [--seed S]` | Monte Carlo — **not implemented yet**: validates the plan, then prints a message to stderr (`mc: Monte Carlo is not available yet — planner.engine has no multi-run entry point …`) and exits **3**. `--sims` must be 1..10000; `--seed` must be > 0; both default to the plan's `simulation.sims` / `simulation.seed`. |
+| `version` | Prints `bloodloss planner.cli 0.1.0`. |
+| `help` | Prints the usage text. |
+
+**Exit codes**: `0` success · `1` invalid plan or runtime failure (cannot read/write file,
+bad JSON) · `2` usage error (unknown command/option, missing or extra argument; message on stderr
+plus `Run 'planner.cli help' for usage.`) · `3` not implemented yet (`mc`).
+
+### `run` text report
+
+```text
+BloodLoss projection — <plan name>
+Start <year> (age <start age>) · retirement age <N> · plan end age <N> · years <start>–<end>
+Rules: <rules_id> · engine <engine_version> · <n> year rows
+
+Year-by-year
+  Year   Age  Phase         Balance        Income        Spend    Withdrawals       Taxes     Shortfall
+  ...
+Metrics
+  Success                    yes | no | no — shortfall $X in total, portfolio depleted at age N
+  Retirement age             <age> (<n> years from start)
+  Portfolio at retirement    $X
+    in today's dollars       $X
+  Final balance              $X
+    in today's dollars       $X
+  Bankruptcy age             <age> | —
+  Lifetime taxes             $X (penalties $X)
+  Lifetime growth            $X
+  Lifetime contributions     $X
+  Lifetime withdrawals       $X
+  Total shortfall            $X
+  Retirement spending        $X
+```
+
+Table columns (whole dollars, nominal): year, age, phase (`Accumulation` | `Retirement` |
+`Bankrupt`), total balance, income, expenses ("Spend"), withdrawals, total taxes, shortfall.
+With an empty projection the report prints `(no rows: planner.engine returned an empty
+projection — the engine is still a stub)`.
+
+**Metric definitions** (as implemented in `planner.cli.metrics_of`): `success` = no `Bankrupt`
+row and total shortfall = 0; `retirement_age` = `context.retirement_age`;
+`years_to_retirement` = `max(0, retirement_age − start_age)`;
+`portfolio_at_retirement` = end-of-year total balance of the last `Accumulation` row (first row
+when there is none); `final_balance` = last row's total balance; `bankruptcy_age` = age of the
+first `Bankrupt` row (0 = none); `lifelong_taxes` = Σ `taxes.total_tax_cents`;
+`lifelong_penalties` = Σ `taxes.penalties_cents`; `lifetime_growth` = Σ
+`AccountYear.growth_cents`; `lifetime_contributions` = Σ `contributions_cents`;
+`lifetime_withdrawals` = Σ `withdrawals_cents`; `total_shortfall` = Σ `shortfall_cents`;
+`retirement_spending` = Σ `expenses_cents` over `Retirement`-phase rows. "In today's dollars"
+deflates the figure by that row's `inflation_index`.
+
+### CSV format (`--csv` / `export-csv`)
+
+UTF-8 BOM, RFC 4180 quoting (fields with comma/quote/CR/LF are quoted, `"` doubled), CRLF line
+ends, header first, then one row per simulated year, then a blank line and a `# key: value`
+metadata block. Text cells that start with `=`, `+`, `-`, `@`, tab or CR are prefixed with `'`
+(spreadsheet-formula neutralisation); plain numbers are left alone. Money is integer cents,
+rates and the inflation factor are decimals to 10 places. Deterministic (no timestamp).
+
+Columns (31): `Year`, `Age`, `Phase`, `Total Balance (cents)`, `Total Balance (real cents)`
+(deflated by the row's inflation index), `Inflation Factor`, `Income (cents)`,
+`Expenses (cents)`, `Contributions (cents)`, `Withdrawals (cents)`, `Tax Gross Income (cents)`,
+`Tax AGI (cents)`, `Tax Taxable Income (cents)`, `Federal Tax (cents)`,
+`Capital Gains Tax (cents)`, `NIIT (cents)`, `State Tax (cents)`, `Payroll Tax (cents)`,
+`Penalties (cents)`, `Total Tax (cents)`, `Tax Effective Rate`, `Tax Marginal Rate`,
+`Social Security Taxable (cents)`, `Withholding (cents)`, `Shortfall (cents)`,
+`Spending Target (cents)`, `Stock Return`, `Bond Return`, `Cash Return`, `Inflation`,
+`Account Balances (index:cents)` (per-account balances as `0:123;1:456` — account index : cents).
+
+Metadata block (`# key: value`): `BloodLoss yearly rows export v1`, `plan`, `country`,
+`currency` (`USD`/`CAD`), `rules_id`, `start_year`, `end_year`, `rows`, `units`, `generated by:
+planner.cli 0.1.0`.
+
+### CLI tests
+
+No test file for `packages/cli` is committed yet (the library functions are pure — strings in,
+strings out — so `cmd_*` / `parse_args` can be tested directly; QA fixtures will cover the CLI).
+Verify by running the commands in this section against `planner.cli example`.
 
 ---
 
