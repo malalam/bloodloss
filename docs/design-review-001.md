@@ -1,7 +1,7 @@
 # Design review 001 — Blood architecture and M0/M1 contracts
 
 Date: 2026-12-27
-Reviewed snapshot: fe86e63 (Blood 0.0.25)
+Reviewed snapshot: 84be0d8 / 18f7baf (Blood 0.0.25)
 Scope: compare current contracts and implementation against docs/features.md §2/§4 and docs/use-cases.md. Design review only; package changes belong to their owners.
 
 ## Executive summary
@@ -9,7 +9,7 @@ Scope: compare current contracts and implementation against docs/features.md §2
 - The Blood package direction is appropriate: core → country rules → engine → UI/CLI adapters. Keep direct runtime dispatch on Plan.country and SimulationMode in planner.engine; do not model pure tax law as a service/layer.
 - M0's monthly US fixed-return engine, US federal tax, RMD/convergence, basis-aware withdrawals and shared UI/native/web shells are implemented. The current reviewed workspace passes blood check and blood test (186/186).
 - M1 now includes Philox4x32-10 RNG v1, stochastic single-path, project_many, per-trial metrics and percentile trial IDs. Historical backtest is still correctly blocked until D-007 supplies a licensed dataset.
-- Remaining architecture work: browser persistence scope conflict; planner.reporting remains a proposal; single-run settlement diagnostics are not surfaced in planner.ui; M1 percentile trial IDs are not yet used for UI drilldown; no worker/progress/cancel; single stochastic run provenance is not in RunContext; Canada rules exist but engine rejects CA until M4.
+- Remaining architecture work: browser persistence is explicitly deferred in the current M0 UI scope but FR-150/UC-15/UC-16 need that exception reflected; planner.reporting remains a proposal; single-run settlement diagnostics are not surfaced in planner.ui; M1 percentile trial IDs are not yet used for UI drilldown; no worker/progress/cancel; single stochastic run provenance is not in RunContext; Canada rules exist but engine rejects CA until M4.
 
 ## 1. Layout and runtime dispatch
 
@@ -44,7 +44,7 @@ Items to keep visible:
 
 - Monthly order follows FR-070: calendar advance/open-year snapshot; retirement transition; first-month RMD; market return/yield and inflation; income; expenses; debts; surplus/contribution or withdrawals; year-end settlement and row capture.
 - RMD table/start ages, basis-aware account withdrawals, qualified dividend assumption, federal tax and payroll routines have cited rule sources. M0 is still single-member US; state flat estimate/FICA breadth and HSA penalty wording need to match product scope explicitly.
-- Annual tax settlement iterates to the documented tolerance/pass limit; project_fixed_detailed returns SettlementNote {year, passes, residual_cents}. Carryover is snapshot input during retries and only converged output is carried forward. Use the detailed path or attach notes to the normal result for UI warnings.
+- Annual tax settlement now holds positive post-spending/post-contribution cash in a current-year uninvested tax reserve. At year end the reserve pays tax first; only the gap is withdrawn from the portfolio, with retries to the documented tolerance/pass limit. project_fixed_detailed returns SettlementNote {year, passes, residual_cents}; carryover is a snapshot input during retries and only converged output carries forward. The ordinary planner.ui path still stores Projection/Metrics rather than DetailedProjection, so the tax-residual warning is not yet surfaced in the single-run UI.
 - Withdrawal order resolution: Cash/Savings is the first part of the FR-071 taxable step, after Roth and before taxable brokerage; its cost basis equals its balance, so no gain/penalty. Early-access order uses cash first. This implementation choice is documented in engine code; methodology/UI should echo it.
 - Stock yield is treated as qualified dividends; bond/cash yield as taxable interest. MarketAssumptions has one stock_yield, so no user-controlled qualified/nonqualified split exists yet. The “all stock yield is qualified” assumption must be stated rather than implying a split.
 - Annual-exact monthly_slice now distributes annual cents without accumulated rounding drift; this resolved the earlier QA cents-oracle failures.
@@ -75,4 +75,4 @@ Items to keep visible:
 
 ## Verification
 
-On fe86e63, blood check and blood test passed (186/186). Re-run both after subsequent engine/UI commits. The review does not modify or weaken QA fixtures.
+On 84be0d8 / 18f7baf, blood check and blood test pass (190/190, no failures or skips). Re-run both after subsequent engine/UI commits. The review does not modify or weaken QA fixtures.

@@ -31,7 +31,7 @@ Status key: **Confirmed** reflects the project brief; **Open** requires an expli
 ## D-005 — Time and money convention
 
 - **Status:** Confirmed — monthly ledger, integer cents, nominal ledger, real display.
-- **Decision:** Use calendar month steps from Plan.start_year/start_month; tax settlement at the calendar-year close. All monetary values are integer cents; all rates are decimal fractions. Rates/returns are annualized assumptions converted to effective monthly rates. Account facts/ledger are nominal; use per-year cumulative inflation index to derive real/today-dollar report figures. Use one explicit ties-away-from-zero cent-posting rule. Validate overflows/rates rather than silently wrapping. Locale formatting remains UI/reporting behavior.
+- **Decision:** Use calendar month steps from Plan.start_year/start_month; tax settlement at the calendar-year close. All monetary values are integer cents; all rates are decimal fractions. Rates/returns are annualized assumptions converted to effective monthly rates. Account facts/ledger are nominal; use per-year cumulative inflation index to derive real/today-dollar report figures. Use one explicit ties-away-from-zero cent-posting rule and annual-exact monthly proration for scheduled annual amounts. Validate overflows/rates rather than silently wrapping. Locale formatting remains UI/reporting behavior. The engine holds current-year post-spending surplus (after contribution rules) in an uninvested tax reserve; at year-end it pays taxes from that reserve before portfolio withdrawals and routes residual/refund through the leftover rule.
 
 ## D-006 — Seeded stochastic RNG
 
