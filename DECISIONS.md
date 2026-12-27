@@ -19,10 +19,11 @@ Status key: **Confirmed** reflects the project brief; **Open** requires an expli
 
 ## D-003 — Household/couple scope
 
-- **Status:** Resolved for M0; recommended M1 scope needs Moalam's confirmation.
-- **Decision:** Keep the household/member shape in the schema from day one; M0 UI/projection is a single US member. A member vector, owner index or MFJ enum alone does not mean the engine models two people. For M1, the narrowest honest joint option is an explicitly documented household-aggregate MFJ tax calculation over combined income streams on one primary timeline; no member-specific timeline, salary/contribution ownership, per-person shared limits, spousal/survivor benefits, or claiming optimization. Full two-person projections remain V2.
-- **Canada:** The FR-116 “taxed as a couple” even-income-split option is a separate explicit approximation for M4, controlled by a stored setting (never inferred from member count); it is not true joint filing.
-- **Open owner check:** Accept the M1 aggregate MFJ approximation, or move all MFJ/couple behavior to V2 and revise the M1 “single/joint” promise plus FR-004/UC-10. Do not label the current primary-member-only engine as couple support.
+- **Status:** Resolved boundary for the first public scope; full couple planning is V2.
+- **Decision:** Keep the household/member-shaped document extensible from day one. M0 plan editing/projection is single-member only. M1 may support a basic US MFJ tax unit over combined household income streams and pooled accounts on the primary timeline; label that a joint-filing estimate, not full couple planning. The current engine uses members[0] for timeline/salary and does not consistently apply Account/Income owner, so a second Member must be rejected or prominently warned until member-specific behavior exists—never silently saved but ignored.
+- **V2:** independent spouse timelines/salaries, member-owned account and contribution-limit logic, separate CPP/OAS/SS claims, survivor/spousal benefits and couple optimization. FR-003 schema support does not imply these features are shipped.
+- **Canada:** FR-116 “taxed as a couple” even-income split is a separate explicit M4 approximation, controlled by TaxSettings.income_splitting; it is not US MFJ and not full joint filing.
+- **Requirement sync:** amend FR-004/M1/UC-10 wording to say “aggregate MFJ tax-unit estimate” if that is all M1 ships. If owner wants complete spouse-specific planning in M1 instead, treat it as a scope expansion with acceptance tests; do not infer it from the MFJ enum.
 
 ## D-004 — Country/tax scope
 
