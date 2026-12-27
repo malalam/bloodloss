@@ -36,3 +36,59 @@ pub fn fixed_rate_path(plan: planner.core.Plan, n_months: u64) -> Vec<MonthRetur
     for _ in 0..n_months { v.push(r) }
     v
 }
+
+// ---------------------------------------------------------------------------------------------
+// Return scenarios (FR-124): Conservative / Expected / Optimistic. A scenario is a view-only
+// shift of the plan's return assumptions — nothing is stored in the plan; a caller applies it
+// to a copy of the plan before projecting (fixed, stochastic and Monte Carlo alike).
+// ---------------------------------------------------------------------------------------------
+
+@derive(Copy, Eq, Show)
+pub enum ReturnScenario { Conservative, Expected, Optimistic }
+
+/// Default spread per step: 2 percentage points.
+pub const DEFAULT_SCENARIO_SPREAD: f64 = 0.02
+
+/// Spread applied for a scenario: -spread (Conservative), 0 (Expected), +spread (Optimistic).
+pub fn scenario_shift(scenario: ReturnScenario, spread: f64) -> f64 {
+    match scenario {
+        .Conservative => -spread,
+        .Expected => 0.0,
+        .Optimistic => spread,
+    }
+}
+
+/// A copy of the plan whose market assumptions are shifted for the scenario:
+///  - stock_return, bond_return and cash_return each move by the scenario shift, floored at
+///    -99% (a return can never go below a 99% loss);
+///  - stock_yield and bond_yield are capped at the shifted return (never above it) and floored
+///    at 0, so the yield stays a share of the total return;
+///  - inflation is unchanged.
+/// The caller's plan is not modified (view-only).
+pub fn with_return_scenario(plan: planner.core.Plan, scenario: ReturnScenario, spread: f64) -> planner.core.Plan {
+    let out = plan.clone()
+    let d = scenario_shift(scenario, spread)
+    if d != 0.0 {
+        let sr = std.f64.max(plan.market.stock_return + d, -0.99)
+        let br = std.f64.max(plan.market.bond_return + d, -0.99)
+        let cr = std.f64.max(plan.market.cash_return + d, -0.99)
+        out.market = planner.core.MarketAssumptions {
+            stock_return: sr,
+            stock_yield: std.f64.min(std.f64.max(plan.market.stock_yield, 0.0), std.f64.max(sr, 0.0)),
+            bond_return: br,
+            bond_yield: std.f64.min(std.f64.max(plan.market.bond_yield, 0.0), std.f64.max(br, 0.0)),
+            cash_return: cr,
+            inflation: plan.market.inflation,
+        }
+    }
+    out
+}
+
+/// The scenario label used in exports/provenance.
+pub fn scenario_label(scenario: ReturnScenario) -> str {
+    match scenario {
+        .Conservative => "Conservative",
+        .Expected => "Expected",
+        .Optimistic => "Optimistic",
+    }
+}

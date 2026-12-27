@@ -1407,3 +1407,50 @@ test "one-time expense is paid once in its month" {
     assert proj.rows[1].total_balance_cents == 4_000_000
     assert proj.rows[1].shortfall_cents == 0
 }
+
+// Return scenarios (FR-124): Conservative / Expected / Optimistic shift every return by the
+// spread (default 2 points), floor returns at -99%, cap yields at the shifted return, leave
+// inflation alone and never modify the caller's plan (view-only).
+test "return scenarios shift assumptions view-only" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [senior(66)],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 1_000_000 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: planner.core.MarketAssumptions { stock_return: 0.07, stock_yield: 0.015, bond_return: 0.04, bond_yield: 0.035, cash_return: 0.03, inflation: 0.025 },
+    }
+    let exp = planner.engine.with_return_scenario(plan, .Expected, 0.02)
+    assert exp.market.stock_return == 0.07 && exp.market.bond_return == 0.04 && exp.market.cash_return == 0.03
+    let con = planner.engine.with_return_scenario(plan, .Conservative, 0.02)
+    assert std.f64.abs(con.market.stock_return - 0.05) <= 0.0000000001
+    assert std.f64.abs(con.market.bond_return - 0.02) <= 0.0000000001
+    assert std.f64.abs(con.market.cash_return - 0.01) <= 0.0000000001
+    // bond yield 3.5% is above the shifted 2% bond return -> capped at 2%; stock yield unchanged
+    assert std.f64.abs(con.market.bond_yield - 0.02) <= 0.0000000001
+    assert con.market.stock_yield == 0.015
+    assert con.market.inflation == 0.025
+    let opt = planner.engine.with_return_scenario(plan, .Optimistic, 0.02)
+    assert std.f64.abs(opt.market.stock_return - 0.09) <= 0.0000000001
+    assert std.f64.abs(opt.market.bond_return - 0.06) <= 0.0000000001
+    assert std.f64.abs(opt.market.cash_return - 0.05) <= 0.0000000001
+    assert opt.market.bond_yield == 0.035 && opt.market.stock_yield == 0.015
+    // Floor at -99%: cash return -98% shifted by -5 points -> -99% (not -103%).
+    let deep = planner.core.Plan {
+        start_year: 2026, start_month: 1, members: [senior(66)],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 1_000_000 }],
+        market: planner.core.MarketAssumptions { stock_return: 0.07, stock_yield: 0.0, bond_return: 0.04, bond_yield: 0.0, cash_return: -0.98, inflation: 0.0 },
+    }
+    let floored = planner.engine.with_return_scenario(deep, .Conservative, 0.05)
+    assert std.f64.abs(floored.market.cash_return + 0.99) <= 0.0000000001
+    assert std.f64.abs(floored.market.stock_return - 0.02) <= 0.0000000001
+    // View-only: the caller's plan is untouched, and the scenario actually changes results.
+    assert plan.market.stock_return == 0.07 && plan.market.cash_return == 0.03
+    let base = planner.engine.project_fixed(plan)
+    let cons = planner.engine.project_fixed(con)
+    let opti = planner.engine.project_fixed(opt)
+    assert cons.rows[0].total_balance_cents < base.rows[0].total_balance_cents
+    assert opti.rows[0].total_balance_cents > base.rows[0].total_balance_cents
+    assert planner.engine.scenario_label(.Conservative) == "Conservative"
+    assert planner.engine.scenario_label(.Expected) == "Expected"
+    assert planner.engine.scenario_label(.Optimistic) == "Optimistic"
+}
