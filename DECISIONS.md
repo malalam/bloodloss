@@ -1,70 +1,55 @@
-# Decision log
+# BloodLoss decision log
 
-Status key: **Proposed** means a recommendation, not an approved decision. Record the date, owner, rationale, and migration impact when resolved.
+Status key: **Confirmed** reflects the project brief; **Open** requires an explicit owner decision. Update status/rationale/migration impact when changed. Blood is pre-alpha; keep public contracts small and expect syntax/API upgrades.
 
-## D-001 — Calculation language and UI boundary
+## D-001 — Implementation language and UI runtime
 
-- **Status:** Proposed: Rust core + TypeScript/React/Vite UI; compile core to WebAssembly and native.
-- **Alternatives:** TypeScript end-to-end (lowest integration friction, but user requested another language); Go (simple deploy/native, less direct browser/Wasm ergonomics); Python (fast research, weaker browser deployment/performance).
-- **Why Rust:** good numeric-loop performance, compile-time domain modeling, native/Wasm reuse, and deterministic control over RNG. Keep Rust out of the UI and avoid exposing internal structs as a long-lived wire format.
-- **Open:** Is browser-only/offline a must-have? Is the team comfortable owning Rust/Wasm builds? If not, a TypeScript engine with a separately specified language-neutral contract may be the lower-risk choice.
-- **Resolve before:** M0 implementation.
+- **Status:** Confirmed — all application/model/engine/CLI/UI logic in Blood.
+- **Decision:** One Blood calculation engine is shared by the native desktop, browser/Wasm and CLI applications. The web target may retain the minimum HTML/JavaScript host glue required by Blood's ui.web Wasm surface; it must not duplicate planner logic in JavaScript.
+- **UI:** A single planner.ui package owns shared state, messages, draw and update/reducer. Native uses ui.app.run; web uses ui.web.Surface with that shared view/update path; headless tests exercise the same functions.
+- **Why:** One deterministic implementation, no language bridge for the engine, native and browser targets from the same package graph. Accept the pre-alpha compiler/toolchain risk; pin/test the Blood version.
 
-## D-002 — License and source-derived behavior
+## D-002 — License and source provenance
 
-- **Status:** Blocking decision; no code or test fixtures copied.
-- **Observed:** Ignidash checkout declares AGPL-3.0. The inspected mjcrepeau/retirement-planner checkout has no root LICENSE file; absent written permission, treat it as all rights reserved. The claimed Retivo Apache-2.0 documentation source and the scope of that license have not been verified here.
-- **Options:** (A) choose an AGPL-compatible product/release and obtain review; (B) obtain written permissions/licenses; (C) pursue a genuinely independent implementation based on original requirements, authoritative tax sources, and independently authored tests, with source/spec separation reviewed by counsel. Merely switching languages or rewriting code is not enough to conclude that an implementation is clean-room or license-safe.
-- **Recommendation:** Decide product license and process before using source-level details as acceptance criteria. Avoid copying code, test text/data, tax tables, historical CSVs, UI copy, or distinctive presentation. Have counsel review license compatibility and provenance. This log is not legal advice.
-- **Open:** Is the desired project permissively licensed/proprietary, or is AGPL acceptable? What precise Retivo repository/files are believed to be Apache-2.0, and do they include code, docs only, or datasets?
-- **Resolve before:** M0 begins; re-review before importing any reference fixture or dataset.
+- **Status:** Confirmed — project is AGPL-3.0; implementation is independent and uses authoritative published legal/data sources.
+- **Decision:** Do not copy code, tests, expected values, tax tables, market CSVs, UI copy or distinctive presentation from Ignidash or mjcrepeau-retirement-planner. The latter checkout has no root license in the research snapshot; treat it as all rights reserved. Implement behavior from the requirements spec and independently sourced IRS/CRA rules. Record source URL/title, tax year, applicable section/table and data license/checksum next to each rule/data release.
+- **Third-party UI:** SerumUI is MIT copy-paste source; if selected components are copied into BloodLoss, retain copyright/license and relevant per-component attribution. Verify component provenance/terms before copying; no runtime SerumUI dependency is required.
+- **Open operational item:** ensure the repo includes the AGPL-3.0 license and third-party notices before public distribution. This record is not legal advice.
 
-## D-003 — Single person vs household/couple
+## D-003 — Household/couple scope
 
-- **Status:** Proposed: model household and per-member ownership/timelines from day one; ship a deliberately narrower first workflow if needed.
-- **Reason:** Late addition of a spouse affects ownership, contribution limits, filing, benefits, retirement dates, and results. A single-person UI can still use a household-shaped contract.
-- **Scope constraint:** V1 need not simulate survivor benefits, spousal optimization, or complex ownership splits; unsupported behavior must be explicit, not silently approximated.
-- **Open:** Must the first release include a true two-member projection and joint tax unit, or is it enough to make the data model extensible while supporting one member initially?
-- **Resolve by:** M0 domain/schema freeze.
+- **Status:** Confirmed — household/member model is in the schema from day one; M0 editor/workflow is a single US member.
+- **Decision:** Plan entries use member ownership and a tax unit distinct from the primary-member display timeline. M0's household-capable schema is not a claim of full spouse/survivor/MFJ behavior. Treat joint filing, Canada's even-income-split approximation and survivor modeling as explicitly scoped later work; do not silently halve/double income or account limits.
+- **Open:** Before M1 is called feature-complete for couples, specify whether it supports a real two-member MFJ tax unit or only a documented approximation. The feature list's FR-004 / UC-10 wording must match this choice.
 
-## D-004 — Country and tax scope
+## D-004 — Country/tax scope
 
-- **Status:** Proposed: US federal first; Canada second. State/province tax requires its own phased scope.
-- **Reason:** A jurisdiction interface should isolate rules, but detailed tax compliance is a substantial versioned-data and validation effort. Start with one accurately scoped ruleset rather than a misleading universal estimate.
-- **V1 guardrails:** Pin a tax year and disclose exclusions (at minimum state tax, ACA/IRMAA and any unsupported credits/benefit rules). Expose tax ruleset/version in results. Canada requires federal and province-specific data and behavior, not just renamed account types.
-- **Open:** Is US-only useful for the intended first audience? Which state/province and filing situations matter? Should the first release be educational/projection-only or claim tax-estimate coverage?
-- **Resolve by:** M1 tax scope freeze; jurisdiction interface can be established during M0.
+- **Status:** Confirmed — US federal first in M0; Canada federal/province module in M4.
+- **Decision:** Engine dispatches on Plan.country and calls planner.us or planner.ca pure functions directly. Country packages provide law-specific facts/results; engine normalizes results to planner.core DTOs. No tax strategy/service layer object is needed for this runtime country enum; Blood layers are for substitutable capabilities such as storage/host I/O. M0 scopes out state taxes; the flat placeholder is later and must be clearly disclosed.
+- **Open scope note:** M0 delivery text groups FR-070–072, but FR-072 describes Canada withdrawal order while M0 narrative is US-only. Keep Canada withdrawal rules in M4 and fix the requirement range or document the exception.
 
-## D-005 — Time, amount basis, and rounding
+## D-005 — Time and money convention
 
-- **Status:** Proposed: monthly calendar steps, January–December annual tax settlement; explicit nominal vs base-year real amount basis; signed integer minor-unit ledger; rate calculations in floating point; nearest-cent/ties-away posting policy.
-- **Reason:** Avoid hidden mismatches between monthly cash flow, annual tax, inflation-linked payments, and displayed dollars.
-- **Open:** Should output preserve exact transaction-level cash flow or only annual summaries by default? Is another tax-year calendar required by target jurisdictions?
-- **Resolve by:** M0 fixture review.
+- **Status:** Confirmed — monthly ledger, integer cents, nominal ledger, real display.
+- **Decision:** Use calendar month steps from Plan.start_year/start_month; tax settlement at the calendar-year close. All monetary values are integer cents; all rates are decimal fractions. Rates/returns are annualized assumptions converted to effective monthly rates. Account facts/ledger are nominal; use per-year cumulative inflation index to derive real/today-dollar report figures. Use one explicit ties-away-from-zero cent-posting rule. Validate overflows/rates rather than silently wrapping. Locale formatting remains UI/reporting behavior.
 
-## D-006 — Monte Carlo RNG compatibility
+## D-006 — Seeded stochastic RNG
 
-- **Status:** Proposed: versioned counter-based generator (e.g. Philox4x32-10), keyed by run seed, trial, step, and draw domain.
-- **Contract:** Exact parity is required for raw integer RNG words. Transformed floating results use documented tolerances unless deterministic math is implemented. Path identity is independent of parallel scheduling. Changing RNG or transformation increments a version and is recorded in result provenance.
-- **Open:** Does “bit parity” mean raw RNG stream only, or the full projection output across languages/platforms? Full bitwise math parity has a meaningful implementation cost.
-- **Resolve by:** M2 design, but choose the fixture format at M0.
+- **Status:** Confirmed — versioned deterministic counter-based RNG, exact raw-word vectors.
+- **Decision:** Use an engine-independent seeded counter mapping keyed by master seed, trial/path ID, time step/year and asset/draw domain. Results do not depend on worker scheduling or draw order. Test native/Wasm raw words exactly; document tolerance for transformed floats unless deterministic math is separately specified. OS randomness is permitted only in the UI/app when obtaining a new seed, which is then passed into the run.
+- **Open:** Choose and freeze generator/version, counter packing and distribution transform before M1 stochastic acceptance tests.
 
-## D-007 — Historical/market data
+## D-007 — Historical market data
 
-- **Status:** Proposed: provider interface is monthly; datasets are separately licensed, attributed, checksummed, and versioned.
-- **Open:** Which asset classes, market series, inflation measure, fee assumptions, and date range are required? Are the cited reference repository's CSVs licensed for redistribution? Do not assume the source repository license covers embedded third-party data.
-- **Resolve by:** M2 data selection.
+- **Status:** Deferred until redistribution rights are confirmed.
+- **Decision:** No historical CSV copied from either reference. Require a licensed/redistributable source with monthly stock total returns/yield, bond return/yield, cash return, inflation, source/version/date range and checksum. Engine receives an immutable dataset value; data I/O/parsing is outside the core. Historical backtest is a planned M1 capability but is blocked until this dataset gate is resolved; otherwise re-scope the slice publicly rather than substituting unlicensed data.
 
 ## D-008 — Local-first persistence
 
-- **Status:** Proposed: browser-local storage and scenario JSON import/export; no account data sent to a service in v1.
-- **Open:** Is sync/multi-device or shared household access needed? If yes, specify threat model and privacy/security requirements before adding a backend.
-- **Resolve by:** M3 UI scope.
+- **Status:** Confirmed — local-only by default; no account/backend/telemetry required for the core workflow.
+- **Decision:** JSON Plan is the portable saved document. Native and browser adapters implement the same PlanStore behavior with local storage, schema-version migrations, validated preview import and atomic writes. No plan/result leaves the device unless the user explicitly invokes a future optional integration. If app sync is considered, add a separate privacy/security decision first.
 
-## D-009 — Commercial benchmark scope (Boldin)
+## D-009 — Boldin commercial benchmark
 
-- **Status:** Proposed: Boldin is a *north-star benchmark only*; nothing from it is copied, and its features are P2/P3 roadmap items (see `docs/features.md` §2/§4).
-- **Reason:** Boldin (NewRetirement, closed source) defines the commercial ceiling: real-estate lifecycle, pensions/annuities, Social Security claiming explorer, Roth Conversion Explorer, IRMAA/ACA/LTC, state taxes, itemized deductions/QCDs, up to 10 scenarios with comparison, Investments insights, Document Vault, plan sharing, AI over plan + documents.
-- **Gap statement:** Ignidash + mjcrepeau cover the deterministic core; Boldin-only capabilities are listed as FR‑034, 037, 043–047, 062/063, 079, 092, 099(50 states), 103, 104, 154, 170–173 in `docs/features.md`.
-- **Open:** which Boldin capabilities, if any, must be in v1 (e.g. US Social Security claiming optimization, Roth conversion strategies, scenario comparison)?
-- **Resolve by:** V2 planning; not a blocker for M0.
+- **Status:** Confirmed — Boldin is a P2/P3 north-star benchmark only.
+- **Decision:** Do not copy its product/code/copy/presentation. Keep its extra breadth (scenario portfolio, net-worth tracker, extensive state tax, healthcare/IRMAA/ACA, estate tools, AI/advisor/document vault, advanced real-estate and claiming strategies) out of M0/M1 unless the owner explicitly reprioritizes. Track current FR priorities and delivery slices rather than promising general Boldin parity.

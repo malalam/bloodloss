@@ -1,222 +1,143 @@
-# Retirement planner: implementation architecture
+# BloodLoss architecture
 
-Status: proposal for discussion; no implementation commitments yet.
+Status: project-specific target architecture. Platform decision D-001 is **Blood everywhere**; this document supersedes the earlier Rust/Wasm proposal. The existing Blood files define the initial public model and DTOs; package owners implement them under the working agreement. This is a design document only, not a claim that the listed packages/apps are complete.
 
-## Recommendation
+## Goals and boundaries
 
-Use **Rust for the calculation core**, compiled both as a native library/CLI and to WebAssembly, with a small **TypeScript + React/Vite** web UI. The UI is an adapter only: validation, editing, import/export, persistence, visualization, and wasm calls live outside the model. The same Rust engine can power a future server or CLI without changing financial semantics. Rust gives a compact, fast Monte Carlo loop, explicit types, and a practical browser target. It costs more to iterate on than all-TypeScript, so keep the public DTOs and wasm boundary deliberately small. The directory names below are an implementation sketch for this recommendation; the module contracts are language-neutral and should survive a different D-001 decision.
+- One local-first retirement planner, with one pure deterministic Blood calculation engine shared by native desktop, browser/Wasm and CLI.
+- The engine accepts the whole plan and a deterministic return source; it reads no clock, filesystem, network, random service or UI state. The plan supplies its start year/month; rates and seed are explicit data.
+- Money is signed integer cents, rates are decimals, and the ledger is nominal. Real/today-dollar values are reporting projections derived from the cumulative inflation index.
+- US federal rules are first. Canada is a later rules package, not a flat-rate variant of US rules. Every rules table and market dataset has source/version/license provenance.
+- The only reference inputs are the feature behavior spec and use cases. Never copy reference code, tests, tables, historical CSVs or wording.
 
-The core is a deterministic function of a validated plan, scenario, jurisdiction rules, return stream, and seed. It performs no file/network/clock/UI/storage access. Data tables are immutable versioned inputs, not fetched at runtime. A run either returns a complete result or a structured error; it never silently repairs invalid inputs.
-
-## Proposed repository layout
+## Target package map
 
 ~~~text
-retirement-planner/
-  Cargo.toml                    # workspace
-  crates/
-    planner-domain/              # ids, validated inputs, units, versioned DTOs
-    planner-engine/              # monthly state transition + annual settlement
-    planner-returns/             # fixed, seeded stochastic, historical providers
-    planner-jurisdiction/        # common tax/benefit contract, no country policy
-    jurisdiction-us/             # US rules and attributed, versioned data tables
-    jurisdiction-ca/             # later: Canada rules/tables
-    planner-analysis/            # path metrics, percentiles, success definitions
-    planner-reporting/            # immutable result -> chart/table/explanation view models
-    planner-wasm/                 # wasm-bindgen/serde adapter; only boundary glue
-    planner-cli/                  # optional local batch runner/import-export
-  web/                            # Vite + React/TypeScript presentation adapter
-    src/storage/                  # local plan repository + migrations
-    src/results/                  # charts, tables, drill-down, compare views
-    src/integrations/             # optional AI/net-worth adapters; never core deps
-    public/                       # PWA manifest/service-worker shell assets
-  schemas/                        # JSON schema for portable plan/scenario documents
-  migrations/                     # pure version-to-version plan schema upgrades
-  fixtures/
-    scenarios/                    # original, documented synthetic scenarios
-    tax/                          # source/version/citation alongside each table
-    rng/                          # language-independent generator vectors
-  tests/
-    parity/                       # reference harness and report tooling
-    property/                     # invariants/metamorphic tests
-  docs/
-    ARCHITECTURE.md
-    DECISIONS.md
-    research/                     # behavior inventory; keep source notes separate
+workspace.blood
+  packages/core/       planner.core     plan/schema, enums, validation, pure codecs/helpers, result DTOs
+  packages/us/         planner.us       US federal rules and citable versioned tables
+  packages/ca/         planner.ca       Canada rules and citable federal/province tables (M4)
+  packages/engine/     planner.engine   monthly projection, fixed/seeded/historical return sources, settlement, analysis
+  packages/reporting/  planner.reporting (new) metrics/chart/table/explanation read models over immutable results
+  packages/ui/         planner.ui       shared Blood screens, state, forms and local-plan workflows
+  packages/cli/        planner.cli      JSON input, validation, projection and CSV/JSON output
+  apps/native/         bloodloss.app    desktop shell; ui.app.run with native host/store
+  apps/web/            bloodloss.web    ui.web.Surface/Wasm entry and static browser shell
+  fixtures/            independent hand-calculated plans, rules and licensed data metadata
+  tests/               contract, invariant, report, storage, UI-headless and adapter tests
 ~~~
 
-Module rules:
+### Dependency direction
 
-- planner-domain must not depend on UI, filesystem, network, OS randomness, or a country implementation.
-- planner-engine depends only on domain + abstract rules/providers. It owns state transitions, ordering, and rounding policy.
-- Providers return rates; they do not mutate balances or decide taxes.
-- Jurisdiction implementations calculate legal/tax facts; they do not own the general cash-flow loop.
-- planner-analysis consumes immutable results or streaming summaries. It never feeds back into a path.
-- planner-reporting consumes immutable projections and produces chart series, table rows, metrics, and explainability/derivation models. UI components do not derive financial values from raw engine internals.
-- Wasm/CLI/UI may parse, persist, parallelize, and render, but cannot reimplement financial rules. Browser storage, service workers, AI calls, and net-worth synchronization are adapters outside the core.
-- Country tax tables and historical return datasets carry source, publication/version, units, and license/attribution metadata. No runtime network lookups.
+- planner.core has no planner package dependencies. It owns the JSON-serializable Plan and shared result value types; it must not import engine, tax, UI or host packages.
+- planner.us and planner.ca depend on planner.core for shared account/status IDs and return their own country-specific tax facts/results. They do not call the engine.
+- planner.engine depends on core + us + ca. It owns sequencing and maps country-specific outputs into the common core result DTO. Tax packages never own balances or the loop.
+- planner.reporting depends on core result values only. It derives metrics, chart series, table rows, real-dollar views and explanation records; it never mutates a projection.
+- planner.ui depends on core + engine + reporting + Blood UI. It renders projections and dispatches messages; UI widgets do not reimplement tax, balances, success metrics or chart aggregation.
+- apps/native, apps/web and planner.cli are I/O boundaries. Only those packages provide filesystem/browser/clock capabilities. The calculation packages stay at caps: [] where practical.
+- Current committed tree includes core/us/engine/ca/cli, planner.ui, apps/native and apps/web. planner.reporting remains a proposed new owner-reviewed package. The architecture describes target boundaries, not a request for the architect to edit another owner's package.
 
-## Domain model and conventions
+## Country rules: direct dispatch, not a layer object
 
-### Entities
+Use **explicit direct dispatch in planner.engine** on Plan.country and SimulationMode, with country-specific pure functions:
 
-- **Plan / Household**: base currency, valuation/base year, simulation start/end dates, members, tax unit(s), accounts, incomes, expenses, debts, physical assets, contribution rules, market/tax assumptions, and simulation settings. Debts and physical assets are domain entities even if their transactions are delivered after MVP-0.
-- **Member**: stable ID, birth date, retirement date (not just age), planning end date, filing/benefit attributes. Model multiple members and member-owned accounts/incomes from day one. Keep member ownership separate from the tax unit: a single-member UI can ship first, while any couple mode (including an even-income-split approximation) must be explicit, versioned, and disclosed; v1 may omit survivor benefits.
-- **Account**: ID, owner(s), country-specific account classification, balance, taxable cost basis where relevant, asset allocation, contribution rules, withdrawal eligibility, and account-level fee. Keep legal account type as a jurisdiction-owned enum/opaque code in the common model.
-- **Income stream**: owner, start/end condition, amount, inflation/COLA policy, tax character, and benefit origin (manual vs jurisdiction-calculated).
-- **Expense stream / one-off**: household or member scope, essential/discretionary class, recurrence, start/end condition, amount basis, and inflation policy.
-- **Scenario**: assumptions that vary among comparisons (retirement dates, spending, asset allocation, claim dates, withdrawal strategy, return provider parameters). Plan facts and scenario overrides stay distinct.
-- **Tax profile**: jurisdiction, region (state/province), tax unit and filing status, and tax-table year/version. Distinguish an official table year from an inflation-indexed projection year; never silently treat a projected threshold as official law. The rules/data versions are recorded in every result.
-
-### Units, dates, and inflation
-
-1. **Time step:** month. Use calendar dates and a documented month-boundary convention; do not infer a person's age from a floating-point age. Ages displayed in UI are derived from date of birth and step date. Each January–December tax year settles after its final monthly cash flows. A future jurisdiction can declare a different tax-year calendar.
-2. **Ledger currency:** one plan currency (USD or CAD initially). Money inputs and ledger balances are signed integer minor units (cents); rates are decimal ratios (0.05 means 5%). Reject cross-currency inputs unless explicit FX support is added.
-3. **Input amount basis:** each recurring amount explicitly declares either real(base_year) (today's purchasing power) or nominal (fixed currency amount). Do not rely on comments or implicit conventions. Market/provider returns are nominal monthly total returns; inflation is separately supplied. A real-return input is converted at the boundary with (1 + real) * (1 + inflation) - 1.
-4. **Internal values:** apply a monthly rate to minor-unit balances using a specified rounding function at the transaction/posting boundary. Use one documented rule (recommend nearest cent, ties away from zero) everywhere; never round after each intermediate tax-bracket calculation unless that jurisdiction requires it. Tests lock edge cases. Maintain both nominal amounts and real/base-year display amounts in results; deflate nominal values by cumulative CPI for the latter.
-5. **Return compounding:** the provider contract is monthly, so annual input assumptions are converted to effective monthly rates with (1 + annual)^(1/12) - 1, not annual/12. Historical providers emit actual monthly observations. Fees are modeled explicitly and are applied once at the documented point in each month.
-6. **Units in serialized JSON:** amounts include currency and basis; dates are ISO YYYY-MM-DD; rates are decimals, not percentages; months are calendar-month steps. Schema versions are mandatory.
-
-### Core input/output shapes (Rust-like pseudocode)
-
-~~~rust
-struct Plan {
-    schema_version: u32,
-    currency: Currency,
-    base_year: i32,
-    start: Date,
-    end: Date,
-    members: Vec<Member>,
-    accounts: Vec<Account>,
-    incomes: Vec<IncomeStream>,
-    expenses: Vec<ExpenseStream>,
-    debts: Vec<Debt>,
-    physical_assets: Vec<PhysicalAsset>,
-    contribution_rules: Vec<ContributionRule>,
-    assumptions: Assumptions,
-    tax_settings: TaxSettings,
-    simulation_settings: SimulationSettings,
+~~~blood
+// Shape only; facts/results are the country modules' own types.
+fn settle_country(plan: planner.core.Plan, ledger: TaxLedger) -> planner.core.TaxYear {
+    match plan.country {
+        .Us => map_us(planner.us.settle(make_us_facts(plan, ledger)))
+        .Ca => map_ca(planner.ca.settle(make_ca_facts(plan, ledger)))
+    }
 }
-struct Money { minor_units: i64, currency: Currency }
-enum AmountBasis { Real { base_year: i32 }, Nominal }
-struct Amount { money: Money, basis: AmountBasis, escalation: Escalation }
-struct Member { id: MemberId, birth_date: Date, retirement_date: Date,
-                planning_end: Date, tax_profile: TaxProfile }
-struct Account { id: AccountId, owner: Owner, kind: AccountKind,
-                 balance: Money, cost_basis: Option<Money>, allocation: Allocation,
-                 annual_fee: Rate, contributions: Vec<ContributionRule> }
-
-enum Escalation { Inflation, FixedNominal, AnnualRate(Rate) }
-enum TaxCharacter { Ordinary, QualifiedDividend, CapitalGain, TaxFree, SocialInsurance }
-
-struct MonthRow {
-    date: Date,
-    members: Vec<MemberMonth>,
-    accounts: Vec<AccountMonth>,
-    cash_flows: FlowSummary,
-    inflation_index: Rate,       // cumulative CPI index, base year = 1.0
-}
-struct YearRow {
-    tax_year: i32,
-    nominal: YearTotals,
-    real_base_year: YearTotals,
-    tax: TaxSummary,
-    warnings: Vec<WarningCode>,
-}
-struct Projection { monthly: Vec<MonthRow>, yearly: Vec<YearRow>, metrics: Metrics,
-                    provenance: RunProvenance }
 ~~~
 
-Use IDs rather than positional indexes in serialized/public APIs. Internally, the engine can compile validated maps/vectors to dense indexes for speed. Preserve transaction ledgers (contributions, benefits, withdrawals by tax character, taxes, fees, expenses) sufficiently to explain annual rows and debug a result; aggregate only where the product explicitly opts into a smaller result.
+This is the right default for Blood: Plan.country is a runtime enum, and the engine intentionally depends on both country modules. Blood traits are compile-time/static constraints, not a reason to invent a runtime tax object; service layers are for substitutable capabilities/effects. Tax, RMD, benefits and contribution-limit functions are pure law calculations, so they should not require needs/provide or a stateful layer. A shared normalized core tax output lets the engine/reporting/UI stay country-neutral while facts and law remain country-specific. Exhaustive matches make an unimplemented country fail visibly rather than silently using US logic.
 
-## Engine API and module boundaries
+Use Blood service/layer boundaries for **platform effects**, not tax rules: for example a PlanStore / file-import effect supplied by a native filesystem layer, a browser-local-store layer, and an in-memory layer for tests. The services are provided at application roots, with host capabilities limited in package manifests. The UI reducer and engine can then be driven headlessly. Do not let an app package or layer become an alternate calculation engine.
 
-~~~rust
-trait ReturnProvider {
-    fn monthly_rates(&self, path: PathKey, step: MonthIndex) -> Result<MonthlyRates, ProviderError>;
-}
-struct MonthlyRates { asset_returns: Vec<Rate>, asset_yields: Vec<Rate>, inflation: Rate }
+## Data flow
 
-trait JurisdictionRules {
-    fn benefits(&self, member: &Member, date: Date) -> Vec<BenefitCashFlow>;
-    fn contribution_limits(&self, facts: ContributionFacts) -> ContributionLimits;
-    fn mandatory_distributions(&self, facts: DistributionFacts) -> Vec<Withdrawal>;
-    fn settle_tax_year(&self, facts: TaxYearFacts) -> Result<TaxSettlement, TaxError>;
-    fn withdrawal_tax_and_penalty(&self, facts: WithdrawalFacts) -> WithdrawalTreatment;
-    fn ruleset_id(&self) -> RulesetId;
-}
+1. Native/web/CLI reads a versioned Plan document at the edge, validates it with planner.core, applies explicit schema migrations when older, and shows a preview before importing it. It does not repair invalid plans silently.
+2. planner.ui edits an in-memory Plan via messages. A committed, valid plan change can trigger a projection; invalid drafts stay drafts and show field errors. Avoid running a full projection for every partial keystroke. M0 runs fixed returns only.
+3. planner.engine builds a private monthly working state from the validated plan. A pure provider returns rates for a calendar month; country functions provide limits, benefits, RMDs, tax settlement and penalties. No framework view object enters the engine.
+4. The engine returns immutable annual Projection rows plus aggregate Metrics and RunContext provenance (in one wrapper or a documented paired API); warnings/nonconvergence must be explicit in the row/result contract. An internal monthly ledger may be maintained for correctness, but the public M0 contract need not store 60 years of month rows if the annual rows retain every M0 table/chart fact.
+5. planner.reporting turns those result values into display-ready but UI-library-neutral charts, tables, metrics and step-by-step derivations. planner.ui draws them. CSV/JSON export and print/report paths consume the same reporting/read model.
+6. Apps persist plans locally by default. Import/export, time, randomness for a new seed, file pickers, service workers and background scheduling are adapter concerns. None is called by projection code.
 
-fn project(plan: &Plan, scenario: &Scenario, rules: &dyn JurisdictionRules,
-           returns: &dyn ReturnProvider) -> Result<Projection, ProjectionError>;
-fn project_many(plan: &Plan, scenario: &Scenario, rules: &dyn JurisdictionRules,
-                provider: &dyn ReturnProvider, seeds: &[Seed],
-                options: AnalysisOptions) -> Result<MultiSummary, ProjectionError>;
-fn compare_scenarios(base: &Plan, variants: &[Scenario], rules: &dyn JurisdictionRules,
-                     provider: &dyn ReturnProvider, paths: &[PathKey],
-                     options: CompareOptions) -> Result<ScenarioComparison, ProjectionError>;
-~~~
+## Core contract and result/reporting contract
 
-Implementation notes:
+The existing model.blood is a useful single-plan JSON contract: country, schema_version, start year/month, members, accounts, incomes, expenses, debts, physical assets, contributions, market/tax/spending and simulation settings. The existing result.blood gives sensible shared value types (YearRow, AccountYear, TaxYear, Projection, RunContext, Metrics). Keep these as **financial facts**, not chart-library-specific objects.
 
-- The requirements specify the initial transaction order; encode and test it rather than leaving it to UI conventions: advance month → process RMDs in the first month of the tax year → apply market returns/yields and inflation → income → expenses → physical assets → debts → contributions/withdrawals → at tax-year close settle taxes/refunds and capture the annual row. State exactly when balances earn that month's return and when new contributions enter the market. Tax-driven withdrawals/refunds are part of year-end settlement, not an untracked UI adjustment.
-- Tax payment funded by taxable withdrawals can itself change tax due. Model this as a bounded fixed-point/settlement procedure in the common engine, with convergence tolerance, maximum iterations, and an explicit unresolved-residual warning. Keep jurisdiction tax calculation pure.
-- Do not use a generic universal taxRate shortcut when country rules are enabled. The no-tax rules implementation is an explicit test fixture, not a production jurisdiction.
-- The jurisdiction abstraction owns benefit formulas, contribution limits, required distributions, account tax classifications, tax brackets/credits, and withdrawal penalties. Withdrawal *strategy* is a separate policy that consumes these facts: v1 US default must express the specified RMD / bracket-fill / Roth / taxable / HSA / pre-tax order and the early-access branch; Canada gets its own strategy and rules. US federal rules first; state taxes and IRMAA are separate capabilities. Canada must include province and federal rules, and must not be approximated as a US-style flat-rate adapter.
-- project_many is deterministic regardless of thread count or scheduling. It reports success criteria and their definition, per-year exact percentile bands, selected representative paths/seeds, and count/denominator. Use a stable tie break (seed/path ID). Avoid holding every full transaction ledger in memory; retain requested paths and stream scalar/year metrics.
+Before M0 is considered contract-stable, close these concrete gaps (see design-review-001):
 
-### Return providers
+- Put Metrics on the returned Projection (or return one wrapper containing both); today the UI keeps a separate Metrics and recomputes it in planner.ui.derive, which duplicates financial logic outside engine/reporting.
+- Keep AccountYear references stable. Plan accounts have string IDs, but AccountYear.account is u32; prefer account_id matching Plan.Account.id, not an array index that changes when reordered.
+- Extend RunContext with simulation mode/provider, seed/RNG version when applicable, base year, rules/data version and historical year/window mapping. Keep rules_id, but provenance must identify every result input that affects it.
+- Retain real-display derivation inputs (inflation index per year); reporting produces real headline amounts by deflating each year's nominal value before aggregating. Do not deflate a nominal lifetime total using only the final year's index.
+- Add enough annual flow breakdowns for M0's cash-flow, tax and account charts/tables (income/expense categories or stream summaries, per-account withdrawals/realized gain and shortfall). Keep private month state private if the annual output is sufficient.
+- Metrics.success must have one documented definition (M0: no unfunded spending shortfall through the plan horizon, not merely a positive final balance); bankruptcy/depletion is the first shortfall/depletion year as defined by FR-042/081.
 
-- **Fixed:** per-asset annual nominal assumptions normalized once to effective monthly rates; optionally a fixed inflation stream.
-- **Seeded stochastic:** configurable expected returns, volatilities, and covariance/correlation matrix. All randomness is engine-independent and seeded. Recommendation: use a specified counter-based generator (e.g. Philox4x32-10) keyed by master seed + trial ID + month + asset/draw domain. This makes parallel scheduling and unrelated new draws unable to shift an existing path. Version the generator and transformation from raw bits to correlated returns.
-- **Historical backtest:** selects contiguous start windows from an attributed monthly dataset; preserves observed return/inflation sequence and never shuffles months. Explicitly specify handling when the horizon exceeds the data range. Report sampled start window(s) in provenance.
-- **Composite/glide-path behavior** should be in scenario/allocation logic, not hidden inside a provider. Provider yields asset-class rates; account allocation maps asset class rates to account returns.
+Recommendation: add a small planner.reporting package now, before UI components grow. It should expose typed display models such as MetricView, ChartSeries, TableModel and Derivation; derive all summary math from immutable planner.core.Projection rows. The core result structs remain a stable data contract shared with CLI and JSON exports. Do not keep summarize(p) in planner.ui as a second source of metric truth.
 
-## Product-facing adapters and analysis boundaries
+## Projection semantics (M0)
 
-- **Result extractors/reporting:** add a reporting/query layer over immutable MonthRow/YearRow/Projection data. It owns chart series, table schemas/pagination, headline metrics, comparison deltas, notable-year mappings, and explainability objects (formula + source rows/constants). Keep it deterministic and unit-testable, but separate from the state-transition loop. This allows UI/chart libraries to change without changing calculation semantics and prevents duplicating metrics in components.
-- **Scenario comparison:** represent a variant as a base plan plus a validated set of overrides, not a copied mutable plan. Run each variant through the same engine, ruleset and, for stochastic comparison, the same path keys/market paths (“paired” scenarios) so differences are attributable to plan changes rather than unrelated random sequences. A comparison analyzer summarizes differences and selected charts; applying a variant to the base plan is a persistence/UI command. Record changed fields and run provenance.
-- **Optional net-worth tracker (P2):** isolate external valuations/URLs and refresh dates in a separate adapter/store. A user-confirmed mapping may sync a snapshot into a plan account, debt, or physical asset; never silently overwrite a simulation input. No external quote/fetching code in the calculation core.
-- **Optional AI adapter (P2+):** keep model/provider calls, streamed chat, conversation storage, and cost controls behind an opt-in integration boundary. The assistant receives only an explicitly selected plan snapshot, report/metrics, and optionally projection rows; it cannot change authoritative calculations. No plan/result leaves the device without explicit user consent, and AI output is labeled educational/unverified.
-- **Local persistence and migrations:** define a platform-neutral PlanRepository contract for list/load/save/clone/rename/delete/default selection. Schema upgrades are pure version-to-version transforms with validation and migration tests; reject newer unsupported schemas. Browser writes must be transactional/all-or-nothing, preserve backups on migration failure, and detect cross-tab conflicts. The browser adapter can choose IndexedDB (recommended for transaction semantics and larger datasets) or another store while meeting acceptance criteria; keep preferences separate from plan data. Import is previewed and validated before commit.
-- **Locale/currency:** currency code and minor-unit scale belong to the domain; localization, date/number formatting, labels and translated warnings belong to the presentation adapter. Country/tax jurisdiction and UI locale are distinct. No implicit FX conversion in v1; a USD↔CAD country switch validates/resets incompatible account types and warns rather than silently converting balances.
-- **Workers/PWA/static hosting:** Monte Carlo workers report progress, support cancellation/superseding runs, and use stable path identities so scheduling cannot alter results. The service worker caches only the static shell/Wasm/data assets required for offline execution; verify a complete plan→projection→results workflow with network disabled. Static-host base paths and schema-safe app updates are packaging concerns, not core concerns.
+- Time is calendar-month steps from Plan.start_year/start_month. Age comes from birth year/month at the step date; the engine does not read today's clock. Annual rows close at the end of the calendar tax year.
+- Nominal market assumptions are annualized rates. The fixed provider emits stock/bond/cash returns and yields plus inflation, and the engine converts annual rates to effective monthly rates once per month using (1+r)^(1/12)-1. Yields are cash flows/tax inputs, not an invisible second return.
+- Use one documented integer-cent posting rule (recommended nearest cent, ties away from zero) at account, scheduled-flow and tax posting boundaries. Check integer overflow and rate validity; never store fractional money or use platform locale to parse engine amounts.
+- Follow FR-070 order exactly: advance month → process RMDs in the first month of the tax year → apply market returns/yields and inflation → income → expenses → physical assets → debts → contributions/withdrawals → at year-end settle taxes/refunds and capture the annual row. Fix and test whether a new contribution earns that month's return; don't leave it implicit.
+- RMD amount uses the prior December 31 account balance and the applicable age/table divisor; process it in January before that month's return. It is not blocked by a user withdrawal-start-age. RMD distribution is taxable income and counts toward the year's cash/surplus accounting; it cannot be double-counted as another withdrawal.
+- Income funds spending first. For positive surplus, repay prior shortfall first; then use the M0 Save/Spend leftover rule. Ordered contribution waterfall and employer-match tiers are M1. For a deficit, use the M0 US withdrawal strategy, not an accidental account-array order: mandatory RMD → bracket-fill only up to the annual remaining need → Roth → taxable → HSA → additional pre-tax → eligible early-access fallback, with the specified under-59½ branch. No hidden Roth conversion and no withdrawal beyond the remaining need in bracket-fill.
+- Track taxable account cost basis and realize gains pro-rata on taxable withdrawals; Roth withdrawals use contribution basis before earnings. Pass realized gains/withholding/ordinary distributions/SS to tax facts. Do not reconstruct basis from UI output.
+- At tax-year close, take a snapshot of carryovers and the year's non-tax facts. Call the country's pure settle function; if tax due/refund requires more portfolio withdrawals, add only the incremental withdrawal, recalculate tax from the same opening carryover snapshot, and repeat until ≤$1 or 10 passes. Avoid accumulating the same tax or resetting/consuming loss carryovers differently on each pass. Record a nonconvergence warning/residual and route refund/surplus through the M0 rule. Keep convergence orchestration in engine, tax arithmetic in planner.us/planner.ca.
+- Avoid negative account balances. If available assets/income cannot fund the year's need, record shortfall and mark depletion per the feature definition; a $0 portfolio with sufficient pension/benefit income is not bankrupt.
 
-## Testing and parity plan
+### Fixed and future return providers
 
-1. **Independent acceptance fixtures:** create small human-auditable cases (zero return/no cash flow, one account contribution, spending-down, inflation-linked vs fixed pension, a tax-year close, account exhaustion). Expected amounts come from a spreadsheet/hand calculation or independently written tiny oracle. Record assumptions, rounding, ruleset/data version, and citation. Do not copy another repository's test source or expected fixture values verbatim without license clearance.
-2. **Behavior-level porting:** use Ignidash's public test inventory as a checklist of behaviors (not code to translate). Re-express each in our own fixture vocabulary and independently calculate expected results. Keep parity reports with per-field delta/tolerance and explain intentional differences in step ordering, tax scope, or rounding. License review decides whether direct differential use of its outputs/fixtures is permissible.
-3. **Invariant/property tests:** no negative account balance unless explicitly allowed; money conservation (opening + flows + growth = closing, within posting-rounding); zero-rate/zero-flow balances are invariant; zero inflation leaves real=nominal; real values deflate consistently; contribution limits never exceeded; withdrawal never exceeds available/eligible balance; fixed provider repeats; seeded provider repeats for same key and differs for distinct keys; results are independent of trial execution order/thread count.
-4. **Tax tests:** bracket boundaries immediately below/at/above thresholds; filing statuses, credits/phaseouts, benefit taxation, penalties, annual contribution and RMD limits. Every tax fixture pins the tax year and data release; test data refreshes separately from calculation code.
-5. **RNG parity:** define generator version, integer widths, endianness, seed expansion, counter layout, and test vectors. Assert exact raw random words across Rust native, wasm, and any secondary-language harness. For transformed floating-point returns, use a stated numeric tolerance unless the transform itself is specified as deterministic integer/fixed-point math; do not promise bit-identical log/sqrt/sin across every compiler/libm. Use statistical distribution/correlation tests in addition to deterministic vectors.
-6. **Historical tests:** pinned dataset checksum/source/license, known window sequence, and hand-computed cumulative return checks. Never compare a backtest without identifying whether returns are real/nominal and include dividends/fees.
-7. **Regression artifacts:** schema-versioned inputs + outputs, engine commit/build and ruleset IDs, generator version/seed, source-table IDs. Changes to a golden require an explicit reviewed reason; never update expected outputs automatically.
-8. **Reporting and migrations:** independently test chart/table extractor rows and headline metric derivations against projection rows; test explainability source references; test each schema migration, failed/partial write rollback, import preview validation, and cross-tab conflict behavior.
-9. **Adapter boundaries:** exercise scenario comparisons with paired paths; test that optional AI/net-worth adapters cannot mutate engine inputs/results; run the end-to-end local workflow offline and check no private data is sent over the network by default.
+M0 uses a deterministic fixed provider only; provider choice is a value/enum in the simulation input, not hidden global state. Keep a clean seam such as a MonthReturns value record plus a pure provider function. M1 adds stochastic and historical sources:
 
-## Milestones (aligned to docs/features.md §4)
+- Seeded MC: implement a versioned counter-based generator in pure Blood arithmetic (for example Philox4x32-10, if its vectors/implementation are independently specified). Key raw words by master seed + trial ID + simulated month/year + asset/draw domain. Exact raw-word vectors are required; transformed normal/lognormal floats use a documented tolerance. Never call OS/std randomness inside the engine. A “regenerate” button obtains a fresh seed outside the engine and passes it in.
+- Scheduling: trial/path identity is independent of task order. Each path/chunk can run alone and merge deterministically. Keep cancellation/progress in the host/UI orchestration; cancelled work cannot mutate the plan or completed results.
+- Historical: dataset is intentionally deferred until redistribution rights are verified. The provider should consume an immutable, licensed dataset value containing year/month, stock total return/yield, bond return/yield, cash return, inflation, dataset ID/source/version/checksum/license. It walks contiguous monthly windows, records actual-to-simulated year mapping, start override and wrap policy. Never reuse the reference CSV merely because it is available locally. Historical M1 acceptance is blocked until D-007 is resolved or the slice is re-scoped.
 
-- **Slice 0 — pre-code gates:** resolve D-001 language and D-002 license/provenance; write an independently authored behavior/acceptance spec and identify authoritative tax/data sources. Do not scaffold executable code before these gates are approved.
-- **M0 — deterministic US MVP-0:** deliver the thin usable vertical slice in the feature inventory, not just a backend. Schema/validation and monthly fixed-return engine; single-person US flow; federal tax settlement, default withdrawal order, RMD and early-withdrawal handling in the explicitly scoped supported cases; core metrics and annual table/charts; local plan save/import/export and a preparation checklist. Display real headline values and explain the tax/data version and exclusions. This is intentionally more than the earlier “tax-free core” proposal.
-- **M1 — US MVP-1:** complete the prioritized US feature set: expanded contributions/matches and limits, income/debt/physical-asset cases, richer withdrawal/tax handling, Monte Carlo and historical backtest, worker progress/cancellation, percentile/path drill-down, fuller charts/tables, scenario/plan cloning, CSV/PDF export, and offline/PWA/static deployment. Keep state/local taxes, IRMAA/ACA and P2 breadth explicitly scoped rather than implying universal tax coverage.
-- **M2 / M3 — unassigned in the current feature plan:** docs/features.md §4 has no separate M2/M3 slices; stochastic/backtest and the first usable UI were moved into M0/M1. Keep these labels reserved until Moalam assigns prioritized V2 work (for example true side-by-side scenario comparisons, net-worth tracker, and optional integrations). Do not make them hidden prerequisites for M0/M1.
-- **M4 — Canada:** federal + province rules, RRSP/RRIF/TFSA and other Canadian account treatments, CPP/OAS, country-switch validation/defaults, and authoritative province fixtures. This remains a separate release slice and depends on licensed/source-verified data.
+## UI, native/web reuse and data persistence
 
-**Scope mismatch to resolve:** FR-004 lists US Single/MFJ as P0, while M0 is described as a single US person and UC-10 accepts a documented simplification rather than full two-person filing; conflict C-8 proposes an even-income-split couple mode before full filing. D-003 must say whether MFJ/even-split ships in M0 or M1. A household-capable schema alone does not satisfy a couple tax workflow.
+Use one planner.ui package as the product UI and state machine: a shared State/Msg, pure draw(state, View<Msg>) and one shared update/reducer. UI uses planner.reporting read models; it may keep draft text and validation errors separately from canonical Plan values. Reuse those view/update functions in both application shells:
 
-## Clean-room and reference handling
+- Native: apps/native entry calls ui.app.run with the same planner.ui draw/on; it provides native PlanStore/file dialog/clipboard host behavior. File I/O stays in the app/store layer.
+- Web: apps/web builds the Blood Wasm surface around ui.web.Surface.step_with (or the matching ui.App interface) and the same planner.ui view/update. The small HTML/JS host is rendering/input/Wasm glue; all planner behavior, state transitions and visible application logic remain Blood. Keep the PWA/service-worker shell static and local-first.
+- Headless: exercise the same UI messages with ui.Scene, ui.FakeShell and ui.OutlineText. No desktop window or browser required for state, screen and interaction tests.
+- SerumUI is MIT copy-paste source, not a runtime dependency. Select accessible primitives (e.g. data table, stat card, tabs, cards) for packages/ui, retain its MIT copyright/license and applicable attribution, and avoid demo artwork/branding or components with incompatible terms.
 
-The references are useful as *behavior inventories*, not code templates. Ignidash is AGPL-3.0; the inspected mjcrepeau/retirement-planner checkout had no root LICENSE file, so assume all rights reserved unless the owner supplies a license. An independent language/architecture does not by itself remove copyright obligations. If a proprietary/non-AGPL result is intended, establish a documented clean-room process and counsel-approved source/spec boundaries before relying on implementation-level details; ideally a spec author records only user-visible behaviors and independently sourced legal rules, and implementers do not access the source. If detailed source-derived behavior is required, discuss AGPL-compatible terms or obtain permission. The Apache-2.0 status and scope of any Retivo docs must be verified at the relevant files/repository; a docs license may not cover code, data, or trademarks. This is an engineering note, not legal advice.
+Local data: Plan JSON is schema-versioned and stored on-device. Put repository semantics behind a PlanStore service/layer: native filesystem implementation, browser-local implementation, and in-memory test implementation. Writes/autosave are atomic; migration is a pure version-to-version transform with a backup/rollback path; reject newer unsupported schema, preview cross-country imports, enforce 1 MiB import limit, validate IDs and fields before commit, and keep app preferences separate. Cross-tab changes reload or surface a conflict instead of silently clobbering. M0 includes local save/load and validated JSON import/export. Native and browser adapters share these semantics but not storage syscalls.
 
-No existing source, tests, tax tables, historical CSVs, fixtures, UI copy, or distinctive presentation should be copied into this repository absent an explicit license decision. User-facing behavior may be independently specified; legal tax calculations and third-party datasets also need their own authoritative sources and attribution.
+Locale/currency stays at the UI/reporting edge. The current model has USD/CAD country plus cents; format helpers may provide invariant dollar-string helpers, but labels, locale separators, dates and accessibility text belong in UI. Do not silently FX-convert on country change.
 
-## Scaffold checklist (after D-001 and D-002 are approved)
+## CLI, package capabilities and CSV
 
-This is a **language-neutral directory checklist**, not permission to start implementation. Once the language/toolchain and license/provenance process are approved:
+planner.cli is a thin Blood adapter: read a JSON plan, validate/migrate, call the same planner.engine entry point, emit JSON/CSV and errors. Use the existing Blood csv package for RFC 4180 quoting/writing rather than hand-rolling a CSV parser; include headers/metadata and neutralize spreadsheet formulas at the export boundary. Its filesystem/stdin/stdout capabilities belong only to CLI. Native/web builds call the exact same engine functions as CLI.
 
-- [ ] Create the root workspace/build manifest for the selected language; use Rust crates only if D-001 confirms Rust.
-- [ ] Create empty core module boundaries for domain/contracts, projection engine, return providers, jurisdiction rules/data, multi-run analysis, and reporting/result extractors. Add dependency-boundary notes; leave implementations empty.
-- [ ] Create the web-adapter skeleton for plan editing, results/charts/tables, scenario comparison, local storage/migrations, import/export, locale formatting, and PWA shell. Keep optional AI and net-worth integrations as separate empty adapter boundaries.
-- [ ] Create schema/contracts directories for versioned plan and scenario documents plus migration specifications; do not check in copied schemas or fixtures.
-- [ ] Create empty fixture/test areas for original acceptance scenarios, tax-table provenance, RNG vectors, property/invariant tests, reporting/explainability tests, migration tests, and offline/privacy acceptance checks.
-- [ ] Create documentation placeholders for architecture, decisions, methodology/provenance, and independently authored behavior requirements. Keep restricted reference research separate from implementation inputs.
-- [ ] Add only build/format/lint/test placeholders and CI wiring appropriate to the approved language; no calculation logic or imported source-derived datasets in this scaffolding change.
-- [ ] Re-review the scaffold against the selected license, data-source permissions, and the M0/M1 slice boundary before the first implementation PR.
+## Verification and definition of done
+
+- Core/engine/tax tests use original hand-checked fixtures, IRS/CRA primary-source year citations, tax bracket edges, money conservation, cash/basis accounting, RMD timing, convergence rollback, boundary ages, no-negative-account and zero/constant-return invariants. Test errors/warnings as well as successful balances.
+- Each run’s golden metadata pins plan/schema, engine version, rules_id/tax year, provider, seed/RNG version and data checksums. Behavior parity is a report against independently authored requirements, not copied test/source files.
+- RNG: raw-word golden vectors match across native/Wasm/CLI; trial outputs repeat for a fixed seed and are stable when simulation order/worker count changes.
+- Results/reporting: chart/table extractors, real-dollar headline conversion, success definition, annual tax breakdown and each derivation reference are tested against projection rows.
+- Storage/import: JSON roundtrip, old schema migration, unknown/new schema, bad country account types, duplicate IDs, size limit, atomic rollback and cross-tab conflict tests.
+- UI: same messages produce the same state/results in headless/native/web. Native app and Wasm build smoke tests use their designated entries. Offline web smoke test covers edit → save → run → results with network disabled.
+- Blood pre-alpha inner loop: run targeted blood test often; completion gate is blood check + blood lint and blood build for native plus the web target. At the latest UI/CLI/QA snapshot reviewed, blood check passed but blood test still had five failures (three cents-sensitive QA oracles, one CLI validation case, one empty-UI-state test) and two skipped future-feature tests; see docs/design-review-001.md before treating the slice as green.
+
+### Slice 0 — design/scaffold gate
+
+D-001 through D-008 are recorded; license/source provenance is reviewed; scaffold package graph and contract gaps are agreed; official IRS tax-table sources and a market-data policy are identified; M0 acceptance fixtures are independently authored. No reference code/tests/tables/CSV or unlicensed market history is imported.
+
+### M0 — US fixed-return MVP-0
+
+Done means: validated single-member US plan; nominal-cent month ledger and annual fixed returns; essential income/expense/SWR projection; federal ordinary + standard deduction + capital gains + SS tax rules per scoped FRs; US withdrawal order, cost basis/Roth basis, documented early-penalty scope, January RMD, shortfall and phase rows; annual tax convergence with cited 2026 rule tables; usable headline metrics (including real headline values), a year table/core charts and checklist; local-first save/load/JSON roundtrip/migrations; native and static web entry run the same Blood UI/engine; tests cover source-year brackets and engine invariants. Scope out state taxes and M1-only features explicitly. Supported plans must not produce an empty/US-looking result for unsupported country/provider/rate inputs; use a visible validation error/warning. Resolve the spec's FR-072-in-M0-range inconsistency: Canadian withdrawal rules remain M4, because §4's M0 narrative is US-only.
+
+### M1 — broader US + return analysis
+
+Done means: added salary-percent/employer/waterfall rules, full prioritized income/debt/physical-asset cases, broader tax and RMD coverage, scenario/plan clone, stochastic MC and historical backtest (only with D-007-licensed monthly data), worker progress/cancel and stable path identity, percentiles and drilldown, fuller chart/table extractors, CSV/PDF export, offline PWA and static deployment. If D-007 remains unresolved, historical mode is explicitly deferred and delivery scope/release notes are updated; never substitute unlicensed reference data.
+
+### M2/M3, M4 and roadmap
+
+M2/M3 remain unassigned by features.md §4 and cannot be invented as gates. M4 is Canada: country validation/switching, federal + province rules, account minimums, CPP/OAS, jurisdiction fixtures and method disclosures. Boldin-style true scenario compare, net-worth tracker, AI/advisor, all-states tax and estate/healthcare planning remain D-009 P2/P3 unless product owner reprioritizes them.
