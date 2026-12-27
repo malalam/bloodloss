@@ -93,24 +93,6 @@ pub const RULES_YEAR: i32 = 2026
 
 pub fn rules_id() -> str { "ca-2026.v1" }
 
-/// Province or territory of residence on December 31 of the tax year.
-@derive(Copy, Eq, Show)
-pub enum Province {
-    Alberta,
-    BritishColumbia,
-    Manitoba,
-    NewBrunswick,
-    NewfoundlandAndLabrador,
-    NorthwestTerritories,
-    NovaScotia,
-    Nunavut,
-    Ontario,
-    PrinceEdwardIsland,
-    Quebec,
-    Saskatchewan,
-    Yukon,
-}
-
 /// 2026 maximum CPP retirement pension at age 65: $1,507.65/month x 12 = $18,091.80
 /// (ESDC CPP payment amounts, January 2026).
 pub const CPP_MAX_AT_65_2026_CENTS: i64 = 1_809_180
@@ -133,7 +115,7 @@ pub struct TaxFacts {
     /// Calendar year being taxed (drives indexing from RULES_YEAR).
     pub year: i32 = 2026,
     /// Province or territory of residence on December 31.
-    pub province: planner.ca.Province = .Ontario,
+    pub province: planner.core.Province = .Ontario,
     /// "Taxed as a couple" even-split approximation (FR-116): household income is halved and
     /// each half taxed as a single filer; total = 2 x tax(half). OAS clawback prior-year
     /// income is halved as well (means-test income halved).
@@ -453,7 +435,7 @@ pub fn federal_age_credit_cents(net_income_cents: i64, inflation_index: f64) -> 
 
 /// Federal tax on taxable income for a tax unit: progressive brackets minus the BPA credit at
 /// the lowest federal rate (14%), then minus the 16.5% Quebec abatement for Quebec residents.
-pub fn federal_tax_cents(province: Province, taxable_income_cents: i64, net_income_cents: i64, inflation_index: f64) -> i64 {
+pub fn federal_tax_cents(province: planner.core.Province, taxable_income_cents: i64, net_income_cents: i64, inflation_index: f64) -> i64 {
     let basic = bracket_tax_var(taxable_income_cents, federal_thresholds(inflation_index), federal_rates())
     let bpa = federal_bpa_cents(net_income_cents, inflation_index)
     let credit = round_cents(FEDERAL_LOWEST_RATE * bpa.to_f64())
@@ -477,7 +459,7 @@ pub fn federal_bracket_rate(taxable_income_cents: i64, inflation_index: f64) -> 
 
 /// Provincial/territorial bracket upper bounds in cents (2026), unused entries 0.
 /// Source: CRA "Current year tax rates and income brackets (2026)" (mod 2026-06-25).
-priv fn provincial_thresholds(province: Province, idx: f64) -> [i64; 8] {
+priv fn provincial_thresholds(province: planner.core.Province, idx: f64) -> [i64; 8] {
     let base: [i64; 8] = match province {
         // Alberta: 8% to 61,200; 10% to 154,259; 12% to 185,111; 13% to 246,813; 14% to 370,220; 15%
         .Alberta => [6_120_000, 15_425_900, 18_511_100, 24_681_300, 37_022_000, 0, 0, 0],
@@ -515,7 +497,7 @@ priv fn provincial_thresholds(province: Province, idx: f64) -> [i64; 8] {
 }
 
 /// Provincial/territorial bracket rates (2026), unused entries 0.0.
-priv fn provincial_rates(province: Province) -> [f64; 8] {
+priv fn provincial_rates(province: planner.core.Province) -> [f64; 8] {
     match province {
         .Alberta => [0.08, 0.10, 0.12, 0.13, 0.14, 0.15, 0.0, 0.0],
         .BritishColumbia => [0.056, 0.077, 0.105, 0.1229, 0.147, 0.168, 0.205, 0.0],
@@ -537,7 +519,7 @@ priv fn provincial_rates(province: Province) -> [f64; 8] {
 /// provincial rate. Source: CRA T4032 Section A general information, January 2026 editions
 /// (BC/CRA current; NL 2026 revised BPA $13,094; PE; etc.). Yukon uses the federal
 /// enhanced BPA table (max $16,452 / min $14,829), handled in provincial_bpa_cents.
-priv fn provincial_bpa_base(province: Province) -> i64 {
+priv fn provincial_bpa_base(province: planner.core.Province) -> i64 {
     match province {
         .Alberta => 2_276_900,
         .BritishColumbia => 1_321_600,
@@ -558,7 +540,7 @@ priv fn provincial_bpa_base(province: Province) -> i64 {
 /// Provincial/territorial basic personal amount (cents). Yukon follows the federal enhanced
 /// BPA (max $16,452 / min $14,829 with the federal phase-out range); Manitoba follows the
 /// BPAMB phase-out formula below; all others are flat indexed amounts.
-pub fn provincial_bpa_cents(province: Province, net_income_cents: i64, inflation_index: f64) -> i64 {
+pub fn provincial_bpa_cents(province: planner.core.Province, net_income_cents: i64, inflation_index: f64) -> i64 {
     if province == .Yukon {
         federal_bpa_cents(net_income_cents, inflation_index)
     } else if province == .Manitoba {
@@ -588,7 +570,7 @@ pub fn manitoba_bpa_cents(net_income_cents: i64, inflation_index: f64) -> i64 {
 /// reduce the amount by 15% of net income above the threshold. Quebec: $3,986 and $42,955
 /// (Revenu Quebec "Principal Changes for 2026"; 15% reduction rate per RQ Schedule B,
 /// TODO: confirm the 15% rate against the 2026 Schedule B).
-priv fn provincial_age_amount_base(province: Province) -> (i64, i64) {
+priv fn provincial_age_amount_base(province: planner.core.Province) -> (i64, i64) {
     let base: (i64, i64) = match province {
         .Alberta => (634_500, 4_723_400),                  // 6,345 / 47,234 (to 89,534)
         .BritishColumbia => (592_700, 4_411_900),         // 5,927 / 44,119 (to 83,633)
@@ -610,7 +592,7 @@ priv fn provincial_age_amount_base(province: Province) -> (i64, i64) {
 /// Provincial/territorial age amount (cents, before the credit rate): the jurisdiction's
 /// 2026 amount less 15% of net income above its threshold, floored at 0. Indexed by
 /// inflation_index (amount and threshold).
-pub fn provincial_age_amount_cents(province: Province, net_income_cents: i64, inflation_index: f64) -> i64 {
+pub fn provincial_age_amount_cents(province: planner.core.Province, net_income_cents: i64, inflation_index: f64) -> i64 {
     let base: (i64, i64) = provincial_age_amount_base(province)
     let amount = index_cents(base.0, inflation_index)
     let threshold = index_cents(base.1, inflation_index)
@@ -620,7 +602,7 @@ pub fn provincial_age_amount_cents(province: Province, net_income_cents: i64, in
 
 /// Provincial/territorial age amount credit (lowest provincial rate x reduced age amount),
 /// non-refundable.
-pub fn provincial_age_credit_cents(province: Province, net_income_cents: i64, inflation_index: f64) -> i64 {
+pub fn provincial_age_credit_cents(province: planner.core.Province, net_income_cents: i64, inflation_index: f64) -> i64 {
     let rates = provincial_rates(province)
     round_cents(rates[0] * provincial_age_amount_cents(province, net_income_cents, inflation_index).to_f64())
 }
@@ -676,7 +658,7 @@ pub fn bc_tax_reduction_cents(net_income_cents: i64, tax_after_credit_cents: i64
 }
 
 /// Provincial/territorial tax for one tax unit (no age amount): see provincial_tax_with_age.
-pub fn provincial_tax(province: Province, taxable_income_cents: i64, net_income_cents: i64, inflation_index: f64) -> ProvincialTax {
+pub fn provincial_tax(province: planner.core.Province, taxable_income_cents: i64, net_income_cents: i64, inflation_index: f64) -> ProvincialTax {
     provincial_tax_with_age(province, taxable_income_cents, net_income_cents, 0, inflation_index)
 }
 
@@ -687,7 +669,7 @@ pub fn provincial_tax(province: Province, taxable_income_cents: i64, net_income_
 /// applicable. The credits are applied before the Ontario surtax and BC reduction, as in
 /// T4127. `net_income_cents` drives the BC reduction; `age_amount_cents` is the reduced age
 /// amount (0 for under-65 filers).
-pub fn provincial_tax_with_age(province: Province, taxable_income_cents: i64, net_income_cents: i64, age_amount_cents: i64, inflation_index: f64) -> ProvincialTax {
+pub fn provincial_tax_with_age(province: planner.core.Province, taxable_income_cents: i64, net_income_cents: i64, age_amount_cents: i64, inflation_index: f64) -> ProvincialTax {
     let thresholds = provincial_thresholds(province, inflation_index)
     let rates = provincial_rates(province)
     let basic = bracket_tax_var(taxable_income_cents, thresholds, rates)
@@ -742,13 +724,13 @@ pub fn provincial_tax_with_age(province: Province, taxable_income_cents: i64, ne
 
 /// Provincial marginal bracket rate for the last dollar of taxable income (lower bracket at
 /// an exact boundary; 0.0 for non-positive taxable income).
-pub fn provincial_bracket_rate(province: Province, taxable_income_cents: i64, inflation_index: f64) -> f64 {
+pub fn provincial_bracket_rate(province: planner.core.Province, taxable_income_cents: i64, inflation_index: f64) -> f64 {
     bracket_rate_var(taxable_income_cents, provincial_thresholds(province, inflation_index), provincial_rates(province))
 }
 
 /// Combined marginal bracket rate on the last dollar of ordinary taxable income:
 /// federal bracket rate (net of the 16.5% Quebec abatement for Quebec) + provincial rate.
-pub fn combined_marginal_rate(province: Province, taxable_income_cents: i64, inflation_index: f64) -> f64 {
+pub fn combined_marginal_rate(province: planner.core.Province, taxable_income_cents: i64, inflation_index: f64) -> f64 {
     if taxable_income_cents <= 0 { return 0.0 }
     let fed = federal_bracket_rate(taxable_income_cents, inflation_index)
     let fed_adj = if province == .Quebec { fed * (1.0 - QUEBEC_ABATEMENT_RATE) } else { fed }

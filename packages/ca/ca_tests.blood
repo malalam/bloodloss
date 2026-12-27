@@ -11,7 +11,7 @@ priv fn on(other_ordinary: i64) -> planner.ca.TaxFacts {
     planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: other_ordinary }
 }
 
-priv fn in_province(p: planner.ca.Province, other_ordinary: i64) -> planner.ca.TaxFacts {
+priv fn in_province(p: planner.core.Province, other_ordinary: i64) -> planner.ca.TaxFacts {
     planner.ca.TaxFacts { province: p, other_ordinary_income_cents: other_ordinary }
 }
 
