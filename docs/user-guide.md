@@ -2,11 +2,11 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `48613be` (engine 0.2.0 + Canada + scenarios): the shared screens (`packages/ui`),
-the native desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm) are on
-`main`; `blood check` passes; `blood test` → 259 picked, 258 passed, 0 failed, 1 refused (a QA
-test calling the FR-124 scenario helper with 3 args while it now takes 4 — thing4 fixing),
-0 skipped.
+Status at commit `ed61d5d` (engine 0.2.0 + Canada + scenarios + age-65+ credits): the shared
+screens (`packages/ui`), the native desktop entry (`apps/native`) and the browser build
+(`apps/web`, Wasm) are on `main`; `blood check` passes; `blood test` → 259 picked, 254 passed,
+4 failed (QA fixtures whose expected numbers predate engine `c1d45a1`: age-65+ credits + cent-exact
+bracket fill — thing4 re-deriving), 1 refused (QA FR-124 test argument count), 0 skipped.
 
 **Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
 and flows below are unchanged; the look is:
@@ -155,7 +155,10 @@ kinds — US: Savings, Taxable brokerage, Traditional 401(k)/403(b)/IRA, HSA, Ro
 account types must match the country), **Balance $**, **Bonds % (0-100)** (the rest is stocks;
 Savings earns the cash return), **Cost basis $** (taxable; blank = the balance), **Contribution
 basis $** (Roth), **Withdraw age** (blank = default by kind), **Return override %** (blank =
-blended from the market assumptions). *The engine does not enforce "Withdraw age" yet.*
+blended from the market assumptions), **Stop contributions at age** (blank = never; employee and
+employer contributions to that account stop once your age reaches it), and — for Roth 401(k) /
+Roth 403(b) accounts — the toggle **Employer match goes into Roth (off: pre-tax employer
+sub-account)**. *The engine does not enforce "Withdraw age" yet.*
 
 ### 3.3 Income streams
 
@@ -170,6 +173,9 @@ growth %/yr**, **Withholding %**.
 - **Retirement spending**: **Spending rule** tabs — **Withdrawal rate** (SWR % applied to the
   portfolio at retirement, growing with inflation) or **Annual amount** (today's dollars, after
   tax, grossed up for tax).
+- **Withdrawal order in retirement**: tabs **Default (tax-aware) · Tax-deferred first · Taxable
+  first · Roth / TFSA first · Proportional · Custom order** (FR-073; minimums such as RMDs always
+  come first). *Custom order* adds a field **Custom order: account ids, comma-separated**.
 - **Spending changes by age** (**Add change** / **Remove**): **From age** and **Annual amount $**
   (today's dollars). Steps at or below the retirement age are ignored.
 - **Other expenses** (**Add expense** / **Remove** / **Off**): **Name**, **Amount per payment $**,
@@ -210,7 +216,8 @@ exceed total returns. The section header shows the current assumptions (e.g. "st
 ### 3.8 Tax & simulation
 
 **Filing status** (Single / Married filing jointly / Head of household), **Flat state tax rate
-%**, and **Simulation mode** tabs: **Fixed returns / Stochastic / Monte Carlo** (written to
+%**, **Prior-year income $ (OAS clawback)** (Canada year-1 OAS recovery tax input; blank = none),
+and **Simulation mode** tabs: **Fixed returns / Stochastic / Monte Carlo** (written to
 `plan.simulation.mode`). The screen routes by mode: Fixed returns → one deterministic path;
 Stochastic → one seeded trial (trial 0 with the plan's **Random seed**); Monte Carlo →
 `project_many` with the plan's **Runs (Monte Carlo)** and **Random seed**. Historical backtest
@@ -229,7 +236,14 @@ modes are not offered (rejected without a licensed dataset). The footer shows th
 
 A mode line at the top names the engine entry point that ran: `Mode: fixed returns — one
 deterministic path from the market assumptions`, `Mode: stochastic — seeded trial 0, seed S`,
-`Mode: Monte Carlo — N runs, seed S` (historical → "not available in this build").
+`Mode: Monte Carlo — N runs, seed S` (historical → "not available in this build"), followed by
+`· Return scenario: <Conservative | Expected | Optimistic>`.
+
+**Return scenario switch (view-only, FR-124)**: tabs **Return scenario (−2 pts / as entered /
++2 pts)** — Conservative / Expected / Optimistic. The scenario shifts the market returns by
+±2 points on a copy for the projection only; it is **never saved into the plan** and never
+changes your inputs (Conservative floors any return at −99% and caps yields at the shifted
+return; inflation is unchanged).
 
 Shows the headline cards, Plan check, **tax settlement notes**, three charts and the
 year-by-year table for the current plan.
@@ -302,9 +316,11 @@ All amounts are nominal.
 
 ### 4.6 Year-by-year projection table (Fixed returns / Stochastic, and inside a trial drill-down)
 
-Columns: **Year, Age, Phase, Balance, Income, Expenses, Taxes, Withdrawals, Shortfall** (compact
-money, nominal). Phase reads "Accumulate", "Retired" or "Shortfall" (bankrupt). A footer
-summarises lifetime contributions, withdrawals, growth and taxes.
+Columns: **Year, Age, Phase, Balance, Income, Expenses, Taxes, Withdrawals, Shortfall**, plus
+**Savings rate** and **Withdrawal rate** percentages (FR-048: contributions ÷ income, and
+withdrawals ÷ reconstructed opening portfolio). Phase reads "Accumulate", "Retired" or
+"Shortfall" (bankrupt). A footer summarises lifetime contributions, withdrawals, growth and
+taxes.
 
 ## 5. The Methodology and Help tabs
 
