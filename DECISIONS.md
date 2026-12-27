@@ -35,9 +35,9 @@ Status key: **Confirmed** reflects the project brief; **Open** requires an expli
 
 ## D-006 — Seeded stochastic RNG
 
-- **Status:** Confirmed — versioned deterministic counter-based RNG, exact raw-word vectors.
-- **Decision:** Use an engine-independent seeded counter mapping keyed by master seed, trial/path ID, time step/year and asset/draw domain. Results do not depend on worker scheduling or draw order. Test native/Wasm raw words exactly; document tolerance for transformed floats unless deterministic math is separately specified. OS randomness is permitted only in the UI/app when obtaining a new seed, which is then passed into the run.
-- **Open:** Choose and freeze generator/version, counter packing and distribution transform before M1 stochastic acceptance tests.
+- **Status:** Confirmed and implemented in engine: Philox4x32-10, RNG_VERSION 1.
+- **Decision:** Counter layout is (trial index, calendar-year index, domain, block), keyed by the 64-bit master seed. Each path is independent of task order/scheduling. Raw words have exact test vectors; Box-Muller/lognormal transformed floating values use the documented tolerance. Generator, key/counter packing, draw domains and transform changes increment RNG_VERSION and are recorded in multi-run results. OS randomness is permitted only in the UI/app when obtaining a new seed, which is passed into the run.
+- **Remaining:** Re-enable/update QA's seeded-MC invariant now that project_many and the Philox vectors have landed; ensure UI dispatches the selected mode and reports representative trial IDs for percentile drilldown.
 
 ## D-007 — Historical market data
 

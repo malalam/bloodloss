@@ -93,10 +93,10 @@ Recommendation: add a small planner.reporting package now, before UI components 
 
 ### Fixed and future return providers
 
-M0 uses a deterministic fixed provider only; provider choice is a value/enum in the simulation input, not hidden global state. Keep a clean seam such as a MonthReturns value record plus a pure provider function. M1 adds stochastic and historical sources:
+M0 uses a deterministic fixed provider only; provider choice is explicit input, not hidden global state. Keep a clean seam such as a MonthReturns value record plus a pure provider function. The M1 stochastic path is now implemented with Philox4x32-10 (RNG_VERSION 1), Box-Muller normals, lognormal stock/bond/inflation draws and a documented Cholesky factor. Its counter is (trial, calendar-year index, domain, block), keyed by the 64-bit master seed; raw words have exact vectors and transformed floats have a documented tolerance. Never call OS/std randomness inside the engine. A “regenerate” button obtains a fresh seed outside the engine and passes it in.
 
-- Seeded MC: implement a versioned counter-based generator in pure Blood arithmetic (for example Philox4x32-10, if its vectors/implementation are independently specified). Key raw words by master seed + trial ID + simulated month/year + asset/draw domain. Exact raw-word vectors are required; transformed normal/lognormal floats use a documented tolerance. Never call OS/std randomness inside the engine. A “regenerate” button obtains a fresh seed outside the engine and passes it in.
-- Scheduling: trial/path identity is independent of task order. Each path/chunk can run alone and merge deterministically. Keep cancellation/progress in the host/UI orchestration; cancelled work cannot mutate the plan or completed results.
+- project_many provides M1 stochastic Monte Carlo with per-year percentiles and aggregate tax/withdrawal/success statistics. Preserve path identity independent of worker scheduling. For FR-134 drilldown, include the trial IDs/metrics of selected final-value percentiles (P10/P50/P90) or an explicit stable rerun locator; percentile values without path identity are not enough to reopen a representative path.
+- Scheduling: each path/chunk can run alone and merge deterministically. Keep cancellation/progress in host/UI orchestration; cancelled work cannot mutate the plan or completed results.
 - Historical: dataset is intentionally deferred until redistribution rights are verified. The provider should consume an immutable, licensed dataset value containing year/month, stock total return/yield, bond return/yield, cash return, inflation, dataset ID/source/version/checksum/license. It walks contiguous monthly windows, records actual-to-simulated year mapping, start override and wrap policy. Never reuse the reference CSV merely because it is available locally. Historical M1 acceptance is blocked until D-007 is resolved or the slice is re-scoped.
 
 ## UI, native/web reuse and data persistence
@@ -124,7 +124,7 @@ planner.cli is a thin Blood adapter: read a JSON plan, validate/migrate, call th
 - Results/reporting: chart/table extractors, real-dollar headline conversion, success definition, annual tax breakdown and each derivation reference are tested against projection rows.
 - Storage/import: JSON roundtrip, old schema migration, unknown/new schema, bad country account types, duplicate IDs, size limit, atomic rollback and cross-tab conflict tests.
 - UI: same messages produce the same state/results in headless/native/web. Native app and Wasm build smoke tests use their designated entries. Offline web smoke test covers edit → save → run → results with network disabled.
-- Blood pre-alpha inner loop: run targeted blood test often; completion gate is blood check + blood lint and blood build for native plus the web target. At the latest UI/QA snapshot reviewed, blood check passed but blood test still had four failures (three cents-sensitive QA oracles and one empty-UI-state test) and two skipped future-feature tests; the earlier CLI invalid-JSON failure was fixed in the latest core commit. See docs/design-review-001.md before treating the slice as green.
+- Blood pre-alpha inner loop: run targeted blood test often; completion gate is blood check + blood lint and blood build for native plus the web target. At the 9a42f58 engine snapshot, blood check passed and blood test reported 140/141 with one remaining empty-UI-state failure and two stale skipped QA tests (MC and settlement diagnostics now exist). See docs/design-review-001.md before treating the slice as green.
 
 ### Slice 0 — design/scaffold gate
 
@@ -136,7 +136,7 @@ Done means: validated single-member US plan; nominal-cent month ledger and annua
 
 ### M1 — broader US + return analysis
 
-Done means: added salary-percent/employer/waterfall rules, full prioritized income/debt/physical-asset cases, broader tax and RMD coverage, scenario/plan clone, stochastic MC and historical backtest (only with D-007-licensed monthly data), worker progress/cancel and stable path identity, percentiles and drilldown, fuller chart/table extractors, CSV/PDF export, offline PWA and static deployment. If D-007 remains unresolved, historical mode is explicitly deferred and delivery scope/release notes are updated; never substitute unlicensed reference data.
+Done means: added salary-percent/employer/waterfall rules, full prioritized income/debt/physical-asset cases, broader tax and RMD coverage, scenario/plan clone, stochastic MC (Philox/project_many now implemented) and historical backtest (only with D-007-licensed monthly data), worker progress/cancel and stable path identity, percentiles with representative-trial drilldown, fuller chart/table extractors, CSV/PDF export, offline PWA and static deployment. If D-007 remains unresolved, historical mode is explicitly deferred and delivery scope/release notes are updated; never substitute unlicensed reference data.
 
 ### M2/M3, M4 and roadmap
 
