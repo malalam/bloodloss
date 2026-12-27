@@ -1,0 +1,9 @@
+Package {
+    name: "planner.cli"
+    version: "0.1.0"
+    entry: "planner.cli.main"
+    deps: [
+        Dep { name: "planner.core", source: .Path { path: "../core" } }
+        Dep { name: "planner.engine", source: .Path { path: "../engine" } }
+    ]
+}

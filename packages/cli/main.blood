@@ -1,0 +1,70 @@
+/// Process entry for `planner.cli`: argv in, file I/O, stdout/stderr and an exit code out.
+/// All command behaviour lives in lib.blood (pure); this file only wires the host.
+namespace planner.cli
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let args = std.os.args()
+    let outcome = run_invocation(parse_args(args))
+    if !outcome.stdout.is_empty() {
+        std.sys.Stdio.write_out(outcome.stdout) catch {
+            std.sys.IoError { .. } => return 1,
+        }
+    }
+    if !outcome.stderr.is_empty() {
+        std.sys.Stdio.eprintln(outcome.stderr)
+    }
+    outcome.code
+}
+
+priv fn run_invocation(inv: Invocation) -> Outcome needs { std.sys.Host } {
+    match inv {
+        .Help => Outcome { stdout: usage_text() },
+        .Version => Outcome { stdout: "bloodloss planner.cli ${VERSION}\n" },
+        .Example => cmd_example(),
+        .Usage { message } => Outcome { stderr: "error: ${message}\nRun 'planner.cli help' for usage.", code: 2 },
+        .Validate { path } => match read_text_file(path) {
+            .Ok(text) => cmd_validate_json(text),
+            .Err(o) => o,
+        },
+        .Run { path, format } => match read_text_file(path) {
+            .Ok(text) => cmd_run_json(text, format),
+            .Err(o) => o,
+        },
+        .ExportCsv { path, out_path } => match read_text_file(path) {
+            .Ok(text) => {
+                let res = cmd_export_csv_json(text)
+                if res.code != 0 { return res }
+                match write_text_file(out_path, res.stdout) {
+                    .Ok(_) => Outcome { stdout: "wrote ${out_path}\n" },
+                    .Err(o) => o,
+                }
+            }
+            .Err(o) => o,
+        },
+        .Mc { path, sims, seed } => match read_text_file(path) {
+            .Ok(text) => cmd_mc_json(text, sims, seed),
+            .Err(o) => o,
+        },
+    }
+}
+
+priv fn read_text_file(path: str) -> Result<str, Outcome> needs { std.sys.Host } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, .. } => {
+            let k = std.text.show(kind)
+            return .Err(Outcome { stderr: "error: cannot read ${path}: ${k}", code: 1 })
+        }
+        std.Malformed { .. } => return .Err(Outcome { stderr: "error: ${path} is not valid UTF-8 text", code: 1 }),
+    }
+    .Ok(text)
+}
+
+priv fn write_text_file(path: str, text: str) -> Result<bool, Outcome> needs { std.sys.Host } {
+    std.sys.write_text(path, text) catch {
+        std.sys.IoError { kind, .. } => {
+            let k = std.text.show(kind)
+            return .Err(Outcome { stderr: "error: cannot write ${path}: ${k}", code: 1 })
+        }
+    }
+    .Ok(true)
+}

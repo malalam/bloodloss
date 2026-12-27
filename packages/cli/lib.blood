@@ -1,0 +1,681 @@
+/// The BloodLoss command-line runner: plan JSON in, projection / CSV / summary out.
+///
+/// Everything here is pure (strings in, strings out, no host services) so it is testable without
+/// a filesystem; `main.blood` only parses argv and does the file I/O.
+///
+/// Commands: example · validate · run [--json | --csv] · export-csv · mc · version · help.
+/// Exit codes: 0 ok · 1 invalid plan or runtime failure · 2 usage error · 3 not implemented yet.
+namespace planner.cli
+
+pub const VERSION: str = "0.1.0"
+
+/// Output format of `run`.
+@derive(Copy, Eq, Show)
+pub enum Format { Text, Json, Csv }
+
+/// What the user asked for, after argv parsing.
+@derive(Show)
+pub enum Invocation {
+    Help,
+    Version,
+    Example,
+    Validate { path: str },
+    Run { path: str, format: Format },
+    ExportCsv { path: str, out_path: str },
+    Mc { path: str, sims: Option<u32>, seed: Option<u64> },
+    Usage { message: str },
+}
+
+/// One command's result: text for stdout (with trailing newlines), a message for stderr (no
+/// trailing newline), and the process exit code.
+pub struct Outcome { pub stdout: str = "", pub stderr: str = "", pub code: u8 = 0 }
+
+// ───────────────────────────── usage ─────────────────────────────
+
+pub fn usage_text() -> str {
+    let s = ""
+    s.push("BloodLoss planner CLI — ${VERSION}\n")
+    s.push("\n")
+    s.push("USAGE\n")
+    s.push("  planner.cli <command> [options]\n")
+    s.push("\n")
+    s.push("COMMANDS\n")
+    s.push("  example                               Print a realistic demo plan JSON to stdout\n")
+    s.push("                                        (age 35, 401k + Roth IRA + taxable, salary,\n")
+    s.push("                                        expenses, retirement 65, life expectancy 90)\n")
+    s.push("  validate <plan.json>                  Check a plan document; lists every problem found\n")
+    s.push("  run <plan.json> [--json | --csv]      Run the fixed-return projection and print a\n")
+    s.push("                                        summary, yearly table and metrics\n")
+    s.push("                                          --json   print the Projection as JSON instead\n")
+    s.push("                                          --csv    print the yearly rows as CSV instead\n")
+    s.push("  export-csv <plan.json> <out.csv>      Write the yearly rows CSV to a file\n")
+    s.push("  mc <plan.json> [--sims N] [--seed S]  Monte Carlo (not implemented yet; exits 3)\n")
+    s.push("  version                               Print the CLI version\n")
+    s.push("  help                                  Show this text\n")
+    s.push("\n")
+    s.push("EXIT CODES\n")
+    s.push("  0 success · 1 invalid plan or runtime failure · 2 usage error · 3 not implemented yet\n")
+    s
+}
+
+// ───────────────────────────── argv parsing ─────────────────────────────
+
+pub fn parse_args(args: Vec<str>) -> Invocation {
+    if args.len() == 0 { return .Usage { message: "missing command" } }
+    let cmd = args[0].clone()
+    let rest = args.slice(1, args.len())
+    if cmd == "help" || cmd == "-h" || cmd == "--help" { return .Help }
+    if cmd == "version" || cmd == "-V" || cmd == "--version" { return .Version }
+    if cmd == "example" {
+        if rest.len() > 0 { return .Usage { message: "example takes no arguments" } }
+        return .Example
+    }
+    if cmd == "validate" { return parse_validate_args(rest) }
+    if cmd == "run" { return parse_run_args(rest) }
+    if cmd == "export-csv" { return parse_export_args(rest) }
+    if cmd == "mc" { return parse_mc_args(rest) }
+    .Usage { message: "unknown command: $cmd" }
+}
+
+priv fn parse_validate_args(rest: Vec<str>) -> Invocation {
+    if rest.len() == 0 { return .Usage { message: "validate needs a plan file: planner.cli validate <plan.json>" } }
+    if rest.len() > 1 { return .Usage { message: "validate takes exactly one plan file" } }
+    let p = rest[0].clone()
+    if p.starts_with("-") { return .Usage { message: "validate takes no options, got $p" } }
+    .Validate { path: p }
+}
+
+priv fn parse_run_args(rest: Vec<str>) -> Invocation {
+    if rest.len() == 0 { return .Usage { message: "run needs a plan file: planner.cli run <plan.json> [--json | --csv]" } }
+    let path = ""
+    let has_path = false
+    let format = Format.Text
+    let chose = false
+    for a in rest {
+        if a == "--json" || a == "--csv" {
+            let want = if a == "--json" { Format.Json } else { Format.Csv }
+            if chose && format != want { return .Usage { message: "choose one output format: --json or --csv" } }
+            format = want
+            chose = true
+        } else if a.starts_with("-") {
+            return .Usage { message: "unknown option for run: $a" }
+        } else if has_path {
+            return .Usage { message: "run takes one plan file" }
+        } else {
+            path = a.clone()
+            has_path = true
+        }
+    }
+    if !has_path { return .Usage { message: "run needs a plan file: planner.cli run <plan.json> [--json | --csv]" } }
+    .Run { path, format }
+}
+
+priv fn parse_export_args(rest: Vec<str>) -> Invocation {
+    let positional: Vec<str> = []
+    for a in rest {
+        if a.starts_with("-") { return .Usage { message: "export-csv takes no options, got $a" } }
+        positional.push(a.clone())
+    }
+    if positional.len() != 2 {
+        return .Usage { message: "export-csv needs a plan file and an output path: planner.cli export-csv <plan.json> <out.csv>" }
+    }
+    .ExportCsv { path: positional[0].clone(), out_path: positional[1].clone() }
+}
+
+priv fn parse_mc_args(rest: Vec<str>) -> Invocation {
+    if rest.len() == 0 { return .Usage { message: "mc needs a plan file: planner.cli mc <plan.json> [--sims N] [--seed S]" } }
+    let path = ""
+    let has_path = false
+    let sims: Option<u32> = .None
+    let seed: Option<u64> = .None
+    loop (i: u64 = 0) {
+        if i >= rest.len() { break }
+        let a = rest[i].clone()
+        if a == "--sims" {
+            if i + 1 >= rest.len() { return .Usage { message: "--sims needs a number" } }
+            let raw = rest[i + 1].clone()
+            let n = std.num.parse_u64(raw.clone()) catch {
+                std.Malformed { .. } => return .Usage { message: "--sims needs a whole number, got $raw" },
+                std.Overflow { .. } => return .Usage { message: "--sims is too large: $raw" },
+            }
+            if n < 1 || n > 10_000 { return .Usage { message: "--sims must be between 1 and 10000, got ${n}" } }
+            sims = .Some(n.to_u32())
+            continue(i + 2)
+        }
+        if a == "--seed" {
+            if i + 1 >= rest.len() { return .Usage { message: "--seed needs a number" } }
+            let raw = rest[i + 1].clone()
+            let n = std.num.parse_u64(raw.clone()) catch {
+                std.Malformed { .. } => return .Usage { message: "--seed needs a whole number, got $raw" },
+                std.Overflow { .. } => return .Usage { message: "--seed is too large: $raw" },
+            }
+            if n == 0 { return .Usage { message: "--seed must be greater than zero" } }
+            seed = .Some(n)
+            continue(i + 2)
+        }
+        if a.starts_with("-") { return .Usage { message: "unknown option for mc: $a" } }
+        if has_path { return .Usage { message: "mc takes one plan file" } }
+        path = a.clone()
+        has_path = true
+        continue(i + 1)
+    }
+    if !has_path { return .Usage { message: "mc needs a plan file: planner.cli mc <plan.json> [--sims N] [--seed S]" } }
+    .Mc { path, sims, seed }
+}
+
+// ───────────────────────────── number formatting ─────────────────────────────
+
+priv fn pow10(decimals: u64) -> i64 {
+    let f: i64 = 1
+    for _ in 0..decimals { f = f * 10 }
+    f
+}
+
+/// Round a decimal to `decimals` places and render it without an exponent: 0.0425, 2 -> "4.25".
+pub fn fixed_dec(x: f64, decimals: u64) -> str {
+    let negative = x < 0.0
+    let ax: f64 = if negative { 0.0 - x } else { x }
+    let factor = pow10(decimals)
+    let scaled: i64 = (ax * factor.to_f64() + 0.5).to_i64()
+    let whole = scaled / factor
+    let frac = scaled % factor
+    let body = if decimals == 0 {
+        std.text.show(whole)
+    } else {
+        let digits = std.text.show(frac)
+        let zeros = ""
+        if digits.len() < decimals {
+            for _ in 0..(decimals - digits.len()) { zeros.push("0") }
+        }
+        let joined = "${zeros}${digits}"
+        "${whole}.${joined}"
+    }
+    if negative && scaled != 0 { "-${body}" } else { body }
+}
+
+/// Whole-dollar rendering for the readable table: 123456789 -> "$1,234,568" (nearest dollar).
+pub fn dollars_whole(cents: i64, symbol: str) -> str {
+    let negative = cents < 0
+    let abs: u64 = if negative { (0 - cents).to_u64() } else { cents.to_u64() }
+    let dollars = (abs + 50) / 100
+    let grouped = planner.core.group_digits(dollars)
+    let body = "${symbol}${grouped}"
+    if negative { "-${body}" } else { body }
+}
+
+/// Pad `s` on the left with spaces to width `w` (no truncation).
+pub fn pad_left(s: str, w: u64) -> str {
+    if s.len() >= w { return s.clone() }
+    let out = ""
+    for _ in 0..(w - s.len()) { out.push(" ") }
+    out.push(s)
+    out
+}
+
+/// Pad `s` on the right with spaces to width `w` (no truncation).
+pub fn pad_right(s: str, w: u64) -> str {
+    if s.len() >= w { return s.clone() }
+    let out = s.clone()
+    for _ in 0..(w - s.len()) { out.push(" ") }
+    out
+}
+
+pub fn phase_label(p: planner.core.Phase) -> str {
+    match p {
+        .Accumulation => "Accumulation",
+        .Retirement => "Retirement",
+        .Bankrupt => "Bankrupt",
+    }
+}
+
+/// Nominal cents deflated to today's (plan-start) dollars by a cumulative inflation index.
+pub fn real_cents(cents: i64, inflation_index: f64) -> i64 {
+    if inflation_index <= 0.0 { return cents }
+    let v = cents.to_f64() / inflation_index
+    if v >= 0.0 { (v + 0.5).to_i64() } else { (v - 0.5).to_i64() }
+}
+
+// ───────────────────────────── metrics ─────────────────────────────
+
+/// Aggregate a projection's rows into the key metrics. Definitions (also in docs/qa/feature-status.md):
+///   success                 no Bankrupt row and total shortfall == 0
+///   retirement_age          the run context's retirement age (primary member)
+///   years_to_retirement     retirement_age - start_age (0 if already retired)
+///   portfolio_at_retirement end-of-year total balance of the last Accumulation row; when there
+///                           is no Accumulation row (already retired), the first row's balance
+///   final_balance           last row's total balance
+///   bankruptcy_age          age of the first Bankrupt row (0 = none)
+///   lifelong_taxes          sum of rows' taxes.total_tax_cents
+///   lifelong_penalties      sum of rows' taxes.penalties_cents
+///   lifetime_growth         sum of every AccountYear.growth_cents
+///   lifetime_contributions  sum of rows' contributions_cents
+///   lifetime_withdrawals    sum of rows' withdrawals_cents
+///   total_shortfall         sum of rows' shortfall_cents
+///   retirement_spending     sum of rows' expenses_cents over Retirement-phase rows
+pub fn metrics_of(proj: planner.core.Projection) -> planner.core.Metrics {
+    let m = planner.core.Metrics {}
+    if proj.rows.len() == 0 { return m }
+    m.retirement_age = proj.context.retirement_age
+    m.years_to_retirement = if proj.context.retirement_age > proj.context.start_age { proj.context.retirement_age - proj.context.start_age } else { 0 }
+    let first_balance = proj.rows[0].total_balance_cents
+    let last_accum_balance: i64 = 0
+    let saw_accum = false
+    let bankrupt = false
+    let taxes: i64 = 0
+    let penalties: i64 = 0
+    let growth: i64 = 0
+    let contributions: i64 = 0
+    let withdrawals: i64 = 0
+    let shortfall: i64 = 0
+    let retirement_spending: i64 = 0
+    let final_balance: i64 = 0
+    for r in proj.rows {
+        taxes += r.taxes.total_tax_cents
+        penalties += r.taxes.penalties_cents
+        contributions += r.contributions_cents
+        withdrawals += r.withdrawals_cents
+        shortfall += r.shortfall_cents
+        for a in r.accounts { growth += a.growth_cents }
+        if r.phase == .Accumulation {
+            saw_accum = true
+            last_accum_balance = r.total_balance_cents
+        } else if r.phase == .Retirement {
+            retirement_spending += r.expenses_cents
+        } else {
+            if !bankrupt {
+                bankrupt = true
+                m.bankruptcy_age = r.age
+            }
+        }
+        final_balance = r.total_balance_cents
+    }
+    m.portfolio_at_retirement_cents = if saw_accum { last_accum_balance } else { first_balance }
+    m.final_balance_cents = final_balance
+    m.success = !bankrupt && shortfall == 0
+    m.lifelong_taxes_cents = taxes
+    m.lifelong_penalties_cents = penalties
+    m.lifetime_growth_cents = growth
+    m.lifetime_contributions_cents = contributions
+    m.lifetime_withdrawals_cents = withdrawals
+    m.total_shortfall_cents = shortfall
+    m.retirement_spending_cents = retirement_spending
+    m
+}
+
+// ───────────────────────────── table & summary ─────────────────────────────
+
+/// Fixed-width yearly table: year, age, phase, balance, income, spend, withdrawals, taxes,
+/// shortfall. Amounts are whole dollars (nominal).
+pub fn render_table(proj: planner.core.Projection, symbol: str) -> str {
+    let out = ""
+    out.push("${pad_left("Year", 6)}  ${pad_left("Age", 4)}  ${pad_right("Phase", 12)}  ${pad_left("Balance", 13)}  ${pad_left("Income", 11)}  ${pad_left("Spend", 11)}  ${pad_left("Withdrawals", 13)}  ${pad_left("Taxes", 10)}  ${pad_left("Shortfall", 12)}\n")
+    out.push("${pad_left("", 6)}  ${pad_left("", 4)}  ${pad_right("", 12)}  ${pad_left("", 13)}  ${pad_left("", 11)}  ${pad_left("", 11)}  ${pad_left("", 13)}  ${pad_left("", 10)}  ${pad_left("", 12)}\n")
+    for r in proj.rows {
+        let year_s = pad_left(std.text.show(r.year), 6)
+        let age_s = pad_left(std.text.show(r.age), 4)
+        let phase_s = pad_right(phase_label(r.phase), 12)
+        let bal_s = pad_left(dollars_whole(r.total_balance_cents, symbol), 13)
+        let inc_s = pad_left(dollars_whole(r.income_cents, symbol), 11)
+        let exp_s = pad_left(dollars_whole(r.expenses_cents, symbol), 11)
+        let wd_s = pad_left(dollars_whole(r.withdrawals_cents, symbol), 13)
+        let tax_s = pad_left(dollars_whole(r.taxes.total_tax_cents, symbol), 10)
+        let short_s = pad_left(dollars_whole(r.shortfall_cents, symbol), 12)
+        let line = "${year_s}  ${age_s}  ${phase_s}  ${bal_s}  ${inc_s}  ${exp_s}  ${wd_s}  ${tax_s}  ${short_s}"
+        out.push("${line}\n")
+    }
+    out
+}
+
+/// One "key   value" metrics line.
+priv fn metric_line(key: str, value: str) -> str {
+    let k = pad_right(key, 26)
+    "  ${k} ${value}\n"
+}
+
+/// Index of the row used as "at retirement" for the today's-dollars line.
+priv fn retirement_row_index(proj: planner.core.Projection) -> u64 {
+    let idx: u64 = 0
+    let found = false
+    for i in 0..proj.rows.len() {
+        if proj.rows[i].phase == .Accumulation {
+            idx = i
+            found = true
+        }
+    }
+    if found { idx } else { 0 }
+}
+
+priv fn bankrupt_suffix(age: u8) -> str {
+    if age == 0 { "" } else { ", portfolio depleted at age ${age}" }
+}
+
+pub fn render_metrics(plan: planner.core.Plan, proj: planner.core.Projection) -> str {
+    let sym = planner.core.currency_symbol(plan.country)
+    let m = metrics_of(proj)
+    let out = ""
+    let success_text = if m.success {
+        "yes".clone()
+    } else if m.total_shortfall_cents > 0 {
+        let a = dollars_whole(m.total_shortfall_cents, sym)
+        let b = bankrupt_suffix(m.bankruptcy_age)
+        "no — shortfall ${a} in total${b}"
+    } else {
+        "no".clone()
+    }
+    out.push(metric_line("Success", success_text))
+    out.push(metric_line("Retirement age", "${m.retirement_age} (${m.years_to_retirement} years from start)"))
+    if proj.rows.len() > 0 {
+        let at_idx = retirement_row_index(proj)
+        let at_infl = proj.rows[at_idx].inflation_index
+        let at_val = dollars_whole(m.portfolio_at_retirement_cents, sym)
+        let at_real = dollars_whole(real_cents(m.portfolio_at_retirement_cents, at_infl), sym)
+        out.push(metric_line("Portfolio at retirement", at_val))
+        out.push(metric_line("  in today's dollars", at_real))
+        let last_idx = proj.rows.len() - 1
+        let last_infl = proj.rows[last_idx].inflation_index
+        let fin_val = dollars_whole(m.final_balance_cents, sym)
+        let fin_real = dollars_whole(real_cents(m.final_balance_cents, last_infl), sym)
+        out.push(metric_line("Final balance", fin_val))
+        out.push(metric_line("  in today's dollars", fin_real))
+    }
+    let bankruptcy_text = if m.bankruptcy_age == 0 { "—".clone() } else { std.text.show(m.bankruptcy_age) }
+    out.push(metric_line("Bankruptcy age", bankruptcy_text))
+    let tax_val = dollars_whole(m.lifelong_taxes_cents, sym)
+    let pen_val = dollars_whole(m.lifelong_penalties_cents, sym)
+    out.push(metric_line("Lifetime taxes", "${tax_val} (penalties ${pen_val})"))
+    out.push(metric_line("Lifetime growth", dollars_whole(m.lifetime_growth_cents, sym)))
+    out.push(metric_line("Lifetime contributions", dollars_whole(m.lifetime_contributions_cents, sym)))
+    out.push(metric_line("Lifetime withdrawals", dollars_whole(m.lifetime_withdrawals_cents, sym)))
+    out.push(metric_line("Total shortfall", dollars_whole(m.total_shortfall_cents, sym)))
+    out.push(metric_line("Retirement spending", dollars_whole(m.retirement_spending_cents, sym)))
+    out
+}
+
+/// The full readable report: header, yearly table, metrics.
+pub fn render_summary(plan: planner.core.Plan, proj: planner.core.Projection) -> str {
+    let out = ""
+    out.push("BloodLoss projection — ${plan.name}\n")
+    let start_year = std.text.show(proj.context.start_year)
+    let end_year = std.text.show(proj.context.end_year)
+    let start_age = std.text.show(proj.context.start_age)
+    let ret_age = std.text.show(proj.context.retirement_age)
+    let end_age = std.text.show(proj.context.end_age)
+    let rows_n = std.text.show(proj.rows.len())
+    let rules = proj.context.rules_id
+    let engine = planner.engine.engine_version()
+    out.push("Start ${start_year} (age ${start_age}) · retirement age ${ret_age} · plan end age ${end_age} · years ${start_year}–${end_year}\n")
+    out.push("Rules: ${rules} · engine ${engine} · ${rows_n} year rows\n")
+    if proj.rows.len() == 0 {
+        out.push("\n(no rows: planner.engine returned an empty projection — the engine is still a stub)\n")
+    } else {
+        out.push("\nYear-by-year\n")
+        out.push(render_table(proj, planner.core.currency_symbol(plan.country)))
+    }
+    out.push("\nMetrics\n")
+    out.push(render_metrics(plan, proj))
+    out
+}
+
+// ───────────────────────────── CSV ─────────────────────────────
+
+/// One CSV field per FR-152: spreadsheet-formula neutralisation on text cells (plain numbers are
+/// left alone), RFC 4180 quoting when the field has a comma, quote, CR or LF.
+pub fn csv_field(s: str) -> str {
+    if s.is_empty() { return "".clone() }
+    let trimmed = s.trim()
+    let numeric = std.num.parse_f64(trimmed) catch {
+        std.Malformed { .. } => return csv_text_field(s),
+    }
+    let _ = numeric
+    csv_quote(s)
+}
+
+priv fn csv_text_field(s: str) -> str {
+    let c = s.byte(0)
+    let risky = c == '=' || c == '+' || c == '-' || c == '@' || c == '\t' || c == '\r'
+    if risky {
+        let body = "'${s}"
+        return csv_quote(body)
+    }
+    csv_quote(s)
+}
+
+priv fn csv_quote(s: str) -> str {
+    let needs = false
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == ',' || b == '"' || b == '\n' || b == '\r' { needs = true }
+    }
+    if !needs { return s.clone() }
+    let out = "\""
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == '"' { out.push("\"\"") } else { out.push_byte(b) }
+    }
+    out.push("\"")
+    out
+}
+
+/// Join fields into one CRLF-terminated CSV record.
+pub fn csv_row(fields: Vec<str>) -> str {
+    let out = ""
+    for i in 0..fields.len() {
+        if i > 0 { out.push(",") }
+        out.push(csv_field(fields[i]))
+    }
+    out.push("\r\n")
+    out
+}
+
+/// The header labels of the yearly-rows CSV (FR-152: raw numbers, cents and 10-dp rates).
+pub fn csv_header() -> Vec<str> {
+    let h: Vec<str> = []
+    h.push("Year".clone())
+    h.push("Age".clone())
+    h.push("Phase".clone())
+    h.push("Total Balance (cents)".clone())
+    h.push("Total Balance (real cents)".clone())
+    h.push("Inflation Factor".clone())
+    h.push("Income (cents)".clone())
+    h.push("Expenses (cents)".clone())
+    h.push("Contributions (cents)".clone())
+    h.push("Withdrawals (cents)".clone())
+    h.push("Tax Gross Income (cents)".clone())
+    h.push("Tax AGI (cents)".clone())
+    h.push("Tax Taxable Income (cents)".clone())
+    h.push("Federal Tax (cents)".clone())
+    h.push("Capital Gains Tax (cents)".clone())
+    h.push("NIIT (cents)".clone())
+    h.push("State Tax (cents)".clone())
+    h.push("Payroll Tax (cents)".clone())
+    h.push("Penalties (cents)".clone())
+    h.push("Total Tax (cents)".clone())
+    h.push("Tax Effective Rate".clone())
+    h.push("Tax Marginal Rate".clone())
+    h.push("Social Security Taxable (cents)".clone())
+    h.push("Withholding (cents)".clone())
+    h.push("Shortfall (cents)".clone())
+    h.push("Spending Target (cents)".clone())
+    h.push("Stock Return".clone())
+    h.push("Bond Return".clone())
+    h.push("Cash Return".clone())
+    h.push("Inflation".clone())
+    h.push("Account Balances (index:cents)".clone())
+    h
+}
+
+/// Per-account balances of a row as "0:123;1:456" (account index : cents).
+pub fn account_balances_cell(r: planner.core.YearRow) -> str {
+    let out = ""
+    for i in 0..r.accounts.len() {
+        if i > 0 { out.push(";") }
+        let idx = std.text.show(r.accounts[i].account)
+        let bal = std.text.show(r.accounts[i].balance_cents)
+        out.push("${idx}:${bal}")
+    }
+    out
+}
+
+/// Year rows as CSV per FR-152: UTF-8 BOM, CRLF, header first, raw numbers, then a blank line
+/// and a `# key: value` metadata block. Deterministic (no timestamp).
+pub fn projection_csv(plan: planner.core.Plan, proj: planner.core.Projection) -> str {
+    let out = "\u{FEFF}"
+    out.push(csv_row(csv_header()))
+    for r in proj.rows {
+        let t = r.taxes
+        let f: Vec<str> = []
+        f.push(std.text.show(r.year))
+        f.push(std.text.show(r.age))
+        f.push(phase_label(r.phase))
+        f.push(std.text.show(r.total_balance_cents))
+        f.push(std.text.show(real_cents(r.total_balance_cents, r.inflation_index)))
+        f.push(fixed_dec(r.inflation_index, 10))
+        f.push(std.text.show(r.income_cents))
+        f.push(std.text.show(r.expenses_cents))
+        f.push(std.text.show(r.contributions_cents))
+        f.push(std.text.show(r.withdrawals_cents))
+        f.push(std.text.show(t.gross_income_cents))
+        f.push(std.text.show(t.agi_cents))
+        f.push(std.text.show(t.taxable_income_cents))
+        f.push(std.text.show(t.federal_tax_cents))
+        f.push(std.text.show(t.capital_gains_tax_cents))
+        f.push(std.text.show(t.niit_cents))
+        f.push(std.text.show(t.state_tax_cents))
+        f.push(std.text.show(t.payroll_tax_cents))
+        f.push(std.text.show(t.penalties_cents))
+        f.push(std.text.show(t.total_tax_cents))
+        f.push(fixed_dec(t.effective_rate, 10))
+        f.push(fixed_dec(t.marginal_rate, 10))
+        f.push(std.text.show(t.ss_taxable_cents))
+        f.push(std.text.show(t.withholding_cents))
+        f.push(std.text.show(r.shortfall_cents))
+        f.push(std.text.show(r.spending_target_cents))
+        f.push(fixed_dec(r.stock_return, 10))
+        f.push(fixed_dec(r.bond_return, 10))
+        f.push(fixed_dec(r.cash_return, 10))
+        f.push(fixed_dec(r.inflation, 10))
+        f.push(account_balances_cell(r))
+        out.push(csv_row(f))
+    }
+    out.push("\r\n")
+    let currency = if plan.country == .Us { "USD".clone() } else { "CAD".clone() }
+    let name = std.text.show(plan.name)
+    let country = plan.country.label()
+    let rules = proj.context.rules_id
+    let sy = std.text.show(proj.context.start_year)
+    let ey = std.text.show(proj.context.end_year)
+    let rows_n = std.text.show(proj.rows.len())
+    out.push(csv_meta("BloodLoss yearly rows export v1"))
+    out.push(csv_meta("plan: ${name}"))
+    out.push(csv_meta("country: ${country}"))
+    out.push(csv_meta("currency: ${currency}"))
+    out.push(csv_meta("rules_id: ${rules}"))
+    out.push(csv_meta("start_year: ${sy}"))
+    out.push(csv_meta("end_year: ${ey}"))
+    out.push(csv_meta("rows: ${rows_n}"))
+    out.push(csv_meta("units: money in integer cents; rates and the inflation factor are decimals (10 dp); the inflation factor is cumulative with plan start = 1"))
+    out.push(csv_meta("generated by: planner.cli ${VERSION}"))
+    out
+}
+
+/// One metadata line: `# key: value`, with any CR/LF in the value flattened to spaces so the
+/// block stays one record per line.
+priv fn csv_meta(line: str) -> str {
+    let out = "# "
+    for i in 0..line.len() {
+        let b = line.byte(i)
+        if b == '\r' || b == '\n' { out.push(" ") } else { out.push_byte(b) }
+    }
+    out.push("\r\n")
+    out
+}
+
+// ───────────────────────────── commands (pure) ─────────────────────────────
+
+pub fn decode_plan(text: str) -> Result<planner.core.Plan, str> {
+    let plan = std.json.decode<planner.core.Plan>(text) catch { e => {
+        let msg = e.format()
+        return .Err("not a valid plan JSON: ${msg}")
+    } }
+    .Ok(plan)
+}
+
+/// Plan issues: the schema-version gate, then every `planner.core.validate` issue.
+pub fn collect_issues(plan: planner.core.Plan) -> Vec<planner.core.Issue> {
+    let issues: Vec<planner.core.Issue> = []
+    if plan.schema_version != 1 {
+        issues.push(planner.core.Issue { field: "schema_version", message: "schema version ${plan.schema_version} is not supported (this build reads version 1)" })
+    }
+    for i in planner.core.validate(plan) { issues.push(i.clone()) }
+    issues
+}
+
+priv fn issues_outcome(issues: Vec<planner.core.Issue>) -> Outcome {
+    let out = ""
+    for i in issues { out.push("error: ${i.field}: ${i.message}\n") }
+    let n = std.text.show(issues.len())
+    out.push("${n} problem(s) found; the plan is not valid")
+    Outcome { stderr: out, code: 1 }
+}
+
+pub fn cmd_example() -> Outcome {
+    let plan = planner.core.demo_us()
+    let text = std.json.encode_pretty(plan)
+    Outcome { stdout: "${text}\n" }
+}
+
+pub fn cmd_validate_json(plan_json: str) -> Outcome {
+    let plan = match decode_plan(plan_json) {
+        .Ok(p) => p,
+        .Err(msg) => return Outcome { stderr: "error: ${msg}", code: 1 },
+    }
+    let issues = collect_issues(plan.clone())
+    if issues.len() > 0 { return issues_outcome(issues) }
+    let name = std.text.show(plan.name)
+    let country = plan.country.label()
+    let nm = std.text.show(plan.members.len())
+    let na = std.text.show(plan.accounts.len())
+    let ni = std.text.show(plan.incomes.len())
+    let ne = std.text.show(plan.expenses.len())
+    let nd = std.text.show(plan.debts.len())
+    let nr = std.text.show(plan.contribution_rules.len())
+    let out = "valid: ${name} — ${country}, ${nm} member(s), ${na} account(s), ${ni} income(s), ${ne} expense(s), ${nd} debt(s), ${nr} contribution rule(s)\n"
+    Outcome { stdout: out }
+}
+
+pub fn cmd_run_json(plan_json: str, format: Format) -> Outcome {
+    let plan = match decode_plan(plan_json) {
+        .Ok(p) => p,
+        .Err(msg) => return Outcome { stderr: "error: ${msg}", code: 1 },
+    }
+    let issues = collect_issues(plan.clone())
+    if issues.len() > 0 { return issues_outcome(issues) }
+    let proj = planner.engine.project_fixed(plan.clone())
+    match format {
+        .Json => {
+            let text = std.json.encode_pretty(proj)
+            Outcome { stdout: "${text}\n" }
+        }
+        .Csv => Outcome { stdout: projection_csv(plan, proj) }
+        .Text => Outcome { stdout: render_summary(plan, proj) }
+    }
+}
+
+pub fn cmd_export_csv_json(plan_json: str) -> Outcome {
+    cmd_run_json(plan_json, .Csv)
+}
+
+pub fn cmd_mc_json(plan_json: str, sims: Option<u32>, seed: Option<u64>) -> Outcome {
+    let plan = match decode_plan(plan_json) {
+        .Ok(p) => p,
+        .Err(msg) => return Outcome { stderr: "error: ${msg}", code: 1 },
+    }
+    let issues = collect_issues(plan.clone())
+    if issues.len() > 0 { return issues_outcome(issues) }
+    let n = sims ?? plan.simulation.sims
+    let s = seed ?? plan.simulation.seed
+    Outcome {
+        stderr: "mc: Monte Carlo is not available yet — planner.engine has no multi-run entry point (owner: thing1). Requested ${n} simulations with seed ${s}. Use 'run <plan.json>' for the deterministic fixed-return projection.",
+        code: 3
+    }
+}
