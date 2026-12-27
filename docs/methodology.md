@@ -11,22 +11,24 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[implemented]** = code exists and is covered by passing tests (the test file is named);
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
-> Last review: commit `209e4ca` (QA `e1d7e94`) on engine `bcc843b` / `87c30fd`,
-> `us-federal-2026.v1`, `ca-2026.v1`. `blood check` ok; `blood test` → **311 picked: 311 passed,
-> 0 failed, 0 skipped** (qa 60, cli 33, ui 41).
+> Last review: commit `98bb41a` (engine: opt-in Medicare/IRMAA + ACA credit, MultiSummary
+> country/province) on QA `e1d7e94`; `us-federal-2026.v1`, `ca-2026.v1`. `blood check` ok;
+> `blood test` → **315 picked: 315 passed, 0 failed, 0 skipped**.
 > Implemented: `planner.core` (Province + Canada member fields incl. `ss_*`, `GlidePath`,
-> `WithdrawalStrategy`, `RothConversion`/`ConversionAmount`, `Account.contribution_end_age` /
-> `employer_contributions_roth`, `TaxSettings.prior_year_income_cents`/`income_splitting`,
-> YearRow `savings_rate`/`withdrawal_rate`/`cpp_cents`/`oas_cents`/`roth_conversion_cents`/
-> `limit_breaches`, `RunContext.province`), `planner.us` (federal + age-65+ add-on, NIIT, Roth
-> conversion field, US SS benefit formulas, IRMAA + ACA helpers), `planner.ca`, `planner.engine`
-> (US + Canada, FixedAge + SwrTarget, glide path, strategies, Roth employer sub-account, Roth
-> conversions, limit breaches, US SS benefits, tax reserve, fixed/stochastic/Monte Carlo,
-> scenarios, settlement notes, `preprocess_plan`, `analyze`), `planner.cli`, `planner.ui` +
-> `apps/native` + `apps/web`, QA fixtures + oracles (all green).
+> `WithdrawalStrategy`, `RothConversion`, `Account.contribution_end_age` /
+> `employer_contributions_roth`, `TaxSettings.prior_year_income_cents` / `income_splitting` /
+> `aca_benchmark_premium_cents` / `aca_family_size`, `Plan.include_medicare` /
+> `include_aca_credit`, YearRow `savings_rate`/`withdrawal_rate`/`cpp_cents`/`oas_cents`/
+> `roth_conversion_cents`/`limit_breaches`/`medicare_premium_cents`, `TaxYear.aca_credit_cents`,
+> `RunContext.province`), `planner.us` (US federal + age-65+ add-on, NIIT, Roth conversion
+> field, US SS benefit formulas, IRMAA + ACA helpers), `planner.ca`, `planner.engine` (US +
+> Canada, FixedAge + SwrTarget, glide path, strategies, Roth employer sub-account, Roth
+> conversions, limit breaches, US SS benefits, opt-in Medicare/ACA, tax reserve,
+> fixed/stochastic/Monte Carlo, scenarios, settlement notes, `preprocess_plan`, `analyze`),
+> `planner.cli`, `planner.ui` + `apps/native` + `apps/web`, QA fixtures + oracles (all green).
 > Not implemented: historical provider (rejected), physical assets, `withdrawal_start_age`
-> enforcement, multi-member households, engine wiring of IRMAA/ACA helpers, worker pool/progress —
-> see §2.6 and `docs/features-status.md`.
+> enforcement, multi-member households (spouse_65_plus always false), LTC costs, UI toggles for
+> Medicare/ACA, worker pool/progress — see §2.6 and `docs/features-status.md`.
 
 ---
 
@@ -187,7 +189,8 @@ At the last month of each tax year (after settlement) one `YearRow` is recorded:
 | `expenses_cents` | outflows = expense entities + the retirement spending target + debt payments + leftover money spent under the `Spend` leftover rule |
 | `contributions_cents` | money added to accounts = employee contributions + employer contributions + leftover saved (`Save` leftover, including RMD proceeds routed there) — D5 |
 | `withdrawals_cents` | all portfolio withdrawals = spending / RMD / tax-payment withdrawals (accumulation years show ~0 withdrawals when income covers the tax, because the tax reserve pays first — §10.12) |
-| `taxes` | the settled tax year (`TaxYear`, §10.10) |
+| `taxes` | the settled tax year (`TaxYear`, §10.10; includes `aca_credit_cents` — the refundable ACA premium tax credit, `98bb41a`) |
+| `medicare_premium_cents` | US: Medicare Part B + Part D premiums charged this year when `Plan.include_medicare` is on (`98bb41a`); charged monthly as an expense (in `expenses_cents`) |
 | `shortfall_cents` | spending (and unpaid tax beyond the $1 settlement tolerance) that no income or portfolio could fund this year |
 | `spending_target_cents` | the `SpendingSettings` target accrued in the year (nominal; 0 during accumulation) |
 | `cpp_cents`, `oas_cents` | Canada: CPP and OAS benefits received this year (before recovery tax), included in `income_cents` (`91dd617`) |
@@ -972,7 +975,26 @@ See §8.4. `early_penalty_rate(kind, age)` — 10% Traditional/Roth 401(k)/403(b
   the Social Security tax facts (Pub 915 provisional-income taxation); `Spouse` is the gross
   spousal amount (no dual-entitlement offset modelled); `IncomeKind.SocialSecurity` streams
   remain for direct entries. No UI field for these member fields yet.
-- **US ACA premium tax credit (FR-104/045, P2 helpers, `015dbdb`, not wired)**: coverage year
+- **Opt-in health costs in the engine (FR-104/045, commit `98bb41a`)** — both flags default
+  false:
+  - **Medicare / IRMAA** (`Plan.include_medicare = true`): US plans, from the year the primary
+    member's age attained reaches 65: annual premium = `12 × (planner.us.medicare_part_b_premium_cents
+    + planner.us.medicare_part_d_premium_cents)` at the **IRMAA lookback MAGI** = AGI of the tax
+    year two years earlier (`agi_history`; the first two plan years use
+    `TaxSettings.prior_year_income_cents` when set, else 0 → standard premiums only). 2026
+    standard single: `12 × (20,290 + 3,899) = 290,268/yr`. Charged **monthly as an expense**
+    (included in `expenses_cents`) and reported in `YearRow.medicare_premium_cents`. Premiums
+    are not deductible in this model.
+  - **ACA premium tax credit** (`Plan.include_aca_credit = true`, with
+    `TaxSettings.aca_benchmark_premium_cents` — annual benchmark silver premium in today's dollars,
+    0 = no credit — and `TaxSettings.aca_family_size`, default 1): US plans, primary under 65.
+    ACA household income = AGI + non-taxable Social Security; credit =
+    `planner.us.aca_premium_tax_credit_cents(household income, family size, inflated benchmark,
+    inflation_index)`. **Refundable**: it reduces the year's net tax due inside the settlement
+    (an excess refunds through the tax reserve / leftover rule); `TaxYear.aca_credit_cents`
+    records it; `total_tax_cents` stays the gross tax; 0 below 100% FPL and above 400% FPL (the
+    2026 cliff).
+- **US ACA premium tax credit helpers (FR-104/045, `015dbdb`)**: coverage year
   2026. **Poverty line**: HHS 2025 guidelines (48 contiguous states + DC) — $15,650 for a family
   of 1 + $5,500 per additional person (`FPL_2025_FIRST_2026_CENTS`,
   `FPL_2025_ADDITIONAL_2026_CENTS`; the 2025 guidelines apply to the 2026 coverage year per
@@ -990,7 +1012,8 @@ See §8.4. `early_penalty_rate(kind, age)` — 10% Traditional/Roth 401(k)/403(b
   foreign income exclusion), supplied by the engine (not wired). **Not modelled**: Alaska/Hawaii
   FPL, employer-coverage affordability test (9.96% share), MFS ineligibility, below-100% PTC
   exceptions, dependents' coverage, reconciliation/repayment caps, partial-year coverage.
-- **US Medicare IRMAA (FR-104, P2 helpers, `7ca789b`, not wired)**: 2026 CMS figures — Part B
+- **US Medicare IRMAA helpers (FR-104, `7ca789b`; wired opt-in in `98bb41a` above)**: 2026 CMS
+  figures — Part B
   standard monthly premium $202.90, Part D base $38.99, Part B annual deductible $283. IRMAA
   brackets keyed on MAGI from 2 years prior: Single/HOH 109,000 / 137,000 / 171,000 / 205,000 /
   500,000; MFJ 218,000 / 274,000 / 342,000 / 410,000 / 750,000; Part B monthly surcharge 0 /
@@ -1319,7 +1342,8 @@ depends only on `(plan, sims, seed)` — never on scheduling order. A rejected p
   percentiles `p10/p25/p50/p75/p90_balance_cents`, `mean_taxes_cents`, `mean_withdrawals_cents`,
   `mean_spending_cents`, `prob_accumulation`, `prob_retirement`, `prob_bankrupt` (shares sum to 1).
 - **Run context** for labelling the fan chart / table without another call: `start_year`,
-  `start_age`, `retirement_age`, `end_age`, `rules_id`.
+  `start_age`, `retirement_age`, `end_age`, `rules_id`, **`country`** and **`province`**
+  (`98bb41a`; province `None` for US).
 - Provenance: `seed`, `rng_version`, `provider` (`"stochastic-philox4x32-10/v1"`).
 - **Where the types live**: `MultiSummary`, `TrialStats` and `YearPercentiles` are defined in
   `planner.core.result` (`packages/core/result.blood`, since commit `16da60e`) — import them from

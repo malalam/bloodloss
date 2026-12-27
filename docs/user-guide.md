@@ -2,10 +2,10 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `e1d7e94` (engine 0.2.0 + Canada + scenarios + age-65+ credits + explainability +
-plans/templates): the shared screens (`packages/ui`), the native desktop entry (`apps/native`) and
-the browser build (`apps/web`, Wasm) are on `main`; `blood check` passes; `blood test` → 311
-picked, 311 passed, 0 failed, 0 skipped; the UI headless suite has 41 tests.
+Status at commit `98bb41a` (engine 0.2.0 + Canada + scenarios + age-65+ credits + explainability +
+plans/templates + opt-in Medicare/ACA): the shared screens (`packages/ui`), the native desktop
+entry (`apps/native`) and the browser build (`apps/web`, Wasm) are on `main`; `blood check` passes;
+`blood test` → 315 picked, 315 passed, 0 failed, 0 skipped; the UI headless suite has 41 tests.
 
 **Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
 and flows below are unchanged; the look is:

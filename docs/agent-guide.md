@@ -254,6 +254,8 @@ field is omitted on decode; "—" means the field is required on decode.
 | `market` | `MarketAssumptions` | see below | |
 | `tax` | `TaxSettings` | see below | |
 | `simulation` | `SimulationSettings` | see below | |
+| `include_medicare` | `bool` | `false` | US, opt-in (FR-104, `98bb41a`): charge Medicare Part B + Part D premiums (incl. IRMAA from the 2-year-prior AGI; first two plan years fall back to `tax.prior_year_income_cents`, else 0 → standard premiums) monthly as an expense from the year the primary reaches 65 → `YearRow.medicare_premium_cents` |
+| `include_aca_credit` | `bool` | `false` | US, opt-in (FR-104, `98bb41a`): refundable ACA premium tax credit for the primary under 65 against `tax.aca_benchmark_premium_cents` / `tax.aca_family_size`; reduces net tax due; excess refunds via the tax reserve/leftover rule → `TaxYear.aca_credit_cents` |
 
 #### `Member` (first = primary; its age drives labels and life expectancy end)
 
@@ -419,7 +421,9 @@ of salary, 5.0 = 5%), `annual_cap_cents` (default `null`; dollar cap on the matc
 |---|---|---|---|
 | `tax.filing_status` | `FilingStatus` | `Single` | `Single` \| `MarriedFilingJointly` \| `HeadOfHousehold` |
 | `tax.state_tax_rate` | `f64` | `0.0` | flat placeholder state tax on ordinary income after the federal standard deduction |
-| `tax.prior_year_income_cents` | `Option<i64>` | `null` | Canada: prior-year net income for year 1's OAS recovery tax (later years use the previous settled year's net income; null → planner.ca falls back to the current year) |
+| `tax.prior_year_income_cents` | `Option<i64>` | `null` | Year-1 prior-year income: Canada OAS recovery tax; US Medicare IRMAA lookback MAGI for the first two plan years (when `include_medicare` is on; else 0) |
+| `tax.aca_benchmark_premium_cents` | `i64` | `0` | US ACA benchmark (second-lowest silver) annual premium in today's dollars (0 = no credit) |
+| `tax.aca_family_size` | `u8` | `1` | US ACA household / family size |
 | `tax.income_splitting` | `bool` | `false` | Canada only (`91dd617`, wired `bcc843b`): "taxed as a couple" even income split (twice the tax on half the household income); ignored for US. Default false = single |
 | `simulation.mode` | `SimulationMode` | `FixedReturns` | `FixedReturns` \| `StochasticReturns` \| `HistoricalReturns` \| `MonteCarloStochastic` \| `MonteCarloHistorical` |
 | `simulation.seed` | `u64` | `9521` | 1..99999 |
@@ -499,7 +503,8 @@ What a projection returns — the contract the CLI and UI read. All are `std.Jso
 | `income_cents`, `expenses_cents` | `i64` | cash received; spending paid |
 | `contributions_cents` | `i64` | employee + employer contributions |
 | `withdrawals_cents` | `i64` | withdrawals from accounts |
-| `taxes` | `TaxYear` | `gross_income_cents`, `agi_cents`, `taxable_income_cents`, `federal_tax_cents`, `capital_gains_tax_cents`, `niit_cents`, `state_tax_cents`, `payroll_tax_cents`, `penalties_cents`, `total_tax_cents`, `effective_rate`, `marginal_rate`, `ss_taxable_cents`, `withholding_cents`, `oas_clawback_cents` (Canada OAS recovery tax, `c1d45a1`) |
+| `taxes` | `TaxYear` | `gross_income_cents`, `agi_cents`, `taxable_income_cents`, `federal_tax_cents`, `capital_gains_tax_cents`, `niit_cents`, `state_tax_cents`, `payroll_tax_cents`, `penalties_cents`, `total_tax_cents`, `effective_rate`, `marginal_rate`, `ss_taxable_cents`, `withholding_cents`, `oas_clawback_cents` (Canada OAS recovery tax, `c1d45a1`), `aca_credit_cents` (US refundable ACA premium tax credit, `98bb41a`) |
+| `medicare_premium_cents` | `i64` | US: Medicare premiums charged this year when `include_medicare` (`98bb41a`) |
 | `shortfall_cents` | `i64` | spending that could not be paid |
 | `spending_target_cents` | `i64` | the year's spending goal (nominal) |
 | `cpp_cents`, `oas_cents` | `i64` | Canada: CPP / OAS benefits received this year (before recovery tax), included in `income_cents` (`91dd617`) |
@@ -565,7 +570,7 @@ What exists in `planner.engine` today (`packages/engine/` — **implemented, eng
 | `project_with_rates(plan, rates: Vec<MonthReturns>) -> Projection fails { EngineError }` | works | the same loop over any prepared monthly path (the seam the providers use); fails with `UnsupportedCountry`, `UnsupportedMode` or `ShortRatePath { need, got }` |
 | `project_with_rates_detailed(plan, rates) -> DetailedProjection fails { EngineError }` | works | same + settlement notes |
 | `project_stochastic(plan, seed, trial) -> Projection` / `project_stochastic_detailed(plan, seed, trial)` | works | one stochastic trial: Philox4x32-10 (RNG_VERSION 1), annual correlated lognormal draws repeated monthly (vols 0.17/0.06/0.015; corr +0.10, −0.10, +0.20); cash return and yields stay at plan assumptions |
-| `project_many(plan, sims, seed) -> planner.core.MultiSummary` | works | Monte Carlo summary: `runs` (denominator = all runs), `successes`, `probability_of_success`, `chance_of_retiring`, `chance_of_bankruptcy`, final-balance mean/median/P10/P90, mean portfolio at retirement, mean lifetime taxes/penalties/shortfall, bankruptcy age min/max/mean, `runs_with_tax_residual`, `max_tax_residual_cents`, `trials: Vec<TrialStats>` (per trial: `trial`, `success`, `final_balance_cents`, `portfolio_at_retirement_cents`, `lifetime_taxes_cents`, `total_shortfall_cents`, `bankruptcy_age`, `mean_stock_return`, `early_stock_return`, `tax_residual_cents`), `mean_metrics: planner.core.Metrics`, `retirement_age_min/max/mean`, `p10_final_trial` / `p50_final_trial` / `p90_final_trial`, `years: Vec<planner.core.YearPercentiles>` (mean + P10/P25/P50/P75/P90 balance, mean taxes/withdrawals/spending, phase shares), run context (`start_year`, `start_age`, `retirement_age`, `end_age`, `rules_id`), `seed`, `rng_version`, `provider` (`"stochastic-philox4x32-10/v1"`, or `"rejected:<tag>"` with `runs = 0`). A trial index identifies its path: `project_stochastic(plan, seed, trial)` reproduces it |
+| `project_many(plan, sims, seed) -> planner.core.MultiSummary` | works | Monte Carlo summary: `runs` (denominator = all runs), `successes`, `probability_of_success`, `chance_of_retiring`, `chance_of_bankruptcy`, final-balance mean/median/P10/P90, mean portfolio at retirement, mean lifetime taxes/penalties/shortfall, bankruptcy age min/max/mean, `runs_with_tax_residual`, `max_tax_residual_cents`, `trials: Vec<TrialStats>` (per trial: `trial`, `success`, `final_balance_cents`, `portfolio_at_retirement_cents`, `lifetime_taxes_cents`, `total_shortfall_cents`, `bankruptcy_age`, `mean_stock_return`, `early_stock_return`, `tax_residual_cents`), `mean_metrics: planner.core.Metrics`, `retirement_age_min/max/mean`, `p10_final_trial` / `p50_final_trial` / `p90_final_trial`, `years: Vec<planner.core.YearPercentiles>` (mean + P10/P25/P50/P75/P90 balance, mean taxes/withdrawals/spending, phase shares), run context (`start_year`, `start_age`, `retirement_age`, `end_age`, `rules_id`, `country`, `province`), `seed`, `rng_version`, `provider` (`"stochastic-philox4x32-10/v1"`, or `"rejected:<tag>"` with `runs = 0`). A trial index identifies its path: `project_stochastic(plan, seed, trial)` reproduces it |
 | `analyze(plan, projection) -> planner.core.Metrics` | works | key metrics; `success` = retirement age reached and no shortfall in any year; `retirement_spending_cents` = Σ `spending_target_cents` over every non-`Accumulation` row; `retirement_age` = `context.retirement_age` (for `SwrTarget`: the age retirement actually began, or `end_age + 1` when never triggered) — see `docs/methodology.md` §2.5 |
 | `plan_months(plan) -> u64` | works | number of simulated months (0 if the plan starts at/after life expectancy) |
 | Roth conversions (FR-079) & limit breaches (FR-027/137) | works | `Plan.roth_conversions` executed at year-end settlement (US only, `bcc843b`); `YearRow.limit_breaches` filled per statutory group (`87c30fd`); US Social Security paid from `Member.ss_*` via `planner.us.benefit_cents` |
@@ -851,7 +856,7 @@ commit `325d810`) and `planner.core.minimal_plan()`; `planner.core.templates()` 
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace (311 picked, **311 passed, 0 failed, 0 skipped** at `e1d7e94`).
+  the whole workspace (315 picked, **315 passed, 0 failed, 0 skipped** at `98bb41a`).
   `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
   `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests
   and return-scenario tests) + `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`,
