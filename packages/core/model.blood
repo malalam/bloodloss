@@ -362,10 +362,10 @@ pub struct MarketAssumptions {
 
 @derive(Copy, Eq, Show, std.Json)
 pub struct TaxSettings {
-    /// US: filing status of the federal return. Canada: `.Single` is one taxpayer and
-    /// `.MarriedFilingJointly` selects the "taxed as a couple" even-split approximation
-    /// (FR-116: household income halved, each half taxed as a single filer, total = 2 x tax;
-    /// OAS means-test income halved); HeadOfHousehold is treated as Single for Canada.
+    /// US: filing status of the federal return (Single / MarriedFilingJointly / HeadOfHousehold).
+    /// Canada: ignored for the couple choice — use `income_splitting` (FR-116 even split:
+    /// household income halved, each half taxed as a single filer, total = 2 x tax; OAS
+    /// means-test income halved). HeadOfHousehold is treated as Single for Canada.
     pub filing_status: FilingStatus = .Single,
     /// Flat placeholder state rate on ordinary income; full state modules are a later slice.
     /// Ignored for Canada (the province comes from `members[0].province`).
