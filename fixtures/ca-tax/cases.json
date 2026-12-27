@@ -1,0 +1,53 @@
+{
+  "fixture": "ca-tax",
+  "rules_id": "ca-2026.v1",
+  "source": "Federal brackets/rates 2026 (14% to $58,523; 20.5% to $117,045; 26% to $181,440; 29% to $258,482; 33% above) and federal BPA $16,452 (14% credit): CRA Current year tax rates 2026 / T4032 Chart 1. Provincial: CRA T4032 Section A Jan 2026 (Ontario 5.05/9.15/11.16/12.16/13.16%, BPA $12,989; Alberta 8/10/12/13/14/15%, BPA $22,769; Quebec 14/19/24/25.75%, BPA $18,952, federal abatement 16.5% ITA s.120(2)); Ontario surtax 20% over $5,818 + 36% over $7,446 and Ontario health premium schedule: T4032ON Jan 2026. CPP max at 65 $18,091.80, -0.6%/mo early (60), +0.7%/mo late (70): ESDC. OAS max at 65 $9,150, +0.6%/mo to 70, +10% from 75: ESDC. OAS recovery tax 15% of prior-year income over $93,454 capped at OAS: ITA s.180.2, ESDC. RRIF prescribed factors: CRA Chart of prescribed factors / Income Tax Regulations s.7308 (1/(90-age) <=70; 5.28% at 71 ... 20.00% at 95+; first minimum at 72). Limits: CRA 2026 RRSP $33,810, TFSA $7,000, FHSA $8,000.",
+  "cases": {
+    "federal_2026_100k_net_alberta": {
+      "facts": {"province": "Alberta", "other_ordinary_income_cents": 10000000, "inflation_index": 1.0},
+      "expect": {"federal_bpa_cents": 1645200, "federal_tax_cents": 1439273, "provincial_tax_cents": 695448, "total_tax_cents": 2134721, "marginal_rate": 0.305},
+      "arithmetic": "Federal: 58,523 x 14% = 8,193.22; (100,000-58,523)=41,477 x 20.5% = 8,502.785 -> 16,696.005 -> 1,669,601c (rounded at the bracket total); BPA credit 14% x 16,452 = 2,303.28 = 230,328c; federal = 1,439,273c. Alberta: 61,200 x 8% = 4,896 + 38,800 x 10% = 3,880 -> 877,600c; credit 8% x 22,769 = 1,821.52 = 182,152c; provincial 695,448c. Total 2,134,721c. Marginal 20.5% + 10% = 30.5%."
+    },
+    "ontario_2026_100k_surtax_tier1": {
+      "facts": {"province": "Ontario", "other_ordinary_income_cents": 10000000, "inflation_index": 1.0},
+      "expect": {"provincial_basic_tax_cents": 694047, "provincial_bpa_credit_cents": 65594, "provincial_surtax_cents": 9331, "provincial_health_premium_cents": 75000, "provincial_reduction_cents": 0, "provincial_tax_cents": 712784, "total_tax_cents": 2152057, "marginal_rate": 0.2965},
+      "arithmetic": "Ontario basic: 53,891 x 5.05% = 2,721.4955 + 46,109 x 9.15% = 4,218.9735 -> 694,047c; credit 5.05% x 12,989 = 655.94 -> 65,594c; after credit 628,453c. Surtax: 628,453 > 581,800 and <= 744,600 -> 20% x (628,453-581,800=46,653) = 9,330.6 -> 9,331c. Health premium: taxable 100,000 in (72,000, 200,000] -> 600 + 25% x 28,000 = 7,000 -> capped at 750 = 75,000c. Tax reduction: before-reduction tax 637,784 > 600 (twice $300) -> 0. Provincial 637,784 + 75,000 = 712,784c. Federal 1,439,273c. Total 2,152,057c; marginal 20.5% + 9.15% = 29.65%."
+    },
+    "ontario_2026_150k_surtax_tier2": {
+      "facts": {"province": "Ontario", "other_ordinary_income_cents": 15000000, "inflation_index": 1.0},
+      "expect": {"provincial_basic_tax_cents": 1236399, "provincial_surtax_cents": 271235, "provincial_health_premium_cents": 75000, "provincial_tax_cents": 1517040, "federal_tax_cents": 2645525, "total_tax_cents": 4162565, "marginal_rate": 0.3716},
+      "arithmetic": "Ontario basic: 53,891 x 5.05% = 2,721.4955 + 53,894 x 9.15% = 4,931.301 + 42,215 x 11.16% = 4,711.194 -> 1,236,399c; after BPA credit 65,594 -> 1,170,805c. Surtax: 20% x (1,170,805-581,800=589,005) = 117,801 + 36% x (1,170,805-744,600=426,205) = 153,433.8 -> 271,235c. Health premium 75,000c. Provincial 1,517,040c. Federal: 58,523 x 14% = 8,193.22 + 58,522 x 20.5% = 11,997.01 + 32,955 x 26% = 8,568.30 -> 2,875,853c; minus BPA credit 230,328 -> 2,645,525c. Total 4,162,565c; marginal 26% + 11.16% = 37.16%."
+    },
+    "quebec_2026_100k_abatement": {
+      "facts": {"province": "Quebec", "other_ordinary_income_cents": 10000000, "inflation_index": 1.0},
+      "expect": {"federal_tax_cents": 1201793, "quebec_abatement_cents": 237480, "provincial_tax_cents": 1362947, "total_tax_cents": 2564740, "marginal_rate": 0.361175},
+      "arithmetic": "Federal before abatement 1,439,273c; abatement 16.5% x 1,439,273 = 237,480.045 -> 237,480c; federal 1,201,793c. Quebec basic: 54,345 x 14% = 7,608.30 + 45,655 x 19% = 8,674.45 -> 1,628,275c; credit 14% x 18,952 = 2,653.28 -> 265,328c; provincial 1,362,947c. Total 2,564,740c; marginal 20.5% x (1-0.165) + 19% = 17.1175% + 19% = 36.1175%."
+    },
+    "couple_even_split_200k_ontario": {
+      "facts": {"province": "Ontario", "couple_split": true, "other_ordinary_income_cents": 20000000, "inflation_index": 1.0},
+      "expect": {"federal_tax_cents": 2878546, "provincial_tax_cents": 1425568, "total_tax_cents": 4304114},
+      "arithmetic": "FR-116 even split: half of household income (100,000) taxed as a single filer -> single total 2,152,057c (see ontario_2026_100k); household = 2 x 2,152,057 = 4,304,114c (federal 2 x 1,439,273 = 2,878,546; provincial 2 x 712,784 = 1,425,568)."
+    },
+    "cpp_early_late": {
+      "expect": {"age60": 1157875, "age62": 1418397, "age65": 1809180, "age70": 2569036, "clamp_below_60": 1157875, "clamp_above_70": 2569036},
+      "arithmetic": "Max at 65 = 1,809,180c. 60: -36% (72 mo x 0.6%) -> 1,809,180 x 0.64 = 1,157,875.2 -> 1,157,875c. 62: -21.6% (36 mo) -> x 0.784 = 1,418,397.12 -> 1,418,397c. 70: +42% (60 mo x 0.7%) -> x 1.42 = 2,569,035.6 -> 2,569,036c. Claim ages below 60 / above 70 clamp to 60 / 70."
+    },
+    "oas_deferral_and_75": {
+      "expect": {"age65_at65": 915000, "defer_to_70": 1244400, "age75": 1006500, "defer_to_70_age75": 1368840, "claim67": 1046760},
+      "arithmetic": "Max at 65 = 915,000c. Deferral +0.6%/mo -> 70: x 1.36 = 1,244,400c. 75+ increase +10%: 915,000 x 1.10 = 1,006,500c; deferred to 70 and age 75+ -> 915,000 x 1.36 x 1.10 = 1,368,840c. Claim at 67: 24 mo x 0.6% = +14.4% -> 1,046,760c."
+    },
+    "oas_clawback": {
+      "threshold_cents": 9345400,
+      "expect": {"below_threshold": 0, "at_threshold": 0, "over_by_10000": 150000, "capped_at_oas": 915000},
+      "arithmetic": "ITA s.180.2: 15% of prior-year income above $93,454, capped at OAS received ($9,150 = 915,000c). prior income 9,000,000c -> 0. Exactly 9,345,400c -> 0. 10,345,400c -> 15% x 1,000,000 = 150,000c. 20,000,000c -> 15% x 10,654,600 = 1,598,190c -> capped at 915,000c."
+    },
+    "rrif_minimums": {
+      "expect": {"age70": 500000, "age71": 528000, "age72": 540000, "age75": 582000, "age80": 682000, "age95": 2000000, "start_age": 72, "divisor_below_72": 0.0},
+      "arithmetic": "Balance 10,000,000c ($100,000): age 70 -> 1/(90-70) = 5.00% -> 500,000c; 71 -> 5.28% -> 528,000c; 72 -> 5.40% -> 540,000c; 75 -> 5.82% -> 582,000c; 80 -> 6.82% -> 682,000c; 95 -> 20.00% -> 2,000,000c. First minimum at age 72 (plans convert at 71); rmd_divisor is 0 below 72."
+    },
+    "limits_and_penalties": {
+      "expect": {"rrsp_2026": 3381000, "tfsa_2026": 700000, "fhsa_2026": 800000, "early_penalty_rrsp": 0.0, "early_penalty_tfsa": 0.0},
+      "arithmetic": "CRA 2026: RRSP dollar limit $33,810 = 3,381,000c; TFSA $7,000 = 700,000c; FHSA annual $8,000 = 800,000c (lifetime $40,000). Canada has no early-withdrawal additional tax: early_penalty_rate is 0.0 for every kind and age."
+    }
+  }
+}

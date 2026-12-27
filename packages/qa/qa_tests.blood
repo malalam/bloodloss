@@ -40,6 +40,10 @@ test "fixtures: every fixture has a valid plan.json and a parseable expected.jso
         let cases = std.sys.Fs.read_text("fixtures/ss-taxation/cases.json")?
         assert cases.contains("\"fixture\": \"ss-taxation\"")
         assert cases.contains("\"rules_id\": \"us-federal-2026.v1\"")
+        // and the Canadian tax-rule fixture
+        let ca_cases = std.sys.Fs.read_text("fixtures/ca-tax/cases.json")?
+        assert ca_cases.contains("\"fixture\": \"ca-tax\"")
+        assert ca_cases.contains("\"rules_id\": \"ca-2026.v1\"")
     }
 }
 
@@ -165,6 +169,131 @@ test "oracle: early-withdrawal penalty rates and RMD table spot checks" {
     assert planner.us.rmd_start_age(1960) == 75
     // $200,000 at 75: 200,000 / 24.6 = 8,130.081 -> 8,130.08 = 813,008c
     assert planner.us.rmd_cents(20_000_000, 75) == 813_008
+}
+
+
+// ───────────────────────────── Canada (planner.ca) rule oracles ─────────────────────────────
+// Hand-computed from the CRA 2026 tables / ESDC benefit rules; the arithmetic and sources for
+// every case are in fixtures/ca-tax/cases.json.
+
+priv fn ca_facts(province: planner.ca.Province, income_cents: i64) -> planner.ca.TaxFacts {
+    planner.ca.TaxFacts { year: 2026, province: province, other_ordinary_income_cents: income_cents, inflation_index: 1.0 }
+}
+
+test "fixture ca-tax: 2026 federal bracket and BPA credit (Alberta, net $100,000)" {
+    let r = planner.ca.settle(ca_facts(.Alberta, 10_000_000))
+    assert r.federal_bpa_cents == 1_645_200
+    // 58,523 x 14% + 41,477 x 20.5% = 16,696.005 -> 1,669,601c; minus 14% x 16,452 = 230,328c
+    assert r.federal_tax_cents == 1_439_273
+    // Alberta 8% to 61,200 then 10%: 877,600c minus 8% x 22,769 = 182,152c
+    assert r.provincial_tax_cents == 695_448
+    assert r.total_tax_cents == 2_134_721
+    assert r.marginal_rate > 0.30499 && r.marginal_rate < 0.30501
+    // taxable income = net income here (only ordinary income, no deductions)
+    assert r.net_income_cents == 10_000_000 && r.taxable_income_cents == 10_000_000
+}
+
+test "fixture ca-tax: Ontario surtax tiers and health premium" {
+    let r = planner.ca.settle(ca_facts(.Ontario, 10_000_000))
+    assert r.provincial_basic_tax_cents == 694_047
+    assert r.provincial_bpa_credit_cents == 65_594
+    assert r.provincial_surtax_cents == 9_331        // 20% x (628,453 - 581,800)
+    assert r.provincial_health_premium_cents == 75_000
+    assert r.provincial_reduction_cents == 0
+    assert r.provincial_tax_cents == 712_784
+    assert r.total_tax_cents == 2_152_057
+    assert r.marginal_rate > 0.29649 && r.marginal_rate < 0.29651
+    // $150,000 reaches the 36% surtax tier and the 26% federal bracket
+    let h = planner.ca.settle(ca_facts(.Ontario, 15_000_000))
+    assert h.provincial_basic_tax_cents == 1_236_399
+    assert h.provincial_surtax_cents == 271_235
+    assert h.provincial_tax_cents == 1_517_040
+    assert h.federal_tax_cents == 2_645_525
+    assert h.total_tax_cents == 4_162_565
+    assert h.marginal_rate > 0.37159 && h.marginal_rate < 0.37161
+}
+
+test "fixture ca-tax: Quebec 16.5% federal abatement and provincial brackets" {
+    let r = planner.ca.settle(ca_facts(.Quebec, 10_000_000))
+    assert r.quebec_abatement_cents == 237_480
+    assert r.federal_tax_cents == 1_201_793
+    assert r.provincial_tax_cents == 1_362_947
+    assert r.total_tax_cents == 2_564_740
+    assert r.marginal_rate > 0.361174 && r.marginal_rate < 0.361176
+    // outside Quebec there is no abatement
+    let ab = planner.ca.settle(ca_facts(.Alberta, 10_000_000))
+    assert ab.quebec_abatement_cents == 0
+}
+
+test "fixture ca-tax: couple even split = twice the tax on half the household income (FR-116)" {
+    let single = planner.ca.settle(ca_facts(.Ontario, 10_000_000))
+    let couple = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, couple_split: true, other_ordinary_income_cents: 20_000_000, inflation_index: 1.0 })
+    assert couple.federal_tax_cents == 2 * single.federal_tax_cents
+    assert couple.provincial_tax_cents == 2 * single.provincial_tax_cents
+    assert couple.total_tax_cents == 4_304_114
+}
+
+test "fixture ca-tax: CPP early reduction and late enhancement with clamping" {
+    assert planner.ca.cpp_benefit_cents(1_809_180, 60) == 1_157_875   // -36%
+    assert planner.ca.cpp_benefit_cents(1_809_180, 62) == 1_418_397   // -21.6%
+    assert planner.ca.cpp_benefit_cents(1_809_180, 65) == 1_809_180
+    assert planner.ca.cpp_benefit_cents(1_809_180, 70) == 2_569_036   // +42%
+    assert planner.ca.cpp_benefit_cents(1_809_180, 55) == 1_157_875   // clamps to 60
+    assert planner.ca.cpp_benefit_cents(1_809_180, 75) == 2_569_036   // clamps to 70
+    assert planner.ca.cpp_max_at_65_cents(1.0) == 1_809_180
+}
+
+test "fixture ca-tax: OAS deferral, the 75+ increase and the recovery tax (clawback)" {
+    assert planner.ca.oas_max_at_65_cents(1.0) == 915_000
+    assert planner.ca.oas_benefit_cents(915_000, 65, 65) == 915_000
+    assert planner.ca.oas_benefit_cents(915_000, 65, 75) == 1_006_500   // +10% from 75
+    assert planner.ca.oas_benefit_cents(915_000, 70, 65) == 1_244_400   // +36% at 70
+    assert planner.ca.oas_benefit_cents(915_000, 70, 75) == 1_368_840   // 1.36 x 1.10
+    assert planner.ca.oas_benefit_cents(915_000, 67, 67) == 1_046_760
+    // clawback: 15% of prior-year income over $93,454, capped at the OAS received
+    assert planner.ca.oas_recovery_tax_cents(915_000, 9_000_000, 1.0) == 0
+    assert planner.ca.oas_recovery_tax_cents(915_000, 9_345_400, 1.0) == 0
+    assert planner.ca.oas_recovery_tax_cents(915_000, 10_345_400, 1.0) == 150_000
+    assert planner.ca.oas_recovery_tax_cents(915_000, 20_000_000, 1.0) == 915_000
+    // through settle: OAS + CPP are 100% taxable income; the clawback (on the prior-year income)
+    // is reported separately and added to total_tax.
+    //   income 2,724,180; federal basic 14% x 2,724,180 = 381,385 - BPA credit 230,328 = 151,057
+    //   Ontario basic 5.05% x 2,724,180 = 137,571 - 65,594 = 71,977; no surtax; health premium
+    //   min(30,000, 6% x 724,180) = 30,000; tax reduction 0 (twice $300 < 71,977) -> 101,977
+    //   clawback 150,000 -> total 151,057 + 101,977 + 150,000 = 403,034
+    let r = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, oas_cents: 915_000, cpp_cents: 1_809_180, prior_year_income_cents: .Some(10_345_400), inflation_index: 1.0 })
+    assert r.total_income_cents == 2_724_180
+    assert r.federal_tax_cents == 151_057
+    assert r.provincial_tax_cents == 101_977
+    assert r.provincial_health_premium_cents == 30_000
+    assert r.oas_clawback_cents == 150_000
+    assert r.total_tax_cents == 403_034
+}
+
+test "fixture ca-tax: RRIF prescribed minimums and the age-72 first minimum" {
+    assert planner.ca.rrif_minimum_cents(10_000_000, 70) == 500_000    // 1/(90-70) = 5.00%
+    assert planner.ca.rrif_minimum_cents(10_000_000, 71) == 528_000    // 5.28%
+    assert planner.ca.rrif_minimum_cents(10_000_000, 72) == 540_000    // 5.40%
+    assert planner.ca.rrif_minimum_cents(10_000_000, 75) == 582_000
+    assert planner.ca.rrif_minimum_cents(10_000_000, 80) == 682_000
+    assert planner.ca.rrif_minimum_cents(10_000_000, 95) == 2_000_000  // 20.00%
+    assert planner.ca.rmd_start_age(1955) == 72
+    assert planner.ca.rmd_start_age(1960) == 72
+    assert planner.ca.rmd_divisor(71) == 0.0
+    assert planner.ca.rmd_divisor(72) > 18.5185 && planner.ca.rmd_divisor(72) < 18.5186   // 1 / 0.054
+    assert planner.ca.rmd_cents(10_000_000, 72) == 540_000
+    assert planner.ca.rmd_cents(10_000_000, 71) == 0
+}
+
+test "fixture ca-tax: 2026 contribution limits and no early-withdrawal penalty" {
+    assert planner.ca.contribution_limit(.Rrsp, 40, 2026, 1.0) == 3_381_000
+    assert planner.ca.contribution_limit(.EmployerRrsp, 40, 2026, 1.0) == 3_381_000
+    assert planner.ca.contribution_limit(.Tfsa, 40, 2026, 1.0) == 700_000
+    assert planner.ca.contribution_limit(.Fhsa, 40, 2026, 1.0) == 800_000
+    assert planner.ca.contribution_limit(.Traditional401k, 40, 2026, 1.0) == 0
+    assert planner.ca.early_penalty_rate(.Rrsp, 30) == 0.0
+    assert planner.ca.early_penalty_rate(.Rrif, 50) == 0.0
+    assert planner.ca.early_penalty_rate(.Tfsa, 25) == 0.0
 }
 
 // ───────────────────────────── engine acceptance fixtures ─────────────────────────────
