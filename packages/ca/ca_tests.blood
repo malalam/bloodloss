@@ -1,0 +1,457 @@
+/// Tests for planner.ca (Canada federal/provincial rules, tax year 2026 table set).
+/// Expected values hand-computed from the cited sources:
+///   CRA "Current year tax rates and income brackets (2026)", CRA T4032 Section A
+///   (Jan 2026 editions; BC/NL/PE July 2026 revisions), Revenu Quebec 2026 rates and
+///   "Principal Changes for 2026" (BPA $18,952), ITA s.120(2) Quebec abatement,
+///   ITA s.38/111 capital gains, ESDC CPP/OAS payment amounts, CRA "Chart - Prescribed
+///   factors", CRA 2026 RRSP/TFSA/FHSA limits.
+namespace planner.ca_tests
+
+priv fn on(other_ordinary: i64) -> planner.ca.TaxFacts {
+    planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: other_ordinary }
+}
+
+priv fn in_province(p: planner.ca.Province, other_ordinary: i64) -> planner.ca.TaxFacts {
+    planner.ca.TaxFacts { province: p, other_ordinary_income_cents: other_ordinary }
+}
+
+// --- Federal (2026): 14% to 58,523 | 20.5% to 117,045 | 26% to 181,440 | 29% to 258,482 | 33%
+// BPA $16,452 (min $14,829), credit at 14% = $2,303.28.
+
+test "federal bracket boundaries" {
+    // taxable 58,523: 14% = $8,193.22; minus BPA credit 2,303.28 = $5,889.94
+    assert planner.ca.federal_tax_cents(.Ontario, 5_852_300, 5_852_300, 1.0) == 588_994
+    // one dollar into 20.5%: +$0.205 -> $5,889.94 + 0.21 (rounded) = $5,890.15
+    assert planner.ca.federal_tax_cents(.Ontario, 5_852_400, 5_852_400, 1.0) == 589_015
+    // 117,045 -> $17,886.95 ; 117,046 -> $17,887.21
+    assert planner.ca.federal_tax_cents(.Ontario, 11_704_500, 11_704_500, 1.0) == 1_788_695
+    assert planner.ca.federal_tax_cents(.Ontario, 11_704_600, 11_704_600, 1.0) == 1_788_721
+    // 181,440 -> $34,629.65 ; 181,441 -> $34,629.94
+    assert planner.ca.federal_tax_cents(.Ontario, 18_144_000, 18_144_000, 1.0) == 3_462_965
+    assert planner.ca.federal_tax_cents(.Ontario, 18_144_100, 18_144_100, 1.0) == 3_462_994
+    // 258,482 -> $57,199.05 ; 258,483 -> $57,199.38
+    assert planner.ca.federal_tax_cents(.Ontario, 25_848_200, 25_848_200, 1.0) == 5_719_905
+    assert planner.ca.federal_tax_cents(.Ontario, 25_848_300, 25_848_300, 1.0) == 5_719_938
+    // 300,000 -> $70,899.99
+    assert planner.ca.federal_tax_cents(.Ontario, 30_000_000, 30_000_000, 1.0) == 7_089_999
+}
+
+test "federal basic personal amount phase-out" {
+    assert planner.ca.federal_bpa_cents(10_000_000, 1.0) == 1_645_200   // 100k: max $16,452
+    assert planner.ca.federal_bpa_cents(18_144_000, 1.0) == 1_645_200   // at 4th threshold
+    assert planner.ca.federal_bpa_cents(25_848_200, 1.0) == 1_482_900   // at 5th threshold: min $14,829
+    assert planner.ca.federal_bpa_cents(30_000_000, 1.0) == 1_482_900
+    // 200,000: 16,452 - 1,623 x (200,000 - 181,440)/(258,482 - 181,440) = 16,061.04
+    assert planner.ca.federal_bpa_cents(20_000_000, 1.0) == 1_606_104
+}
+
+test "federal marginal brackets" {
+    assert planner.ca.federal_bracket_rate(0, 1.0) == 0.0
+    assert planner.ca.federal_bracket_rate(5_852_300, 1.0) == 0.14
+    assert planner.ca.federal_bracket_rate(5_852_400, 1.0) == 0.205
+    assert planner.ca.federal_bracket_rate(11_704_500, 1.0) == 0.205
+    assert planner.ca.federal_bracket_rate(18_144_000, 1.0) == 0.26
+    assert planner.ca.federal_bracket_rate(18_144_100, 1.0) == 0.29
+    assert planner.ca.federal_bracket_rate(25_848_200, 1.0) == 0.29
+    assert planner.ca.federal_bracket_rate(25_848_300, 1.0) == 0.33
+    assert planner.ca.federal_bracket_rate(30_000_000, 1.0) == 0.33
+}
+
+// --- Ontario: 5.05% to 53,891 | 9.15% to 107,785 | 11.16% to 150,000 | 12.16% to 220,000 |
+// 13.16% above; BPA $12,989 at 5.05%; surtax 20% over $5,818 (+36% over $7,446);
+// health premium by taxable income; tax reduction up to 2 x $300.
+
+test "ontario 50,000 settled" {
+    // Federal: 14% of 50,000 = 7,000 - 2,303.28 = 4,696.72
+    // Ontario: 5.05% of 50,000 = 2,525.00 - 655.94 (5.05% of 12,989) = 1,869.06;
+    // no surtax; health premium $600 (450 + 25% of 2,000 = 950, capped at 600); no reduction
+    // (600 - 1,869.06 < 0)
+    let r = planner.ca.settle(on(5_000_000))
+    assert r.net_income_cents == 5_000_000
+    assert r.taxable_income_cents == 5_000_000
+    assert r.federal_bpa_cents == 1_645_200
+    assert r.federal_tax_cents == 469_672
+    assert r.provincial_basic_tax_cents == 252_500
+    assert r.provincial_bpa_credit_cents == 65_594
+    assert r.provincial_surtax_cents == 0
+    assert r.provincial_health_premium_cents == 60_000
+    assert r.provincial_reduction_cents == 0
+    assert r.provincial_tax_cents == 246_906
+    assert r.total_tax_cents == 716_578
+    assert r.marginal_rate == 0.1905
+    assert (r.effective_rate - 0.1433156).abs() < 1e-9
+    assert r.gross_income_cents == 5_000_000
+    assert r.quebec_abatement_cents == 0
+    assert r.oas_clawback_cents == 0
+}
+
+test "ontario surtax and health premium at 120,000" {
+    // Ontario: 2,721.495 + 4,931.301 + 1,363.194 = 9,015.99; minus 655.94 = 8,360.05
+    // surtax: 20% of 2,542.05 (508.41) + 36% of 914.05 (329.06) = 837.47
+    // health premium $750; reduction nil; provincial total 9,947.52
+    let r = planner.ca.settle(on(12_000_000))
+    assert r.provincial_basic_tax_cents == 901_599
+    assert r.provincial_bpa_credit_cents == 65_594
+    assert r.provincial_surtax_cents == 83_747
+    assert r.provincial_health_premium_cents == 75_000
+    assert r.provincial_reduction_cents == 0
+    assert r.provincial_tax_cents == 994_752
+    assert r.federal_tax_cents == 1_865_525
+    assert r.total_tax_cents == 2_860_277
+    // 120,000 is in the 26% federal bracket and the 11.16% Ontario bracket
+    assert (r.marginal_rate - 0.3716).abs() < 1e-9
+}
+
+test "ontario surtax direct" {
+    assert planner.ca.ontario_surtax_cents(581_800, 1.0) == 0
+    assert planner.ca.ontario_surtax_cents(744_600, 1.0) == 32_560   // 20% of 162,800
+    // 800,000: 20% of 218,200 (43,640) + 36% of 55,400 (19,944) = 63,584
+    assert planner.ca.ontario_surtax_cents(800_000, 1.0) == 63_584
+}
+
+test "ontario health premium schedule" {
+    assert planner.ca.ontario_health_premium_cents(1_500_000) == 0
+    assert planner.ca.ontario_health_premium_cents(2_000_000) == 0
+    assert planner.ca.ontario_health_premium_cents(3_000_000) == 30_000     // 6% of 10,000 = 600 -> cap 300
+    assert planner.ca.ontario_health_premium_cents(3_600_000) == 30_000
+    assert planner.ca.ontario_health_premium_cents(4_000_000) == 45_000     // 300 + 6% of 4,000 = 540 -> cap 450
+    assert planner.ca.ontario_health_premium_cents(4_800_000) == 45_000
+    assert planner.ca.ontario_health_premium_cents(6_000_000) == 60_000     // 450 + 25% of 12,000 -> cap 600
+    assert planner.ca.ontario_health_premium_cents(7_200_000) == 60_000
+    assert planner.ca.ontario_health_premium_cents(10_000_000) == 75_000    // cap 750
+    assert planner.ca.ontario_health_premium_cents(20_000_000) == 75_000
+    assert planner.ca.ontario_health_premium_cents(20_060_000) == 90_000    // 750 + 25% of 600 = 900
+    assert planner.ca.ontario_health_premium_cents(30_000_000) == 90_000    // cap 900
+}
+
+test "ontario tax reduction and non-refundable credits at low income" {
+    // taxable 15,000: federal 14% = 2,100 < BPA credit 2,303.28 -> 0
+    // Ontario basic 757.50 - 655.94 = 101.56; reduction = lesser of 101.56 and 600 - 101.56 -> 101.56
+    let r = planner.ca.settle(on(1_500_000))
+    assert r.federal_tax_cents == 0
+    assert r.provincial_basic_tax_cents == 75_750
+    assert r.provincial_bpa_credit_cents == 65_594
+    assert r.provincial_reduction_cents == 10_156
+    assert r.provincial_tax_cents == 0
+    assert r.total_tax_cents == 0
+    assert r.marginal_rate == 0.1905
+}
+
+// --- All 13 provincial/territorial tables at $100,000 (2026) -----------------------------
+
+test "province tables at 100,000" {
+    assert planner.ca.settle(in_province(.Alberta, 10_000_000)).provincial_tax_cents == 695_448
+    assert planner.ca.settle(in_province(.BritishColumbia, 10_000_000)).provincial_tax_cents == 590_228
+    assert planner.ca.settle(in_province(.Manitoba, 10_000_000)).provincial_tax_cents == 1_011_826
+    assert planner.ca.settle(in_province(.NewBrunswick, 10_000_000)).provincial_tax_cents == 1_030_826
+    assert planner.ca.settle(in_province(.NewfoundlandAndLabrador, 10_000_000)).provincial_tax_cents == 1_090_789
+    assert planner.ca.settle(in_province(.NorthwestTerritories, 10_000_000)).provincial_tax_cents == 609_524
+    assert planner.ca.settle(in_province(.NovaScotia, 10_000_000)).provincial_tax_cents == 1_266_708
+    assert planner.ca.settle(in_province(.Nunavut, 10_000_000)).provincial_tax_cents == 453_961
+    assert planner.ca.settle(in_province(.Ontario, 10_000_000)).provincial_tax_cents == 712_784
+    assert planner.ca.settle(in_province(.PrinceEdwardIsland, 10_000_000)).provincial_tax_cents == 1_176_789
+    assert planner.ca.settle(in_province(.Saskatchewan, 10_000_000)).provincial_tax_cents == 926_935
+    assert planner.ca.settle(in_province(.Yukon, 10_000_000)).provincial_tax_cents == 642_547
+}
+
+test "combined marginal rates at 100,000" {
+    // 100,000 sits in the 20.5% federal bracket (26% in Quebec less 16.5% abatement)
+    assert (planner.ca.combined_marginal_rate(.Alberta, 10_000_000, 1.0) - 0.305).abs() < 1e-9
+    assert (planner.ca.combined_marginal_rate(.BritishColumbia, 10_000_000, 1.0) - 0.282).abs() < 1e-9
+    assert (planner.ca.combined_marginal_rate(.Manitoba, 10_000_000, 1.0) - 0.3325).abs() < 1e-9
+    assert (planner.ca.combined_marginal_rate(.NewBrunswick, 10_000_000, 1.0) - 0.345).abs() < 1e-9
+    assert (planner.ca.combined_marginal_rate(.NewfoundlandAndLabrador, 10_000_000, 1.0) - 0.363).abs() < 1e-9
+    assert (planner.ca.combined_marginal_rate(.NorthwestTerritories, 10_000_000, 1.0) - 0.291).abs() < 1e-9
+    assert (planner.ca.combined_marginal_rate(.NovaScotia, 10_000_000, 1.0) - 0.38).abs() < 1e-9
+    assert (planner.ca.combined_marginal_rate(.Nunavut, 10_000_000, 1.0) - 0.275).abs() < 1e-9
+    assert (planner.ca.combined_marginal_rate(.Ontario, 10_000_000, 1.0) - 0.2965).abs() < 1e-9
+    assert (planner.ca.combined_marginal_rate(.PrinceEdwardIsland, 10_000_000, 1.0) - 0.371).abs() < 1e-9
+    assert (planner.ca.combined_marginal_rate(.Saskatchewan, 10_000_000, 1.0) - 0.33).abs() < 1e-9
+    assert (planner.ca.combined_marginal_rate(.Yukon, 10_000_000, 1.0) - 0.295).abs() < 1e-9
+    // Quebec: 20.5% x (1 - 0.165) + 19% = 17.1175% + 19% = 36.1175%
+    assert (planner.ca.combined_marginal_rate(.Quebec, 10_000_000, 1.0) - 0.361175).abs() < 1e-9
+}
+
+// --- Quebec: 14% to 54,345 | 19% to 108,680 | 24% to 132,245 | 25.75%; BPA $18,952;
+// federal abatement 16.5% of federal tax payable (ITA s.120(2)).
+
+test "quebec abatement and provincial tax" {
+    // Federal: 8,193.22 + 20.5% of 41,477 (8,502.785) = 16,696.005 -> 16,696.01
+    // minus BPA credit 2,303.28 = 14,392.73; abatement 16.5% = 2,374.80 -> 12,017.93
+    // Quebec: 14% of 54,345 (7,608.30) + 19% of 45,655 (8,674.45) = 16,282.75
+    // minus 14% of 18,952 (2,653.28) = 13,629.47
+    let r = planner.ca.settle(in_province(.Quebec, 10_000_000))
+    assert r.federal_tax_cents == 1_201_793
+    assert r.quebec_abatement_cents == 237_480
+    assert r.provincial_basic_tax_cents == 1_628_275
+    assert r.provincial_bpa_credit_cents == 265_328
+    assert r.provincial_tax_cents == 1_362_947
+    assert r.total_tax_cents == 2_564_740
+    assert r.marginal_rate == 0.361175
+    // outside Quebec there is no abatement
+    let o = planner.ca.settle(on(10_000_000))
+    assert o.quebec_abatement_cents == 0
+    assert o.federal_tax_cents == 1_439_273
+}
+
+// --- British Columbia tax reduction (2026: $690 max, 3.56% phase-out over $25,570) --------
+
+test "british columbia tax reduction" {
+    // 30,000: basic 5.6% = 1,680.00 - 740.10 (5.6% of 13,216) = 939.90
+    // reduction: 690 - 3.56% of 4,430 (157.71) = 532.29 -> tax 407.61
+    let r = planner.ca.settle(in_province(.BritishColumbia, 3_000_000))
+    assert r.provincial_basic_tax_cents == 168_000
+    assert r.provincial_bpa_credit_cents == 74_010
+    assert r.provincial_reduction_cents == 53_229
+    assert r.provincial_tax_cents == 40_761
+    assert r.federal_tax_cents == 189_672
+    assert r.total_tax_cents == 230_433
+    assert r.marginal_rate == 0.196
+
+    assert planner.ca.bc_tax_reduction_cents(2_557_000, 100_000, 1.0) == 69_000
+    assert planner.ca.bc_tax_reduction_cents(4_495_200, 100_000, 1.0) == 0       // nil at $44,952
+    assert planner.ca.bc_tax_reduction_cents(3_000_000, 0, 1.0) == 0            // capped at tax paid
+}
+
+// --- Capital gains: 50% inclusion; losses carry forward against gains only ----------------
+
+test "capital gains inclusion and loss carryover" {
+    // capital gains 10,000: 50% = 5,000 included; total income 5,000; ON: federal 0 (credit)
+    let a = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, realized_capital_gains_cents: 1_000_000 })
+    assert a.taxable_capital_gains_cents == 500_000
+    assert a.total_income_cents == 500_000
+    assert a.capital_loss_carryover_out_cents == 0
+
+    // loss 7,000: nothing included; 7,000 carried forward
+    let b = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, realized_capital_gains_cents: -700_000 })
+    assert b.taxable_capital_gains_cents == 0
+    assert b.total_income_cents == 0
+    assert b.capital_loss_carryover_out_cents == 700_000
+
+    // gains 10,000 with 4,000 carryover -> net 6,000 -> 3,000 included
+    let c = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, realized_capital_gains_cents: 1_000_000, capital_loss_carryover_in_cents: 400_000 })
+    assert c.taxable_capital_gains_cents == 300_000
+    assert c.capital_loss_carryover_out_cents == 0
+
+    // gains 2,000 with 5,000 carryover -> net loss 3,000 carried forward
+    let d = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, realized_capital_gains_cents: 200_000, capital_loss_carryover_in_cents: 500_000 })
+    assert d.taxable_capital_gains_cents == 0
+    assert d.capital_loss_carryover_out_cents == 300_000
+
+    // 50,000 ordinary + 20,000 gains: 10,000 taxable inclusion -> total income 60,000
+    // total tax 9,417.26 (same as 60,000 ordinary)
+    let e = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: 5_000_000, realized_capital_gains_cents: 2_000_000 })
+    assert e.total_income_cents == 6_000_000
+    assert e.taxable_income_cents == 6_000_000
+    assert e.total_tax_cents == 941_726
+    assert e.provincial_tax_cents == 322_453
+    assert e.gross_income_cents == 7_000_000
+    assert (e.effective_rate - 0.1345322857).abs() < 1e-9
+}
+
+// --- RRSP deduction, withholding and net tax due ------------------------------------------
+
+test "rrsp deferral reduces taxable income" {
+    // wages 80,000, RRSP deferral 20,000: total income 80,000, net/taxable 60,000
+    let r = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, wages_cents: 8_000_000, pre_tax_deferrals_cents: 2_000_000 })
+    assert r.total_income_cents == 8_000_000
+    assert r.net_income_cents == 6_000_000
+    assert r.taxable_income_cents == 6_000_000
+    assert r.total_tax_cents == 941_726
+
+    // withholding credited: net due = total - withholding
+    let w = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: 5_000_000, withholding_cents: 500_000 })
+    assert w.total_tax_cents == 716_578
+    assert w.withholding_cents == 500_000
+    assert w.net_tax_due_cents == 216_578
+
+    // deferral cannot drive income below zero
+    let z = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, wages_cents: 1_000_000, pre_tax_deferrals_cents: 3_000_000 })
+    assert z.net_income_cents == 0
+    assert z.total_tax_cents == 0
+}
+
+// --- Even-split couple mode (FR-116): 2 x tax on half the household income ---------------
+
+test "couple split even split approximation" {
+    // 150,000 household -> 75,000 each: single at 75,000 = federal 9,267.73 + Ontario 4,747.03
+    // = 14,014.76; household = 28,029.52
+    let single_half = planner.ca.settle(on(7_500_000))
+    assert single_half.federal_tax_cents == 926_773
+    assert single_half.provincial_tax_cents == 474_703
+    assert single_half.total_tax_cents == 1_401_476
+
+    let couple = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: 15_000_000, couple_split: true })
+    assert couple.total_tax_cents == 2_802_952
+    assert couple.taxable_income_cents == 15_000_000
+    assert couple.federal_tax_cents == 1_853_546
+    assert couple.provincial_tax_cents == 949_406
+    assert couple.marginal_rate == 0.2965
+    assert couple.gross_income_cents == 15_000_000
+    // single filer on the same 150,000 pays more (progressivity)
+    let single = planner.ca.settle(on(15_000_000))
+    assert single.total_tax_cents == 4_162_565
+    assert couple.total_tax_cents < single.total_tax_cents
+}
+
+// --- Indexing -----------------------------------------------------------------------------
+
+test "indexing of brackets, credits and thresholds" {
+    // ON 100,000 at inflation_index 1.1:
+    // federal thresholds: 64,375 / 128,750; BPA 16,452 x 1.1 = 18,097 (1,809,700 cents)
+    // federal: 14% of 64,375 (9,012.50) + 20.5% of 35,625 (7,303.125) = 16,315.625 -> 16,315.63
+    // minus 14% of 18,097 (2,533.58) = 13,782.05
+    // Ontario: thresholds 59,280 / 118,564; basic 2,993.64 + 9.15% of 40,720 (3,725.88) = 6,719.52
+    // BPA 12,989 x 1.1 = 14,288 -> credit 721.54; after credit 5,997.98; no surtax; OHP 750
+    let r = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: 10_000_000, inflation_index: 1.1 })
+    assert r.federal_bpa_cents == 1_809_700
+    assert r.federal_tax_cents == 1_378_205
+    assert r.provincial_basic_tax_cents == 671_952
+    assert r.provincial_bpa_credit_cents == 72_154
+    assert r.provincial_surtax_cents == 0
+    assert r.provincial_health_premium_cents == 75_000
+    assert r.provincial_tax_cents == 674_798
+    assert r.total_tax_cents == 2_053_003
+    assert r.marginal_rate == 0.2965
+
+    // non-positive index falls back to 1.0
+    let z = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: 10_000_000, inflation_index: 0.0 })
+    assert z.total_tax_cents == 2_152_057
+}
+
+// --- CPP (ESDC: max at 65 Jan 2026 $1,507.65/month; -0.6%/mo before 65, +0.7%/mo after) ---
+
+test "cpp benefit adjustments" {
+    assert planner.ca.cpp_max_at_65_cents(1.0) == 1_809_180     // 18,091.80
+    // claim 60: 1 - 36% = 64% -> 11,578.752 -> 11,578.75
+    assert planner.ca.cpp_benefit_cents(1_809_180, 60) == 1_157_875
+    // claim 62: 1 - 0.6% x 36 months = 78.4% -> 14,183.9712 -> 14,183.97
+    assert planner.ca.cpp_benefit_cents(1_809_180, 62) == 1_418_397
+    // claim 65: unchanged
+    assert planner.ca.cpp_benefit_cents(1_809_180, 65) == 1_809_180
+    // claim 70: 1 + 0.7% x 60 months = 142% -> 25,690.356 -> 25,690.36
+    assert planner.ca.cpp_benefit_cents(1_809_180, 70) == 2_569_036
+    // claiming ages clamp to 60..70
+    assert planner.ca.cpp_benefit_cents(1_809_180, 55) == 1_157_875
+    assert planner.ca.cpp_benefit_cents(1_809_180, 75) == 2_569_036
+}
+
+// --- OAS (ESDC: $762.50/month at 65-74, $838.75 at 75+; +0.6%/mo deferral 65-70;
+//     recovery tax 15% over $93,454 of prior-year income, capped at OAS) -------------------
+
+test "oas benefit and 10 percent senior increase" {
+    assert planner.ca.oas_max_at_65_cents(1.0) == 915_000        // 762.50 x 12
+    assert planner.ca.oas_benefit_cents(915_000, 65, 65) == 915_000
+    assert planner.ca.oas_benefit_cents(915_000, 65, 74) == 915_000
+    // age 75+: +10% -> 838.75/month = 10,065.00
+    assert planner.ca.oas_benefit_cents(915_000, 65, 75) == 1_006_500
+    // deferred to 70: 1 + 0.6% x 60 = 136% -> 12,444.00; at 76: x 1.10 -> 13,688.40
+    assert planner.ca.oas_benefit_cents(915_000, 70, 70) == 1_244_400
+    assert planner.ca.oas_benefit_cents(915_000, 70, 76) == 1_368_840
+    assert planner.ca.oas_benefit_cents(915_000, 60, 65) == 915_000   // claim age clamps to 65
+}
+
+test "oas recovery tax" {
+    // prior-year income 100,000: 15% of (100,000 - 93,454) = 981.90
+    assert planner.ca.oas_recovery_tax_cents(915_000, 10_000_000, 1.0) == 98_190
+    // at the threshold exactly: 0
+    assert planner.ca.oas_recovery_tax_cents(915_000, 9_345_400, 1.0) == 0
+    // huge income: 15% of 106,546 = 15,981.90 capped at OAS 9,150
+    assert planner.ca.oas_recovery_tax_cents(915_000, 20_000_000, 1.0) == 915_000
+    // threshold indexed: 93,454 x 1.1 = 102,799; income 110,000 -> 15% of 7,201 = 1,080.15
+    assert planner.ca.oas_recovery_tax_cents(915_000, 11_000_000, 1.1) == 108_015
+
+    // settle: prior-year income supplied by the engine
+    let a = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: 9_000_000, oas_cents: 915_000, prior_year_income_cents: .Some(10_000_000) })
+    assert a.oas_clawback_cents == 98_190
+    assert a.total_tax_cents == a.federal_tax_cents + a.provincial_tax_cents + 98_190
+
+    // fallback without prior-year income: current-year net income 99,150
+    // 15% of (99,150 - 93,454 = 5,696) = 854.40
+    let b = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario, other_ordinary_income_cents: 9_000_000, oas_cents: 915_000 })
+    assert b.net_income_cents == 9_915_000
+    assert b.oas_clawback_cents == 85_440
+    assert b.total_tax_cents == b.federal_tax_cents + b.provincial_tax_cents + 85_440
+}
+
+// --- RRIF/LIRA/LIF prescribed factors (CRA "Chart - Prescribed factors") ------------------
+
+test "rrif prescribed factors" {
+    // age 70 or younger: 1 / (90 - age)
+    assert planner.ca.rrif_minimum_factor(65) == 0.04
+    assert planner.ca.rrif_minimum_factor(70) == 0.05
+    assert planner.ca.rrif_minimum_factor(71) == 0.0528
+    assert planner.ca.rrif_minimum_factor(72) == 0.0540
+    assert planner.ca.rrif_minimum_factor(75) == 0.0582
+    assert planner.ca.rrif_minimum_factor(80) == 0.0682
+    assert planner.ca.rrif_minimum_factor(85) == 0.0851
+    assert planner.ca.rrif_minimum_factor(90) == 0.1192
+    assert planner.ca.rrif_minimum_factor(94) == 0.1879
+    assert planner.ca.rrif_minimum_factor(95) == 0.20
+    assert planner.ca.rrif_minimum_factor(100) == 0.20
+}
+
+test "rrif minimum amounts and rmd interface" {
+    // $1,000,000 balance (100,000,000 cents)
+    assert planner.ca.rrif_minimum_cents(100_000_000, 65) == 4_000_000   // 4.00%
+    assert planner.ca.rrif_minimum_cents(100_000_000, 71) == 5_280_000   // 5.28%
+    assert planner.ca.rrif_minimum_cents(100_000_000, 72) == 5_400_000   // 5.40%
+    assert planner.ca.rrif_minimum_cents(100_000_000, 90) == 11_920_000  // 11.92%
+    assert planner.ca.rrif_minimum_cents(100_000_000, 95) == 20_000_000  // 20.00%
+
+    // rmd interface mirrors planner.us: divisor = 1/factor from age 72; 0 below 72
+    assert planner.ca.rmd_start_age(1960) == 72
+    assert planner.ca.rmd_start_age(1985) == 72
+    assert planner.ca.rmd_divisor(71) == 0.0
+    assert (planner.ca.rmd_divisor(72) - 18.5185185185).abs() < 1e-6
+    assert planner.ca.rmd_divisor(95) == 5.0
+    assert planner.ca.rmd_cents(100_000_000, 71) == 0
+    assert planner.ca.rmd_cents(100_000_000, 72) == 5_400_000
+    assert planner.ca.rmd_cents(100_000_000, 95) == 20_000_000
+}
+
+// --- Contribution limits (CRA 2026 limits; FHSA statutory) -------------------------------
+
+test "contribution limits rrsp tfsa fhsa" {
+    let rrsp = planner.core.AccountKind.Rrsp
+    let tfsa = planner.core.AccountKind.Tfsa
+    let fhsa = planner.core.AccountKind.Fhsa
+    assert planner.ca.contribution_limit(rrsp, 40, 2026, 1.0) == 3_381_000       // $33,810
+    assert planner.ca.contribution_limit(.EmployerRrsp, 50, 2026, 1.0) == 3_381_000
+    assert planner.ca.contribution_limit(tfsa, 40, 2026, 1.0) == 700_000         // $7,000
+    assert planner.ca.contribution_limit(fhsa, 30, 2026, 1.0) == 800_000         // $8,000
+    assert planner.ca.contribution_limit(.Rrif, 72, 2026, 1.0) == 0
+    assert planner.ca.contribution_limit(.Lira, 50, 2026, 1.0) == 0
+    assert planner.ca.contribution_limit(.Lif, 65, 2026, 1.0) == 0
+    assert planner.ca.contribution_limit(.Traditional401k, 40, 2026, 1.0) == 0
+    // indexed: RRSP 33,810 x 1.1 = 37,191 -> nearest $10 = 37,190; TFSA 7,000 x 1.1 = 7,700
+    // -> nearest $500 = 7,500; FHSA stays 8,000
+    assert planner.ca.contribution_limit(rrsp, 40, 2031, 1.1) == 3_719_000
+    assert planner.ca.contribution_limit(tfsa, 40, 2031, 1.1) == 750_000
+    assert planner.ca.contribution_limit(fhsa, 30, 2031, 1.1) == 800_000
+    assert planner.ca.FHSA_LIFETIME_LIMIT_CENTS == 4_000_000
+}
+
+test "no early withdrawal penalty in canada" {
+    assert planner.ca.early_penalty_rate(.Rrsp, 30) == 0.0
+    assert planner.ca.early_penalty_rate(.Rrsp, 45) == 0.0
+    assert planner.ca.early_penalty_rate(.Rrif, 50) == 0.0
+    assert planner.ca.early_penalty_rate(.Lira, 40) == 0.0
+    assert planner.ca.early_penalty_rate(.Lif, 55) == 0.0
+    assert planner.ca.early_penalty_rate(.Tfsa, 30) == 0.0
+    assert planner.ca.early_penalty_rate(.Fhsa, 30) == 0.0
+    assert planner.ca.early_penalty_rate(.Traditional401k, 40) == 0.0
+    assert planner.ca.early_penalty_rate(.Hsa, 50) == 0.0
+    assert planner.ca.early_penalty_rate(.NonRegistered, 30) == 0.0
+}
+
+test "rules id and zero income" {
+    assert planner.ca.RULES_YEAR == 2026
+    assert planner.ca.rules_id() == "ca-2026.v1"
+    let z = planner.ca.settle(planner.ca.TaxFacts { province: .Ontario })
+    assert z.total_tax_cents == 0
+    assert z.taxable_income_cents == 0
+    assert z.marginal_rate == 0.0
+    assert z.effective_rate == 0.0
+    assert z.net_tax_due_cents == 0
+}

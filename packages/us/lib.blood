@@ -31,6 +31,13 @@
 /// Indexing convention: indexed table amounts = base_2026 x inflation_index, rounded to the
 /// nearest whole dollar (ties away from zero). Statutory fixed amounts (SS tier thresholds,
 /// NIIT/Additional Medicare thresholds, HSA catch-up) are never indexed.
+///
+/// Convergence contract (engine): settle() is a pure function of TaxFacts. The engine's
+/// tax gross-up fixed-point iterations must pass the SAME opening
+/// capital_loss_carryover_in_cents on every pass (a snapshot taken once before iterating) and
+/// read capital_loss_carryover_out_cents once from the converged result; never feed a prior
+/// pass's carryover_out back in as carryover_in. The engine owns the iteration limit,
+/// tolerance and any residual/nonconvergence warning on the result.
 namespace planner.us
 
 /// Tax year of the table set below.

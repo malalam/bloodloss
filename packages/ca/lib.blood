@@ -1,1 +1,866 @@
+/// Canada federal, provincial and territorial tax and benefit rules (versioned tables).
+/// Pure functions: no clock, no I/O. All money in cents, all rates decimal.
+///
+/// Interface contract (mirrors planner.us; engine calls these):
+///   settle(facts) -> TaxResult              one tax year's federal + provincial tax, OAS recovery tax
+///   rmd_start_age(birth_year) -> u8         age at which a registered plan owes a first minimum (72)
+///   rmd_divisor(age) -> f64                 reciprocal of the RRIF prescribed factor (0 below 72)
+///   contribution_limit(kind, age, year, inflation_index) -> i64  annual limit in cents
+///   early_penalty_rate(kind, age) -> f64    always 0.0 (Canada has no early-withdrawal penalty)
+/// plus the Canadian-specific helpers:
+///   rrif_minimum_factor(age), rrif_minimum_cents(balance, age), rmd_cents(balance, age),
+///   cpp_max_at_65_cents(idx), cpp_benefit_cents(amount_at_65, claim_age),
+///   oas_max_at_65_cents(idx), oas_benefit_cents(amount_at_65, claim_age, age),
+///   oas_recovery_tax_cents(oas, income, idx), federal_bpa_cents, provincial_tax,
+///   ontario_surtax_cents, ontario_health_premium_cents, provincial_brackets helpers.
+///
+/// Table set: "ca-2026.v1", tax year 2026. Sources:
+///   Federal brackets / rates (14% to $58,523; 20.5% to $117,045; 26% to $181,440; 29% to
+///     $258,482; 33% above) and BPA ($16,452 max / $14,829 min, 14% credit rate): CRA
+///     "Current year tax rates and income brackets (2026)"; CRA T4032 Section A (Jan 2026)
+///     Chart 1 (federal lowest rate 14% for 2026; indexing 2.0%).
+///   Provincial/territorial brackets: CRA "Current year tax rates and income brackets (2026)"
+///     (mod 2026-06-25) for all 13 jurisdictions; Quebec brackets from Revenu Quebec
+///     "Income Tax Rates" (2026: 14% / 19% / 24% / 25.75%).
+///   Provincial BPAs / credits: CRA T4032 Section A general information, January 2026 edition
+///     for each province/territory (BC, NL and PE 2026 revisions from the July 2026 editions:
+///     BC lowest rate 5.60% and tax reduction $690, NL BPA $13,094 retroactive to Jan 1 2026,
+///     PE 6th bracket $200,000 at 20%). Quebec BPA $18,952: Revenu Quebec "Principal Changes
+///     for 2026".
+///   Ontario surtax (20% over $5,818; +36% over $7,446), Ontario health premium schedule and
+///     Ontario tax reduction ($300 basic personal, twice personal amounts minus tax payable):
+///     CRA T4032ON (Jan 2026) Sections "Surtax", "Ontario health premium", "Tax reduction".
+///   British Columbia tax reduction ($690 max, phased out at 3.56% of net income over
+///     $25,570, nil at $44,952): CRA T4032BC (July 2026 revision, 2026 amounts).
+///   Quebec federal abatement 16.5% of federal tax payable: Income Tax Act s.120(2).
+///   Capital gains 50% inclusion (ITA s.38(a)); net capital losses carry forward and offset
+///     only capital gains (ITA s.111(1)(b)).
+///   OAS recovery tax (clawback) 15% of prior-year income over the threshold, capped at the
+///     OAS pension (ITA s.180.2): ESDC "Old Age Security recovery tax" - threshold $93,454
+///     for the 2026 tax year (based on 2025 income).
+///   CPP retirement pension: ESDC "CPP payment amounts" - maximum at 65 for January 2026
+///     $1,507.65/month; -0.6%/month claiming before 65 (earliest 60), +0.7%/month after 65
+///     (latest 70).
+///   OAS pension: ESDC "Old Age Security payments" (Oct-Dec 2026 maximum $762.50/month age
+///     65-74, $838.75/month age 75+, i.e. +10% from 75); +0.6%/month deferral from 65 to 70.
+///   RRIF/LIRA/LIF prescribed minimum factors: CRA "Chart - Prescribed factors" ("All other
+///     RRIFs": 71 5.28% ... 94 18.79%, 95+ 20.00%); 1/(90 - age) for age 70 or younger
+///     (Income Tax Regulations s.7308).
+///   Contribution limits: CRA "MP, DB, RRSP, DPSP, ALDA, TFSA limits, YMPE and the YAMPE" -
+///     2026 RRSP dollar limit $33,810, TFSA dollar limit $7,000; FHSA $8,000/year and $40,000
+///     lifetime (ITA s.146.6). RRSP deduction is 18% of earned income up to the dollar limit.
+///
+/// Indexing convention: indexed amounts = 2026 base x inflation_index, rounded to the nearest
+/// whole dollar (ties away from zero). Statutory fixed schedules (Ontario surtax thresholds
+/// scaled, Ontario health premium brackets, OAS recovery threshold scaled) are documented at
+/// each function. Non-positive inflation_index falls back to 1.0.
+///
+/// Convergence contract (engine): settle() is a pure function of TaxFacts. Every gross-up
+/// fixed-point iteration must pass the SAME opening capital_loss_carryover_in_cents (one
+/// snapshot taken before iterating) and read capital_loss_carryover_out_cents once from the
+/// converged result; never feed carryover_out back in as carryover_in. The engine owns the
+/// iteration limit, tolerance and any residual/nonconvergence warning.
+///
+/// Documented scope limits (v1):
+///   - "Taxed as a couple" is the even-split approximation (FR-116): household income halved
+///     and each half taxed as a single filer; total = 2 x tax(half).
+///   - Only the basic personal credit is modeled (federal and provincial). CPP/QPP base and
+///     EI premiums paid, Canada employment amount, age amount, pension income credit,
+///     dividend tax credit / gross-up, eligible pension splitting, medical expenses and
+///     other credits are NOT modeled (TODO; dividends are treated as ordinary income).
+///   - RRSP deduction is taken as supplied in pre_tax_deferrals_cents (the engine enforces the
+///     18% earned income and annual limits via contribution_limit).
+///   - Ontario health premium is included in Ontario provincial tax; BC tax reduction and
+///     Ontario tax reduction are modeled; other provincial credits are not.
+///   - TODO: verify the enhanced federal BPA phase-out interpolation against CRA TD1-WS 2026.
 namespace planner.ca
+
+/// Tax year of the table set below.
+pub const RULES_YEAR: i32 = 2026
+
+pub fn rules_id() -> str { "ca-2026.v1" }
+
+/// Province or territory of residence on December 31 of the tax year.
+@derive(Copy, Eq, Show)
+pub enum Province {
+    Alberta,
+    BritishColumbia,
+    Manitoba,
+    NewBrunswick,
+    NewfoundlandAndLabrador,
+    NorthwestTerritories,
+    NovaScotia,
+    Nunavut,
+    Ontario,
+    PrinceEdwardIsland,
+    Quebec,
+    Saskatchewan,
+    Yukon,
+}
+
+/// 2026 maximum CPP retirement pension at age 65: $1,507.65/month x 12 = $18,091.80
+/// (ESDC CPP payment amounts, January 2026).
+pub const CPP_MAX_AT_65_2026_CENTS: i64 = 1_809_180
+
+/// 2026 maximum OAS pension at age 65: $762.50/month x 12 = $9,150.00
+/// (ESDC OAS payments, October-December 2026 maximum for age 65-74; age 75+ adds 10%).
+pub const OAS_MAX_AT_65_2026_CENTS: i64 = 915_000
+
+/// 2026 OAS recovery tax threshold: $93,454 (income year 2025, tax year 2026).
+pub const OAS_RECOVERY_THRESHOLD_2026_CENTS: i64 = 9_345_400
+
+/// FHSA lifetime contribution limit: $40,000 (ITA s.146.6); annual limit in contribution_limit.
+pub const FHSA_LIFETIME_LIMIT_CENTS: i64 = 4_000_000
+
+/// First RRIF/RRSP minimum year: plans convert at 71, the first minimum is due at 72.
+pub const RRIF_FIRST_MINIMUM_AGE: u8 = 72
+
+@derive(Copy, Eq, Show)
+pub struct TaxFacts {
+    /// Calendar year being taxed (drives indexing from RULES_YEAR).
+    pub year: i32 = 2026,
+    /// Province or territory of residence on December 31.
+    pub province: planner.ca.Province = .Ontario,
+    /// "Taxed as a couple" even-split approximation (FR-116): household income is halved and
+    /// each half taxed as a single filer; total = 2 x tax(half). OAS clawback prior-year
+    /// income is halved as well (means-test income halved).
+    pub couple_split: bool = false,
+    /// Gross employment/wages income before pre-tax deferrals.
+    pub wages_cents: i64 = 0,
+    /// Employee pre-tax deferrals (RRSP/RPP): an above-the-line deduction from net income.
+    pub pre_tax_deferrals_cents: i64 = 0,
+    /// Tax already withheld (wages, pensions, withdrawals).
+    pub withholding_cents: i64 = 0,
+    /// Taxable withdrawals from RRSP/RRIF/LIRA/LIF (registered plans).
+    pub rrsp_withdrawals_cents: i64 = 0,
+    /// Pensions (CPP/QPP handled separately), annuities, other fully taxable ordinary income.
+    pub other_ordinary_income_cents: i64 = 0,
+    /// Interest and other investment income (fully taxable).
+    pub interest_cents: i64 = 0,
+    /// Net realized capital gains this year (may be negative = loss). 50% included in income.
+    pub realized_capital_gains_cents: i64 = 0,
+    /// Capital loss carryover from prior years (positive number). Offsets gains only.
+    pub capital_loss_carryover_in_cents: i64 = 0,
+    /// CPP retirement benefits received (100% taxable).
+    pub cpp_cents: i64 = 0,
+    /// OAS pension received, gross (100% taxable; recovery tax reported separately).
+    pub oas_cents: i64 = 0,
+    /// Prior-year income supplied by the engine for the OAS recovery tax (clawback).
+    /// When None, the current year's net income (before clawback) is used instead.
+    pub prior_year_income_cents: Option<i64> = .None,
+    /// Multiplier applied to indexed table amounts: 1.0 at RULES_YEAR.
+    pub inflation_index: f64 = 1.0,
+}
+
+@derive(Copy, Eq, Show)
+pub struct TaxResult {
+    /// Total income receipts: wages, withdrawals, other ordinary, interest, CPP, OAS, net
+    /// capital gains (before the 50% inclusion).
+    pub gross_income_cents: i64 = 0,
+    /// Total income before the RRSP/RPP deduction (T1 line 150).
+    pub total_income_cents: i64 = 0,
+    /// Net income after the RRSP/RPP deduction (T1 line 236; also taxable income here).
+    pub net_income_cents: i64 = 0,
+    pub taxable_income_cents: i64 = 0,
+    /// 50% of net capital gains (the amount included in income).
+    pub taxable_capital_gains_cents: i64 = 0,
+    /// Federal basic personal amount used (max $16,452 phased out to $14,829, or Yukon/Quebec).
+    pub federal_bpa_cents: i64 = 0,
+    /// Federal tax payable after the BPA credit and any Quebec abatement.
+    pub federal_tax_cents: i64 = 0,
+    /// Quebec federal abatement (16.5% of federal tax payable, ITA s.120(2)); 0 outside Quebec.
+    pub quebec_abatement_cents: i64 = 0,
+    /// Provincial/territorial tax payable (includes ON surtax, ON health premium, reductions).
+    pub provincial_tax_cents: i64 = 0,
+    pub provincial_basic_tax_cents: i64 = 0,
+    pub provincial_bpa_credit_cents: i64 = 0,
+    pub provincial_surtax_cents: i64 = 0,
+    pub provincial_health_premium_cents: i64 = 0,
+    pub provincial_reduction_cents: i64 = 0,
+    /// OAS recovery tax (clawback) for the year; capped at OAS received.
+    pub oas_clawback_cents: i64 = 0,
+    /// Always 0 in Canada (no early-withdrawal additional tax); kept for contract parity.
+    pub early_penalty_cents: i64 = 0,
+    pub total_tax_cents: i64 = 0,
+    pub withholding_cents: i64 = 0,
+    /// total_tax - withholding; positive = still owed, negative = refund.
+    pub net_tax_due_cents: i64 = 0,
+    /// Combined federal + provincial bracket rate on the last dollar of ordinary taxable income
+    /// (federal rate net of the 16.5% Quebec abatement when applicable). Does not include
+    /// surtax, health premium, credit phase-outs or reductions.
+    pub marginal_rate: f64 = 0.0,
+    pub effective_rate: f64 = 0.0,
+    pub capital_loss_carryover_out_cents: i64 = 0,
+}
+
+/// Provincial/territorial tax breakdown (before federal tax).
+@derive(Copy, Eq, Show)
+pub struct ProvincialTax {
+    /// Tax from the provincial bracket table on taxable income.
+    pub basic_tax_cents: i64 = 0,
+    /// Basic personal credit (lowest provincial rate x provincial BPA).
+    pub bpa_credit_cents: i64 = 0,
+    /// Ontario surtax (0 outside Ontario).
+    pub surtax_cents: i64 = 0,
+    /// Ontario health premium (0 outside Ontario).
+    pub health_premium_cents: i64 = 0,
+    /// Ontario or British Columbia tax reduction.
+    pub reduction_cents: i64 = 0,
+    /// Total provincial/territorial tax payable.
+    pub total_cents: i64 = 0,
+}
+
+/// Settle one tax year: federal tax (brackets + BPA credit + Quebec abatement), provincial or
+/// territorial tax, and the OAS recovery tax on prior-year income.
+pub fn settle(facts: TaxFacts) -> TaxResult {
+    if facts.couple_split {
+        // Even-split couple approximation (FR-116): tax = 2 x tax on half the household income.
+        let half = TaxFacts {
+            year: facts.year,
+            province: facts.province,
+            couple_split: false,
+            wages_cents: facts.wages_cents / 2,
+            pre_tax_deferrals_cents: facts.pre_tax_deferrals_cents / 2,
+            withholding_cents: 0,
+            rrsp_withdrawals_cents: facts.rrsp_withdrawals_cents / 2,
+            other_ordinary_income_cents: facts.other_ordinary_income_cents / 2,
+            interest_cents: facts.interest_cents / 2,
+            realized_capital_gains_cents: facts.realized_capital_gains_cents / 2,
+            capital_loss_carryover_in_cents: facts.capital_loss_carryover_in_cents / 2,
+            cpp_cents: facts.cpp_cents / 2,
+            oas_cents: facts.oas_cents / 2,
+            prior_year_income_cents: match facts.prior_year_income_cents {
+                .Some(v) => .Some(v / 2),
+                .None => .None,
+            },
+            inflation_index: facts.inflation_index,
+        }
+        let h = settle_unit(half)
+        // Household capital loss carryover computed on the full amounts (losses only offset gains).
+        let household_net_capital = facts.realized_capital_gains_cents - pos(facts.capital_loss_carryover_in_cents)
+        let carry_out = if household_net_capital < 0 { -household_net_capital } else { 0 }
+        let total_tax = h.total_tax_cents * 2
+        let gross_income = h.gross_income_cents * 2
+        let effective_rate = if gross_income > 0 { total_tax.to_f64() / gross_income.to_f64() } else { 0.0 }
+        return TaxResult {
+            gross_income_cents: gross_income,
+            total_income_cents: h.total_income_cents * 2,
+            net_income_cents: h.net_income_cents * 2,
+            taxable_income_cents: h.taxable_income_cents * 2,
+            taxable_capital_gains_cents: h.taxable_capital_gains_cents * 2,
+            federal_bpa_cents: h.federal_bpa_cents * 2,
+            federal_tax_cents: h.federal_tax_cents * 2,
+            quebec_abatement_cents: h.quebec_abatement_cents * 2,
+            provincial_tax_cents: h.provincial_tax_cents * 2,
+            provincial_basic_tax_cents: h.provincial_basic_tax_cents * 2,
+            provincial_bpa_credit_cents: h.provincial_bpa_credit_cents * 2,
+            provincial_surtax_cents: h.provincial_surtax_cents * 2,
+            provincial_health_premium_cents: h.provincial_health_premium_cents * 2,
+            provincial_reduction_cents: h.provincial_reduction_cents * 2,
+            oas_clawback_cents: h.oas_clawback_cents * 2,
+            early_penalty_cents: 0,
+            total_tax_cents: total_tax,
+            withholding_cents: facts.withholding_cents,
+            net_tax_due_cents: total_tax - facts.withholding_cents,
+            marginal_rate: h.marginal_rate,
+            effective_rate,
+            capital_loss_carryover_out_cents: carry_out,
+        }
+    }
+    let unit = settle_unit(facts)
+    TaxResult {
+        withholding_cents: facts.withholding_cents,
+        net_tax_due_cents: unit.total_tax_cents - facts.withholding_cents,
+        ..unit
+    }
+}
+
+/// Settle one tax unit (no couple split, no withholding).
+priv fn settle_unit(facts: TaxFacts) -> TaxResult {
+    let idx = facts.inflation_index
+    let province = facts.province
+
+    // --- Capital gains: 50% inclusion; net losses carry forward against gains only --------
+    let net_capital = facts.realized_capital_gains_cents - pos(facts.capital_loss_carryover_in_cents)
+    let taxable_cap_gain = if net_capital > 0 { round_cents(net_capital.to_f64() * 0.5) } else { 0 }
+    let carry_out = if net_capital < 0 { -net_capital } else { 0 }
+
+    // --- Income ---------------------------------------------------------------------------
+    let wages = pos(facts.wages_cents)
+    let deferrals = pos(facts.pre_tax_deferrals_cents)
+    let withdrawals = pos(facts.rrsp_withdrawals_cents)
+    let other = pos(facts.other_ordinary_income_cents)
+    let interest = pos(facts.interest_cents)
+    let cpp = pos(facts.cpp_cents)
+    let oas = pos(facts.oas_cents)
+
+    let total_income = wages + withdrawals + other + interest + taxable_cap_gain + cpp + oas
+    // RRSP/RPP deduction reduces net income (floored at zero here; the engine enforces limits).
+    let net_income = pos(total_income - min_i64(deferrals, total_income))
+    let taxable_income = net_income
+
+    // --- Federal tax ----------------------------------------------------------------------
+    let bpa = federal_bpa_cents(net_income, idx)
+    let basic_fed = bracket_tax_var(taxable_income, federal_thresholds(idx), federal_rates())
+    let fed_credit = round_cents(FEDERAL_LOWEST_RATE * bpa.to_f64())
+    let fed_before_abatement = pos(basic_fed - fed_credit)
+    let abatement = if province == .Quebec {
+        round_cents(fed_before_abatement.to_f64() * QUEBEC_ABATEMENT_RATE)
+    } else {
+        0
+    }
+    let fed_tax = fed_before_abatement - abatement
+
+    // --- Provincial / territorial tax -----------------------------------------------------
+    let prov = provincial_tax(province, taxable_income, net_income, idx)
+
+    // --- OAS recovery tax (clawback) ------------------------------------------------------
+    // 15% of prior-year income over the threshold, capped at OAS received. The engine supplies
+    // prior-year income; when absent, the current year's net income is the fallback.
+    let clawback_income = match facts.prior_year_income_cents {
+        .Some(v) => pos(v),
+        .None => net_income,
+    }
+    let clawback = oas_recovery_tax_cents(oas, clawback_income, idx)
+
+    let total_tax = fed_tax + prov.total_cents + clawback
+    let gross_income = wages + withdrawals + other + interest + cpp + oas + pos(net_capital)
+    let effective_rate = if gross_income > 0 { total_tax.to_f64() / gross_income.to_f64() } else { 0.0 }
+
+    TaxResult {
+        gross_income_cents: gross_income,
+        total_income_cents: total_income,
+        net_income_cents: net_income,
+        taxable_income_cents: taxable_income,
+        taxable_capital_gains_cents: taxable_cap_gain,
+        federal_bpa_cents: bpa,
+        federal_tax_cents: fed_tax,
+        quebec_abatement_cents: abatement,
+        provincial_tax_cents: prov.total_cents,
+        provincial_basic_tax_cents: prov.basic_tax_cents,
+        provincial_bpa_credit_cents: prov.bpa_credit_cents,
+        provincial_surtax_cents: prov.surtax_cents,
+        provincial_health_premium_cents: prov.health_premium_cents,
+        provincial_reduction_cents: prov.reduction_cents,
+        oas_clawback_cents: clawback,
+        early_penalty_cents: 0,
+        total_tax_cents: total_tax,
+        withholding_cents: 0,
+        net_tax_due_cents: total_tax,
+        marginal_rate: combined_marginal_rate(province, taxable_income, idx),
+        effective_rate,
+        capital_loss_carryover_out_cents: carry_out,
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Federal tables (2026)
+// ---------------------------------------------------------------------------------------
+
+priv const FEDERAL_LOWEST_RATE: f64 = 0.14
+
+/// Quebec abatement of federal tax payable (ITA s.120(2)): 16.5%.
+pub const QUEBEC_ABATEMENT_RATE: f64 = 0.165
+
+/// 2026 federal brackets: upper bounds in cents and rates (CRA current-year rates 2026;
+/// CRA T4032 Chart 1: 14% to 58,523; 20.5% to 117,045; 26% to 181,440; 29% to 258,482;
+/// 33% above). Last finite threshold index = number of brackets - 1; unused entries are 0.
+priv fn federal_thresholds(idx: f64) -> [i64; 8] {
+    scale_thresholds([5_852_300, 11_704_500, 18_144_000, 25_848_200, 0, 0, 0, 0], idx)
+}
+
+priv fn federal_rates() -> [f64; 8] {
+    [0.14, 0.205, 0.26, 0.29, 0.33, 0.0, 0.0, 0.0]
+}
+
+/// Federal enhanced basic personal amount for 2026: maximum $16,452, minimum $14,829,
+/// linearly phased out between the 4th and 5th bracket thresholds ($181,440 to $258,482).
+/// Base amounts: CRA T4032 Section A (Jan 2026) "Basic personal amount"; phase-out per
+/// ITA s.118(1) (TODO: verify interpolation against CRA TD1-WS 2026).
+pub fn federal_bpa_cents(net_income_cents: i64, inflation_index: f64) -> i64 {
+    let max_bpa = index_cents(1_645_200, inflation_index)
+    let min_bpa = index_cents(1_482_900, inflation_index)
+    let t4 = index_cents(18_144_200, inflation_index)
+    let t5 = index_cents(25_848_200, inflation_index)
+    if net_income_cents <= t4 { return max_bpa }
+    if net_income_cents >= t5 { return min_bpa }
+    let frac = (net_income_cents - t4).to_f64() / (t5 - t4).to_f64()
+    round_cents(max_bpa.to_f64() - (max_bpa - min_bpa).to_f64() * frac)
+}
+
+/// Federal tax on taxable income for a tax unit: progressive brackets minus the BPA credit at
+/// the lowest federal rate (14%), then minus the 16.5% Quebec abatement for Quebec residents.
+pub fn federal_tax_cents(province: Province, taxable_income_cents: i64, net_income_cents: i64, inflation_index: f64) -> i64 {
+    let basic = bracket_tax_var(taxable_income_cents, federal_thresholds(inflation_index), federal_rates())
+    let bpa = federal_bpa_cents(net_income_cents, inflation_index)
+    let credit = round_cents(FEDERAL_LOWEST_RATE * bpa.to_f64())
+    let before = pos(basic - credit)
+    if province == .Quebec {
+        before - round_cents(before.to_f64() * QUEBEC_ABATEMENT_RATE)
+    } else {
+        before
+    }
+}
+
+/// Federal marginal bracket rate for the last dollar of taxable income (at an exact boundary
+/// the lower bracket is reported). Returns 0.0 for non-positive taxable income.
+pub fn federal_bracket_rate(taxable_income_cents: i64, inflation_index: f64) -> f64 {
+    bracket_rate_var(taxable_income_cents, federal_thresholds(inflation_index), federal_rates())
+}
+
+// ---------------------------------------------------------------------------------------
+// Provincial / territorial tables (2026)
+// ---------------------------------------------------------------------------------------
+
+/// Provincial/territorial bracket upper bounds in cents (2026), unused entries 0.
+/// Source: CRA "Current year tax rates and income brackets (2026)" (mod 2026-06-25).
+priv fn provincial_thresholds(province: Province, idx: f64) -> [i64; 8] {
+    let base: [i64; 8] = match province {
+        // Alberta: 8% to 61,200; 10% to 154,259; 12% to 185,111; 13% to 246,813; 14% to 370,220; 15%
+        .Alberta => [6_120_000, 15_425_900, 18_511_100, 24_681_300, 37_022_000, 0, 0, 0],
+        // British Columbia: 5.6% to 50,363; 7.7% to 100,728; 10.5% to 115,648; 12.29% to 140,430;
+        // 14.7% to 190,405; 16.8% to 265,545; 20.5% (2026 rate restored to 5.6% by Feb 17 2026 change)
+        .BritishColumbia => [5_036_300, 10_072_800, 11_564_800, 14_043_000, 19_040_500, 26_554_500, 0, 0],
+        // Manitoba: 10.8% to 47,564; 12.75% to 101,200; 17.4%. (CRA 2026 rates page; the Jan 2026
+        // T4032 edition showed 47,000 / 100,000 - TODO: confirm Manitoba Budget 2026 indexation.)
+        .Manitoba => [4_756_400, 10_120_000, 0, 0, 0, 0, 0, 0],
+        // New Brunswick: 9.4% to 52,333; 14% to 104,666; 16% to 193,861; 19.5%
+        .NewBrunswick => [5_233_300, 10_466_600, 19_386_100, 0, 0, 0, 0, 0],
+        // Newfoundland and Labrador: 8.7% to 44,678; 14.5% to 89,354; 15.8% to 159,528;
+        // 17.8% to 223,340; 19.8% to 285,319; 20.8% to 570,638; 21.3% to 1,141,275; 21.8%
+        .NewfoundlandAndLabrador => [4_467_800, 8_935_400, 15_952_800, 22_334_000, 28_531_900, 57_063_800, 114_127_500, 0],
+        // Northwest Territories: 5.9% to 53,003; 8.6% to 106,009; 12.2% to 172,346; 14.05%
+        .NorthwestTerritories => [5_300_300, 10_600_900, 17_234_600, 0, 0, 0, 0, 0],
+        // Nova Scotia: 8.79% to 30,995; 14.95% to 61,991; 16.67% to 97,417; 17.5% to 157,124; 21%
+        .NovaScotia => [3_099_500, 6_199_100, 9_741_700, 15_712_400, 0, 0, 0, 0],
+        // Nunavut: 4% to 55,801; 7% to 111,602; 9% to 181,439; 11.5%
+        .Nunavut => [5_580_100, 11_160_200, 18_143_900, 0, 0, 0, 0, 0],
+        // Ontario: 5.05% to 53,891; 9.15% to 107,785; 11.16% to 150,000; 12.16% to 220,000; 13.16%
+        .Ontario => [5_389_100, 10_778_500, 15_000_000, 22_000_000, 0, 0, 0, 0],
+        // Prince Edward Island: 9.5% to 33,928; 13.47% to 65,820; 16.6% to 106,890;
+        // 17.62% to 142,520; 19% to 200,000; 20% (6th bracket added Apr 14 2026)
+        .PrinceEdwardIsland => [3_392_800, 6_582_000, 10_689_000, 14_252_000,20_000_000, 0, 0, 0],
+        // Quebec: 14% to 54,345; 19% to 108,680; 24% to 132,245; 25.75% (Revenu Quebec 2026)
+        .Quebec => [5_434_500, 10_868_000, 13_224_500, 0, 0, 0, 0, 0],
+        // Saskatchewan: 10.5% to 54,532; 12.5% to 155,805; 14.5%
+        .Saskatchewan => [5_453_200, 15_580_500, 0, 0, 0, 0, 0, 0],
+        // Yukon: 6.4% to 58,523; 9% to 117,045; 10.9% to 181,440; 12.8% to 500,000; 15%
+        .Yukon => [5_852_300, 11_704_500, 18_144_000, 50_000_000, 0, 0, 0, 0],
+    }
+    scale_thresholds(base, idx)
+}
+
+/// Provincial/territorial bracket rates (2026), unused entries 0.0.
+priv fn provincial_rates(province: Province) -> [f64; 8] {
+    match province {
+        .Alberta => [0.08, 0.10, 0.12, 0.13, 0.14, 0.15, 0.0, 0.0],
+        .BritishColumbia => [0.056, 0.077, 0.105, 0.1229, 0.147, 0.168, 0.205, 0.0],
+        .Manitoba => [0.108, 0.1275, 0.174, 0.0, 0.0, 0.0, 0.0, 0.0],
+        .NewBrunswick => [0.094, 0.14, 0.16, 0.195, 0.0, 0.0, 0.0, 0.0],
+        .NewfoundlandAndLabrador => [0.087, 0.145, 0.158, 0.178, 0.198, 0.208, 0.213, 0.218],
+        .NorthwestTerritories => [0.059, 0.086, 0.122, 0.1405, 0.0, 0.0, 0.0, 0.0],
+        .NovaScotia => [0.0879, 0.1495, 0.1667, 0.175, 0.21, 0.0, 0.0, 0.0],
+        .Nunavut => [0.04, 0.07, 0.09, 0.115, 0.0, 0.0, 0.0, 0.0],
+        .Ontario => [0.0505, 0.0915, 0.1116, 0.1216, 0.1316, 0.0, 0.0, 0.0],
+        .PrinceEdwardIsland => [0.095, 0.1347, 0.166, 0.1762, 0.19, 0.20, 0.0, 0.0],
+        .Quebec => [0.14, 0.19, 0.24, 0.2575, 0.0, 0.0, 0.0, 0.0],
+        .Saskatchewan => [0.105, 0.125, 0.145, 0.0, 0.0, 0.0, 0.0, 0.0],
+        .Yukon => [0.064, 0.09, 0.109, 0.128, 0.15, 0.0, 0.0, 0.0],
+    }
+}
+
+/// Provincial/territorial basic personal amounts (2026, cents) credited at the lowest
+/// provincial rate. Source: CRA T4032 Section A general information, January 2026 editions
+/// (BC/CRA current; NL 2026 revised BPA $13,094; PE; etc.). Yukon uses the federal
+/// enhanced BPA table (max $16,452 / min $14,829), handled in provincial_bpa_cents.
+priv fn provincial_bpa_base(province: Province) -> i64 {
+    match province {
+        .Alberta => 2_276_900,
+        .BritishColumbia => 1_321_600,
+        .Manitoba => 1_578_000,
+        .NewBrunswick => 1_366_400,
+        .NewfoundlandAndLabrador => 1_309_400,
+        .NorthwestTerritories => 1_819_800,
+        .NovaScotia => 1_193_200,
+        .Nunavut => 1_965_900,
+        .Ontario => 1_298_900,
+        .PrinceEdwardIsland => 1_500_000,
+        .Quebec => 1_895_200,
+        .Saskatchewan => 2_038_100,
+        .Yukon => 1_645_200,
+    }
+}
+
+/// Provincial/territorial basic personal amount (cents). Yukon follows the federal enhanced
+/// BPA (max $16,452 / min $14,829 with the federal phase-out range).
+pub fn provincial_bpa_cents(province: Province, net_income_cents: i64, inflation_index: f64) -> i64 {
+    if province == .Yukon {
+        federal_bpa_cents(net_income_cents, inflation_index)
+    } else {
+        index_cents(provincial_bpa_base(province), inflation_index)
+    }
+}
+
+/// Ontario surtax on the basic provincial tax payable (after the BPA credit):
+///   0 up to $5,818; 20% of the excess over $5,818 up to $7,446; above $7,446:
+///   20% over $5,818 plus 36% over $7,446 (CRA T4032ON Jan 2026). Thresholds indexed by
+///   the inflation_index (they follow provincial indexation in the payroll tables).
+pub fn ontario_surtax_cents(basic_provincial_tax_cents: i64, inflation_index: f64) -> i64 {
+    let t1 = index_cents(581_800, inflation_index)
+    let t2 = index_cents(744_600, inflation_index)
+    if basic_provincial_tax_cents <= t1 { return 0 }
+    if basic_provincial_tax_cents <= t2 {
+        return round_cents(0.20 * (basic_provincial_tax_cents - t1).to_f64())
+    }
+    round_cents(0.20 * (basic_provincial_tax_cents - t1).to_f64() + 0.36 * (basic_provincial_tax_cents - t2).to_f64())
+}
+
+/// Ontario health premium by taxable income (CRA T4032ON Jan 2026; statutory fixed schedule):
+///   <= 20,000: 0
+///   (20,000, 36,000]: min(300, 6% over 20,000)
+///   (36,000, 48,000]: min(450, 300 + 6% over 36,000)
+///   (48,000, 72,000]: min(600, 450 + 25% over 48,000)
+///   (72,000, 200,000]: min(750, 600 + 25% over 72,000)
+///   > 200,000: min(900, 750 + 25% over 200,000)
+pub fn ontario_health_premium_cents(taxable_income_cents: i64) -> i64 {
+    let ti = taxable_income_cents
+    if ti <= 2_000_000 { return 0 }
+    let raw: f64 = if ti <= 3_600_000 {
+        min_f64(30_000.0, 0.06 * (ti - 2_000_000).to_f64())
+    } else if ti <= 4_800_000 {
+        min_f64(45_000.0, 30_000.0 + 0.06 * (ti - 3_600_000).to_f64())
+    } else if ti <= 7_200_000 {
+        min_f64(60_000.0, 45_000.0 + 0.25 * (ti - 4_800_000).to_f64())
+    } else if ti <= 20_000_000 {
+        min_f64(75_000.0, 60_000.0 + 0.25 * (ti - 7_200_000).to_f64())
+    } else {
+        min_f64(90_000.0, 75_000.0 + 0.25 * (ti - 20_000_000).to_f64())
+    }
+    round_cents(raw)
+}
+
+/// British Columbia tax reduction (2026 revision, CRA T4032BC July 2026): the lesser of the
+/// provincial tax after the BPA credit and the reduction amount, which is up to $690, phased
+/// out at 3.56% of net income above $25,570 (nil at $44,952). Amount and threshold indexed.
+pub fn bc_tax_reduction_cents(net_income_cents: i64, tax_after_credit_cents: i64, inflation_index: f64) -> i64 {
+    if tax_after_credit_cents <= 0 { return 0 }
+    let threshold = index_cents(2_557_000, inflation_index)
+    let max_reduction = index_cents(69_000, inflation_index)
+    if net_income_cents <= threshold { return min_i64(max_reduction, tax_after_credit_cents) }
+    let phase = round_cents(0.0356 * (net_income_cents - threshold).to_f64())
+    min_i64(pos(max_reduction - phase), tax_after_credit_cents)
+}
+
+/// Provincial/territorial tax for one tax unit: bracket table minus basic personal credit at
+/// the lowest provincial rate, plus Ontario surtax/health premium/tax reduction or BC tax
+/// reduction where applicable. `net_income_cents` drives the BC reduction.
+pub fn provincial_tax(province: Province, taxable_income_cents: i64, net_income_cents: i64, inflation_index: f64) -> ProvincialTax {
+    let thresholds = provincial_thresholds(province, inflation_index)
+    let rates = provincial_rates(province)
+    let basic = bracket_tax_var(taxable_income_cents, thresholds, rates)
+    let bpa = provincial_bpa_cents(province, net_income_cents, inflation_index)
+    let credit = round_cents(rates[0] * bpa.to_f64())
+    let after_credit = pos(basic - credit)
+    if province == .Ontario {
+        let surtax = ontario_surtax_cents(after_credit, inflation_index)
+        let hp = ontario_health_premium_cents(taxable_income_cents)
+        let before_reduction = after_credit + surtax
+        // Ontario tax reduction (T4032ON): lesser of the provincial tax payable before the
+        // reduction (excluding health premium) and twice the basic personal reduction amount
+        // ($300 x 2 = $600 for 2026) minus that tax, floored at zero.
+        let twice_personal = 2 * index_cents(30_000, inflation_index)
+        let reduction = min_i64(before_reduction, pos(twice_personal - before_reduction))
+        let total = before_reduction + hp - reduction
+        return ProvincialTax {
+            basic_tax_cents: basic,
+            bpa_credit_cents: credit,
+            surtax_cents: surtax,
+            health_premium_cents: hp,
+            reduction_cents: reduction,
+            total_cents: total,
+        }
+    }
+    if province == .BritishColumbia {
+        let reduction = bc_tax_reduction_cents(net_income_cents, after_credit, inflation_index)
+        return ProvincialTax {
+            basic_tax_cents: basic,
+            bpa_credit_cents: credit,
+            surtax_cents: 0,
+            health_premium_cents: 0,
+            reduction_cents: reduction,
+            total_cents: after_credit - reduction,
+        }
+    }
+    ProvincialTax {
+        basic_tax_cents: basic,
+        bpa_credit_cents: credit,
+        surtax_cents: 0,
+        health_premium_cents: 0,
+        reduction_cents: 0,
+        total_cents: after_credit,
+    }
+}
+
+/// Provincial marginal bracket rate for the last dollar of taxable income (lower bracket at
+/// an exact boundary; 0.0 for non-positive taxable income).
+pub fn provincial_bracket_rate(province: Province, taxable_income_cents: i64, inflation_index: f64) -> f64 {
+    bracket_rate_var(taxable_income_cents, provincial_thresholds(province, inflation_index), provincial_rates(province))
+}
+
+/// Combined marginal bracket rate on the last dollar of ordinary taxable income:
+/// federal bracket rate (net of the 16.5% Quebec abatement for Quebec) + provincial rate.
+pub fn combined_marginal_rate(province: Province, taxable_income_cents: i64, inflation_index: f64) -> f64 {
+    if taxable_income_cents <= 0 { return 0.0 }
+    let fed = federal_bracket_rate(taxable_income_cents, inflation_index)
+    let fed_adj = if province == .Quebec { fed * (1.0 - QUEBEC_ABATEMENT_RATE) } else { fed }
+    fed_adj + provincial_bracket_rate(province, taxable_income_cents, inflation_index)
+}
+
+// ---------------------------------------------------------------------------------------
+// CPP and OAS benefits
+// ---------------------------------------------------------------------------------------
+
+/// Maximum 2026 CPP retirement pension at 65, indexed (ESDC: $1,507.65/month in Jan 2026).
+pub fn cpp_max_at_65_cents(inflation_index: f64) -> i64 {
+    let idx = if inflation_index > 0.0 { inflation_index } else { 1.0 }
+    round_cents(CPP_MAX_AT_65_2026_CENTS.to_f64() * idx)
+}
+
+/// CPP retirement pension for a given annual amount at age 65 and claiming age (60-70,
+/// clamped): -0.6% per month claiming before 65 (max -36% at 60), +0.7% per month after 65
+/// (max +42% at 70). 100% taxable. Source: ESDC CPP retirement pension adjustments.
+pub fn cpp_benefit_cents(amount_at_65_cents: i64, claim_age: u8) -> i64 {
+    let age = clamp_i64(claim_age.to_i64(), 60, 70)
+    let months = (age - 65) * 12
+    let factor = if months < 0 {
+        1.0 + 0.006 * months.to_f64()
+    } else {
+        1.0 + 0.007 * months.to_f64()
+    }
+    round_cents(pos(amount_at_65_cents).to_f64() * factor)
+}
+
+/// Maximum 2026 OAS pension at 65, indexed (ESDC Oct-Dec 2026: $762.50/month = $9,150/year).
+pub fn oas_max_at_65_cents(inflation_index: f64) -> i64 {
+    let idx = if inflation_index > 0.0 { inflation_index } else { 1.0 }
+    round_cents(OAS_MAX_AT_65_2026_CENTS.to_f64() * idx)
+}
+
+/// OAS pension for a given annual amount at 65, claiming age (65-70, clamped) and current
+/// age: +0.6% per month deferred past 65 (max +36% at 70); +10% from age 75. The deferral
+/// applies to the pension amount; the 10% senior increase multiplies the (possibly deferred)
+/// amount. Source: ESDC OAS pension amounts and deferral; 10% increase from July 2022.
+pub fn oas_benefit_cents(amount_at_65_cents: i64, claim_age: u8, age: u8) -> i64 {
+    let claim = clamp_i64(claim_age.to_i64(), 65, 70)
+    let months = (claim - 65) * 12
+    let amount = pos(amount_at_65_cents).to_f64() * (1.0 + 0.006 * months.to_f64())
+    if age >= 75 { amount = amount * 1.10 }
+    round_cents(amount)
+}
+
+/// OAS recovery tax (clawback, ITA s.180.2): 15% of prior-year income over the threshold,
+/// capped at the OAS pension received. 2026 threshold: $93,454 (2025 income), indexed.
+pub fn oas_recovery_tax_cents(oas_cents: i64, prior_year_income_cents: i64, inflation_index: f64) -> i64 {
+    let threshold = index_cents(OAS_RECOVERY_THRESHOLD_2026_CENTS, inflation_index)
+    let excess = pos(prior_year_income_cents - threshold)
+    let clawback = round_cents(0.15 * excess.to_f64())
+    min_i64(clawback, pos(oas_cents))
+}
+
+// ---------------------------------------------------------------------------------------
+// RRIF/LIRA/LIF prescribed minimum withdrawals (Income Tax Regulations s.7308)
+// ---------------------------------------------------------------------------------------
+
+/// Prescribed RRIF factor for the age at the beginning of the year ("All other RRIFs"
+/// column of CRA "Chart - Prescribed factors"): 1/(90 - age) for age 70 or younger;
+/// 5.28% at 71 ... 18.79% at 94; 20.00% at 95 or older.
+pub fn rrif_minimum_factor(age: u8) -> f64 {
+    if age <= 70 {
+        let a = age.to_f64()
+        return 1.0 / (90.0 - a)
+    }
+    match age {
+        71 => 0.0528,
+        72 => 0.0540,
+        73 => 0.0553,
+        74 => 0.0567,
+        75 => 0.0582,
+        76 => 0.0598,
+        77 => 0.0617,
+        78 => 0.0636,
+        79 => 0.0658,
+        80 => 0.0682,
+        81 => 0.0708,
+        82 => 0.0738,
+        83 => 0.0771,
+        84 => 0.0808,
+        85 => 0.0851,
+        86 => 0.0899,
+        87 => 0.0955,
+        88 => 0.1021,
+        89 => 0.1099,
+        90 => 0.1192,
+        91 => 0.1306,
+        92 => 0.1449,
+        93 => 0.1634,
+        94 => 0.1879,
+        _ => 0.2000,
+    }
+}
+
+/// Minimum withdrawal from a RRIF/LIRA/LIF balance at a given age (nearest cent).
+pub fn rrif_minimum_cents(balance_cents: i64, age: u8) -> i64 {
+    round_cents(pos(balance_cents).to_f64() * rrif_minimum_factor(age))
+}
+
+/// SECURE-2.0-style interface parity: in Canada a registered plan must convert by the end of
+/// the year the member turns 71 and the first minimum is due at age 72; independent of birth
+/// year (kept with the planner.us signature for the engine's common branch).
+pub fn rmd_start_age(birth_year: i32) -> u8 {
+    let _ = birth_year
+    RRIF_FIRST_MINIMUM_AGE
+}
+
+/// Reciprocal of the prescribed RRIF factor for ages 72+ (0 below 72, mirroring
+/// planner.us.rmd_divisor). RRIF/LIRA/LIF accounts already in payout should use
+/// rrif_minimum_factor / rrif_minimum_cents for every age (factors apply from any age).
+pub fn rmd_divisor(age: u8) -> f64 {
+    if age < RRIF_FIRST_MINIMUM_AGE { return 0.0 }
+    let f = rrif_minimum_factor(age)
+    if f <= 0.0 { 0.0 } else { 1.0 / f }
+}
+
+/// Required minimum distribution for one registered balance at an age (nearest cent),
+/// mirroring planner.us.rmd_cents. Zero below age 72.
+pub fn rmd_cents(balance_cents: i64, age: u8) -> i64 {
+    let divisor = rmd_divisor(age)
+    if divisor <= 0.0 { return 0 }
+    round_cents(pos(balance_cents).to_f64() / divisor)
+}
+
+// ---------------------------------------------------------------------------------------
+// Contribution limits (CRA 2026 limits; ITA s.146, 146.2, 146.6)
+// ---------------------------------------------------------------------------------------
+
+/// Annual contribution limit in cents for an account kind (RRSP dollar limit; TFSA dollar
+/// limit; FHSA annual limit). `age` is reserved (no Canadian catch-up at 50 like the US
+/// 401(k); the RRSP age-71 deadline is a conversion rule, not a larger limit).
+/// Indexed: RRSP dollar limit ($33,810 for 2026) rounded to the nearest $10; TFSA dollar
+/// limit ($7,000 for 2026) rounded to the nearest $500; FHSA annual $8,000 is statutory and
+/// not indexed. RRSP deduction = lesser of 18% of earned income and this dollar limit
+/// (the engine applies the 18% earned-income calculation). `year` reserved for multi-year
+/// table sets.
+pub fn contribution_limit(kind: planner.core.AccountKind, age: u8, year: i32, inflation_index: f64) -> i64 {
+    let _ = age
+    let _ = year
+    match kind {
+        .Rrsp | .EmployerRrsp => index_step(3_381_000, inflation_index, 1_000),
+        .Tfsa => index_step(700_000, inflation_index, 50_000),
+        .Fhsa => 800_000,
+        _ => 0,
+    }
+}
+
+/// Canada has no early-withdrawal additional tax: every account kind returns 0.0
+/// (kept for parity with planner.us.early_penalty_rate).
+pub fn early_penalty_rate(kind: planner.core.AccountKind, age: u8) -> f64 {
+    let _ = kind
+    let _ = age
+    0.0
+}
+
+// ---------------------------------------------------------------------------------------
+// Bracket engine and numeric helpers
+// ---------------------------------------------------------------------------------------
+
+/// Progressive tax using up to 8 brackets. `thresholds[i]` is the upper bound (cents) of
+/// bracket i (0 = unused); `rates[i]` its rate; the last rate continues above the last
+/// finite threshold.
+priv fn bracket_tax_var(taxable_cents: i64, thresholds: [i64; 8], rates: [f64; 8]) -> i64 {
+    let tax: f64 = 0.0
+    let lower: i64 = 0
+    let top_rate: f64 = rates[0]
+    for i in 0..8 {
+        let top = thresholds[i]
+        if top > lower {
+            let slice = min_i64(taxable_cents, top) - lower
+            if slice > 0 {
+                tax += slice.to_f64() * rates[i]
+            }
+            lower = top
+            if i < 7 { top_rate = rates[i + 1] }
+        }
+    }
+    if taxable_cents > lower {
+        tax += (taxable_cents - lower).to_f64() * top_rate
+    }
+    round_cents(tax)
+}
+
+/// Marginal bracket rate for the last dollar of taxable income (0.0 at zero; the bracket
+/// whose upper bound is >= income, i.e. the lower bracket at an exact boundary).
+priv fn bracket_rate_var(taxable_cents: i64, thresholds: [i64; 8], rates: [f64; 8]) -> f64 {
+    if taxable_cents <= 0 { return 0.0 }
+    let rate: f64 = rates[0]
+    let lower: i64 = 0
+    let found = false
+    for i in 0..8 {
+        let top = thresholds[i]
+        if top > lower && !found {
+            if taxable_cents <= top {
+                rate = rates[i]
+                found = true
+            } else {
+                rate = rates[i + 1]
+            }
+            lower = top
+        }
+    }
+    rate
+}
+
+priv fn scale_thresholds(base: [i64; 8], idx: f64) -> [i64; 8] {
+    let out: [i64; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    for i in 0..8 {
+        if base[i] > 0 {
+            out[i] = index_cents(base[i], idx)
+        }
+    }
+    out
+}
+
+/// Round a float number of cents to the nearest whole cent, ties away from zero.
+priv fn round_cents(x: f64) -> i64 {
+    if x >= 0.0 { (x + 0.5).floor().to_i64() } else { (x - 0.5).ceil().to_i64() }
+}
+
+/// Index a 2026 base amount (cents) by inflation_index, rounded to the nearest whole dollar.
+priv fn index_cents(base_cents: i64, inflation_index: f64) -> i64 {
+    let idx = if inflation_index > 0.0 { inflation_index } else { 1.0 }
+    let dollars = (base_cents.to_f64() * idx / 100.0 + 0.5).floor()
+    dollars.to_i64() * 100
+}
+
+/// Index a 2026 base amount and round it to the nearest multiple of `step_cents`
+/// (e.g. RRSP dollar limit to the nearest $10, TFSA dollar limit to the nearest $500).
+priv fn index_step(base_cents: i64, inflation_index: f64, step_cents: i64) -> i64 {
+    let idx = if inflation_index > 0.0 { inflation_index } else { 1.0 }
+    let steps = (base_cents.to_f64() * idx / step_cents.to_f64() + 0.5).floor()
+    steps.to_i64() * step_cents
+}
+
+priv fn pos(x: i64) -> i64 {
+    if x > 0 { x } else { 0 }
+}
+
+priv fn min_i64(a: i64, b: i64) -> i64 {
+    if a < b { a } else { b }
+}
+
+priv fn min_f64(a: f64, b: f64) -> f64 {
+    if a < b { a } else { b }
+}
+
+priv fn clamp_i64(x: i64, lo: i64, hi: i64) -> i64 {
+    if x < lo { lo } else { if x > hi { hi } else { x } }
+}
