@@ -984,3 +984,57 @@ test "tax exceeding the reserve is funded by withdrawals" {
     assert row.accounts[0].balance_cents == 5_000_000 + row.accounts[0].contributions_cents - row.accounts[0].withdrawals_cents
     assert row.shortfall_cents == 0
 }
+
+// RMDs are taken from the OPENING (prior-Dec-31) balance in the first month of the tax year,
+// before that year's returns, from every pre-tax account.
+//   Born 1951-01 (RMD start 73, age 75 in 2026), life expectancy 76 -> one row (2026).
+//   Traditional IRA 2,460,000 earning 5%/yr stock (percent_bonds 0), no spending, no other
+//   income, leftover Save -> extra bucket. RMD = round(2,460,000 / divisor(75)).
+//   If the RMD were taken after growth it would be 5% larger; the growth then applies to the
+//   balance AFTER the RMD: (2,460,000 - RMD) x 5% ~= 118,000.
+test "rmd uses the opening balance before returns" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1951, birth_month: 1, retirement_age: 60, life_expectancy: 76 }],
+        accounts: [planner.core.Account { id: "ira", name: "Traditional IRA", kind: .TraditionalIra, balance_cents: 2_460_000 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: planner.core.MarketAssumptions { stock_return: 0.05, stock_yield: 0.0, bond_return: 0.0, bond_yield: 0.0, cash_return: 0.0, inflation: 0.0 },
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let div = planner.us.rmd_divisor(75)
+    let rmd = planner.engine.round_cents(2_460_000.0 / div)
+    let row = proj.rows[0]
+    assert row.accounts[0].withdrawals_cents == rmd
+    assert absdiff(row.accounts[0].growth_cents, planner.engine.round_cents((2_460_000 - rmd).to_f64() * 0.05)) <= 300
+    assert row.accounts[0].balance_cents == 2_460_000 - rmd + row.accounts[0].growth_cents
+    assert absdiff(row.accounts[0].balance_cents, 2_460_000 - rmd + 118_000) <= 300
+    // Unspent RMD lands in the auto Extra savings bucket (account 1).
+    assert row.accounts.len() == 2 && row.accounts[1].balance_cents >= rmd
+    assert row.taxes.total_tax_cents == 0
+}
+
+// Employer match with an annual dollar cap: flat 0% + 100% of the first 6% of salary with a
+// 50,000-cent annual cap. Salary 100,000/yr -> 1,000,000/month; employee 100,000/month
+// (10% of salary) would earn 6% x 1,000,000 = 60,000/month, capped at 50,000 for the year.
+// One month (Dec 2026) -> employer = min(60,000, 50,000) = 50,000.
+test "employer match annual cap" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 12,
+        members: [planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: 37, salary_cents: 10_000_000 }],
+        accounts: [planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k }],
+        contribution_rules: [planner.core.ContributionRule {
+            id: "r", account_id: "k", rank: 1, amount: .DollarAmount { cents: 1_200_000 },
+            employer: .Some(planner.core.EmployerFormula {
+                flat_salary_percent: 0.0,
+                match_tiers: [planner.core.MatchTier { rate: 1.0, up_to_salary_percent: 6.0 }],
+                annual_cap_cents: .Some(50_000),
+            }),
+        }],
+        leftover: .Spend,
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let a = proj.rows[0].accounts[0]
+    assert a.contributions_cents == 100_000
+    assert a.employer_cents == 50_000
+}
