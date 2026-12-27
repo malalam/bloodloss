@@ -187,7 +187,7 @@ browser (Wasm); light/dark theme.
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Rules work in `planner.ca`** (24 tests); the engine still rejects `country = Ca` (`unsupported-country:ca`) until wired (M4) |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`e42033a`) | `blood check` ok; `blood test`: 190 picked, 186 passed, 4 failed (QA fixture expectations predating the engine's tax-reserve change — open, thing1/thing4), 0 skipped |
+| `blood check` / `blood test` (`9fbe406`) | `blood check` ok; `blood test`: 190 picked, **190 passed, 0 failed, 0 skipped** |
 
 ## Known limitations
 
@@ -213,10 +213,10 @@ browser (Wasm); light/dark theme.
 - **Persistence is desktop-only in this build (M0 exception)**: the native app saves one JSON file
   atomically (`$BLOODLOSS_PLAN` or `~/bloodloss-plan.json`) with schema checks and an import
   preview; the browser build keeps the plan in memory for the session only (no localStorage /
-  IndexedDB / autosave). This is a documented M0 exception to `DECISIONS.md` D-008, FR-150 and
-  UC-15 / UC-16, which expect native *and* browser storage — open decision for Moalam (accept the
-  native-only exception for v1 / amend D-008, or add browser storage); FR-150 is not marked
-  complete.
+  IndexedDB / autosave). `DECISIONS.md` D-008 (amended `18f7baf`) records native PlanStore in M0
+  with browser persistence deferred, and that FR-150 / UC-15 / UC-16 acceptance statements still
+  need reconciling (either state the browser deferral or add a browser PlanStore before claiming
+  the cross-platform requirement done); FR-150 is not marked complete.
 - **Not tax advice.**
 
 ## Contributing

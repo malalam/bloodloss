@@ -1052,9 +1052,7 @@ unpaid-tax-residual, plus ss-taxation cases) and row-level invariants in
 Carlo repeatability, settlement convergence, dividend-character and short-return-path oracles).
 QA's own verification record is [`docs/qa/feature-status.md`](qa/feature-status.md) (owner:
 thing4) — it says whether a requirement was independently verified; this page says how the
-calculation works. Unit suites at `e42033a`: `blood check` ok; `blood test` → 190 picked: 186 passed, 4 failed,
-0 skipped. The 4 failures are QA tests whose expectations predate engine `16da60e`'s tax reserve
-(fixtures `employer-match`, `single-401k-contribution-growth`, `unpaid-tax-residual`, and the QA
-settlement-convergence invariant) — open, thing1/thing4. QA's `docs/qa/feature-status.md` is the
-authoritative verification record.
+calculation works. Unit suites at `9fbe406`: `blood check` ok; `blood test` → 190 picked: **190 passed, 0 failed,
+0 skipped** (QA `84be0d8` re-derived the fixtures for the tax reserve). QA's
+`docs/qa/feature-status.md` is the authoritative verification record.
 See `docs/features-status.md` for the FR-by-FR status.

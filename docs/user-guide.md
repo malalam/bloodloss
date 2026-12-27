@@ -254,12 +254,14 @@ summarises lifetime contributions, withdrawals, growth and taxes.
   available in the desktop app". The plan lives in memory for the session — **no** localStorage,
   IndexedDB, autosave or cross-tab sync.
 - **Persistence scope (M0 exception to D-008 / FR-150 / UC-15 / UC-16):** `DECISIONS.md` D-008
-  and `docs/features.md` FR-150 expect native *and* browser PlanStore adapters with local storage,
-  and UC-15 / UC-16 assume browser persistence. The shipped scope is **native-desktop persistence
-  only** (atomic single-slot JSON file + schema checks + import preview); the browser build is
-  in-memory for the session (no localStorage/IndexedDB). Browser persistence is deferred pending a
-  decision by Moalam (accept the native-only exception for v1 and amend D-008, or add browser
-  storage); FR-150 is therefore not marked complete.
+  (amended by the architect in `18f7baf`) records: native local PlanStore in M0; **browser
+  persistence deferred** in the current implementation scope (browser state is in-memory); and
+  requirements reconciliation still needed — FR-150 and UC-15 / UC-16 describe local
+  save/load/offline use without a native-only exception, so either those acceptance statements are
+  updated to say browser persistence is deferred, or a browser-local PlanStore is added before
+  claiming the cross-platform requirement done. The shipped scope is **native-desktop persistence
+  only** (atomic single-slot JSON file + schema checks + import preview); FR-150 is not marked
+  complete.
 - **Load demo** loads `planner.core.demo_us()`; **Reset** returns to the empty single-member
   "My plan" (the minimal plan).
 - The saved JSON is the `Plan` document described in [`agent-guide.md`](agent-guide.md) §2 — it

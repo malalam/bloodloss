@@ -27,17 +27,19 @@ Last updated: commit `e42033a` (engine `c288870` / `16da60e`, 0.2.0; `us-federal
 `docs/qa/feature-status.md` (snapshot `7aad42b`: 186 passed; cli 33, qa 25, ui 25 headless;
 D1/D2/D3/D4/D7 resolved, D5 open question).
 
-`blood check` → ok at `e42033a`. `blood test` → **190 picked: 186 passed, 4 failed, 0 skipped**
-(the 4 are QA tests whose expectations predate engine `16da60e`'s tax reserve: fixtures
-`employer-match` (`lifetime_contributions_cents`), `single-401k-contribution-growth`
-(`lifetime_withdrawals_cents`), `unpaid-tax-residual` (`success`) and the QA invariant "tax
-settlement converges within its documented pass limit; unpaid tax is reported as a residual" —
-open, thing1/thing4 to reconcile; QA's `docs/qa/feature-status.md` snapshot will be refreshed).
+`blood check` → ok; `blood test` → **190 picked: 190 passed, 0 failed, 0 skipped** (at `9fbe406`,
+after QA `84be0d8` re-derived the fixtures for the tax reserve: `contributions_cents` = employee +
+employer + net leftover; tax paid from the reserve with no withdrawals; `unpaid-tax-residual`
+now has a pension = expense so the reserve is empty). QA's `docs/qa/feature-status.md` snapshot
+will be refreshed by thing4 for the tax-reserve change.
 
-**Persistence scope — documented M0 exception to D-008 / FR-150 / UC-15 / UC-16** (flagged by the
-architect, 2026-12-27): D-008 (Confirmed) and FR-150 expect **both** native and browser PlanStore
-adapters with local storage, schema migrations, validated preview import and atomic writes; UC-15
-and UC-16 assume persistence in the browser too. The shipped M0 scope is **native-desktop only**:
+**Persistence scope — documented M0 exception to D-008 / FR-150 / UC-15 / UC-16** (architect
+`18f7baf`): D-008 now reads "native local PlanStore is in M0; browser persistence is deferred in
+the current implementation scope (browser state is in-memory)", and it records that **requirements
+reconciliation is still needed**: FR-150 and UC-15/UC-16 describe local save/load/offline use
+without a native-only exception — either those acceptance statements are updated to say browser
+persistence is deferred, or a browser-local PlanStore is added before claiming that cross-platform
+requirement done. The shipped M0 scope is **native-desktop only**:
 `apps/native` saves one pretty JSON document atomically to `$BLOODLOSS_PLAN` or
 `~/bloodloss-plan.json` (`bloodloss.app.PlanStore`, `std.sys.Fs.write_atomic`), with schema-version
 checks, 1 MB cap, migration warnings and an import preview dialog; the **browser build
@@ -200,7 +202,7 @@ Rows without an override are **⬜ not started**. Owner column = package owner f
 | FR-140 | P1 (clone plan) / P2 (true compare) | Scenarios: create scenario variants of a plan (override facts like retirement date, spending, all... | ui + engine | — | — | ⬜ not started  ⬜ not started |
 | FR-141 | P2 | Undo history: full-plan snapshot before each mutation (max ~10), undo with ⌘Z/Ctrl+Z, restore new... | ui + engine | — | — | ⬜ not started  ⬜ not started |
 | FR-142 | P2 | Onboarding: first-run tour explaining dashboard / simulator / insights / resources; demo plan sho... | ui + engine | — | — | ⬜ not started  ⬜ not started |
-| FR-150 | P0 | Local persistence with autosave on change, schema version + migrations, all-or-nothing multi-key writes with rollback, cross-tab reload coherence, one-time "couldn't save" dialog, legacy field migrations … | ui + apps/native | apps/native PlanStore: pretty JSON written atomically (std.sys.Fs.write_atomic) to $BLOODLOSS_PLAN or ~/bloodloss-plan.json; planner.ui store (encode_plan, decode_plan with schema-version check + migration warnings, preview_lines, import preview dialog); **browser: in-memory only (no persistence)** | ui_tests.blood; manual run | ◐ **native-only M0 exception to D-008 / FR-150 / UC-15 / UC-16**: desktop atomic single-slot save/load + schema checks work; browser has no local storage (D-008 expects a browser PlanStore adapter too — deferred, needs a decision from Moalam), no autosave, no multi-key store, no cross-tab coherence; QA: ◐ partial |
+| FR-150 | P0 | Local persistence with autosave on change, schema version + migrations, all-or-nothing multi-key writes with rollback, cross-tab reload coherence, one-time "couldn't save" dialog, legacy field migrations … | ui + apps/native | apps/native PlanStore: pretty JSON written atomically (std.sys.Fs.write_atomic) to $BLOODLOSS_PLAN or ~/bloodloss-plan.json; planner.ui store (encode_plan, decode_plan with schema-version check + migration warnings, preview_lines, import preview dialog); **browser: in-memory only (no persistence)** | ui_tests.blood; manual run | ◐ **native-only M0 exception to D-008 / FR-150 / UC-15 / UC-16** (D-008 amended `18f7baf`: native PlanStore in M0, browser persistence deferred; FR-150 / UC-15 / UC-16 reconciliation still needed): desktop atomic single-slot save/load + schema checks work; browser has no local storage, no autosave, no multi-key store, no cross-tab coherence; QA: ◐ partial |
 | FR-151 | P0 | JSON save/load: dated pretty-printed file of the whole plan + schema version + timestamp; load va... | ui + apps/native + cli | planner.ui.store: encode_plan (pretty JSON), decode_plan (rejects empty / >1 MB / malformed / newer schema; migrates older schema with warnings), preview_lines + import preview dialog (Replace plan / Cancel); CLI decode_plan rejects >1 MB | ui_tests.blood; cli_tests.blood | ◐ whole-plan JSON save/load, 1 MB cap, preview dialog, schema checks work; no dated filename/timestamp, no clipboard, no file picker  ◐ partial |
 | FR-152 | P1 | CSV export of the active table view: RFC 4180, UTF-8 BOM, CRLF, header first, raw numbers (curren... | cli | planner.cli.projection_csv: quoting via Blood csv package (csv.write_field), UTF-8 BOM, CRLF, header first, raw numbers, real + inflation factor columns, metadata block | cli_tests.blood: "projection_csv: BOM, header, exact row, metadata block, CRLF", "csv_field ..." | ◐ works in CLI (single active-view export); UI CSV export not started  ◐ partial |
 | FR-153 | P1 | Print / Save-as-PDF report: cover, plan inputs, summary with charts, accumulation, retirement, ta... | ui + cli | — | — | ⬜ not started  ⬜ not started |
