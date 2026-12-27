@@ -213,8 +213,10 @@ browser (Wasm); light/dark theme.
 - **Persistence is desktop-only in this build (M0 exception)**: the native app saves one JSON file
   atomically (`$BLOODLOSS_PLAN` or `~/bloodloss-plan.json`) with schema checks and an import
   preview; the browser build keeps the plan in memory for the session only (no localStorage /
-  IndexedDB / autosave). FR-150 / UC-15 / UC-16 assume browser persistence too — open decision for
-  Moalam; FR-150 is not marked complete.
+  IndexedDB / autosave). This is a documented M0 exception to `DECISIONS.md` D-008, FR-150 and
+  UC-15 / UC-16, which expect native *and* browser storage — open decision for Moalam (accept the
+  native-only exception for v1 / amend D-008, or add browser storage); FR-150 is not marked
+  complete.
 - **Not tax advice.**
 
 ## Contributing

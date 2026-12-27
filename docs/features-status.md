@@ -34,16 +34,18 @@ D1/D2/D3/D4/D7 resolved, D5 open question).
 settlement converges within its documented pass limit; unpaid tax is reported as a residual" —
 open, thing1/thing4 to reconcile; QA's `docs/qa/feature-status.md` snapshot will be refreshed).
 
-**Persistence scope (open requirement conflict, architect 2026-12-27):** FR-150, UC-15 and UC-16
-assume local persistence in every target including the browser build. The shipped M0 scope is
-**native-desktop only**: `apps/native` saves one pretty JSON document atomically to
-`$BLOODLOSS_PLAN` or `~/bloodloss-plan.json` (`bloodloss.app.PlanStore`), with schema-version
+**Persistence scope — documented M0 exception to D-008 / FR-150 / UC-15 / UC-16** (flagged by the
+architect, 2026-12-27): D-008 (Confirmed) and FR-150 expect **both** native and browser PlanStore
+adapters with local storage, schema migrations, validated preview import and atomic writes; UC-15
+and UC-16 assume persistence in the browser too. The shipped M0 scope is **native-desktop only**:
+`apps/native` saves one pretty JSON document atomically to `$BLOODLOSS_PLAN` or
+`~/bloodloss-plan.json` (`bloodloss.app.PlanStore`, `std.sys.Fs.write_atomic`), with schema-version
 checks, 1 MB cap, migration warnings and an import preview dialog; the **browser build
 (`apps/web`) is in-memory for the session only** (Save/Load show "…is available in the desktop
-app"; no localStorage/IndexedDB, no autosave, no cross-tab coherence). **Documented M0 exception**
-— FR-150 stays ◐ (partial) until either browser storage/autosave lands or Moalam accepts the
-native-only exception for v1; FR-151 (JSON save/load) is about the document format and is ◐ for
-its own remaining items (dated filename/timestamp, clipboard, file picker).
+app"; no localStorage/IndexedDB, no autosave, no cross-tab coherence). **FR-150 stays ◐
+(partial)** until either the browser PlanStore adapter lands or Moalam accepts the native-only
+exception for v1 and D-008 is amended accordingly. FR-151 (JSON save/load) is about the document
+format and is ◐ for its own remaining items (dated filename/timestamp, clipboard, file picker).
 On `main`: `planner.core` (7), `planner.us` (30), `planner.ca` (24 — Canada rules, engine NOT
 wired yet: `country = Ca` still rejected), `planner.engine` M0 + M1 (fixed + stochastic
 projections, Philox4x32-10 RNG, `project_many` Monte Carlo summary, settlement notes,
@@ -198,7 +200,7 @@ Rows without an override are **⬜ not started**. Owner column = package owner f
 | FR-140 | P1 (clone plan) / P2 (true compare) | Scenarios: create scenario variants of a plan (override facts like retirement date, spending, all... | ui + engine | — | — | ⬜ not started  ⬜ not started |
 | FR-141 | P2 | Undo history: full-plan snapshot before each mutation (max ~10), undo with ⌘Z/Ctrl+Z, restore new... | ui + engine | — | — | ⬜ not started  ⬜ not started |
 | FR-142 | P2 | Onboarding: first-run tour explaining dashboard / simulator / insights / resources; demo plan sho... | ui + engine | — | — | ⬜ not started  ⬜ not started |
-| FR-150 | P0 | Local persistence with autosave on change, schema version + migrations, all-or-nothing multi-key writes with rollback, cross-tab reload coherence, one-time "couldn't save" dialog, legacy field migrations … | ui + apps/native | apps/native PlanStore: pretty JSON written atomically (std.sys.Fs.write_atomic) to $BLOODLOSS_PLAN or ~/bloodloss-plan.json; planner.ui store (encode_plan, decode_plan with schema-version check + migration warnings, preview_lines, import preview dialog); **browser: in-memory only (no persistence)** | ui_tests.blood; manual run | ◐ **native-only M0 exception**: desktop atomic single-slot save/load + schema checks work; browser has no local storage (FR-150/UC-15/UC-16 browser-persistence expectation deferred — needs a decision from Moalam), no autosave, no multi-key store, no cross-tab coherence; QA: ◐ partial |
+| FR-150 | P0 | Local persistence with autosave on change, schema version + migrations, all-or-nothing multi-key writes with rollback, cross-tab reload coherence, one-time "couldn't save" dialog, legacy field migrations … | ui + apps/native | apps/native PlanStore: pretty JSON written atomically (std.sys.Fs.write_atomic) to $BLOODLOSS_PLAN or ~/bloodloss-plan.json; planner.ui store (encode_plan, decode_plan with schema-version check + migration warnings, preview_lines, import preview dialog); **browser: in-memory only (no persistence)** | ui_tests.blood; manual run | ◐ **native-only M0 exception to D-008 / FR-150 / UC-15 / UC-16**: desktop atomic single-slot save/load + schema checks work; browser has no local storage (D-008 expects a browser PlanStore adapter too — deferred, needs a decision from Moalam), no autosave, no multi-key store, no cross-tab coherence; QA: ◐ partial |
 | FR-151 | P0 | JSON save/load: dated pretty-printed file of the whole plan + schema version + timestamp; load va... | ui + apps/native + cli | planner.ui.store: encode_plan (pretty JSON), decode_plan (rejects empty / >1 MB / malformed / newer schema; migrates older schema with warnings), preview_lines + import preview dialog (Replace plan / Cancel); CLI decode_plan rejects >1 MB | ui_tests.blood; cli_tests.blood | ◐ whole-plan JSON save/load, 1 MB cap, preview dialog, schema checks work; no dated filename/timestamp, no clipboard, no file picker  ◐ partial |
 | FR-152 | P1 | CSV export of the active table view: RFC 4180, UTF-8 BOM, CRLF, header first, raw numbers (curren... | cli | planner.cli.projection_csv: quoting via Blood csv package (csv.write_field), UTF-8 BOM, CRLF, header first, raw numbers, real + inflation factor columns, metadata block | cli_tests.blood: "projection_csv: BOM, header, exact row, metadata block, CRLF", "csv_field ..." | ◐ works in CLI (single active-view export); UI CSV export not started  ◐ partial |
 | FR-153 | P1 | Print / Save-as-PDF report: cover, plan inputs, summary with charts, accumulation, retirement, ta... | ui + cli | — | — | ⬜ not started  ⬜ not started |
