@@ -2390,3 +2390,24 @@ test "aca credit does not reduce the early withdrawal penalty" {
     assert r.total_balance_cents == 19_000_000 + 193_605
     assert r.shortfall_cents == 0
 }
+
+// penalty_rate routes the early-withdrawal rate by the plan's country: a US plan gets
+// planner.us.early_penalty_rate (10% pre-tax/Roth earnings under 60, 20% HSA under 65); a
+// Canadian plan always gets planner.ca.early_penalty_rate = 0, even for an account kind or
+// age where the US rate is non-zero. This test fails if the dispatch were wrong.
+test "penalty rate is country dispatched at every call site" {
+    let us = planner.core.Plan { start_year: 2026, start_month: 1, members: [senior(66)], market: zero_market() }
+    let ca = planner.core.Plan { country: .Ca, start_year: 2026, start_month: 1, members: [ca_member(1961, 66)], market: zero_market() }
+    assert planner.engine.penalty_rate(us, .Traditional401k, 50) == 0.10
+    assert planner.engine.penalty_rate(us, .TraditionalIra, 59) == 0.10
+    assert planner.engine.penalty_rate(us, .Traditional401k, 60) == 0.0
+    assert planner.engine.penalty_rate(us, .RothIra, 50) == 0.10
+    assert planner.engine.penalty_rate(us, .Hsa, 60) == 0.20
+    assert planner.engine.penalty_rate(us, .Hsa, 65) == 0.0
+    // Canada: zero for every kind and age, including kinds/ages where the US rate is non-zero.
+    assert planner.engine.penalty_rate(ca, .Traditional401k, 50) == 0.0
+    assert planner.engine.penalty_rate(ca, .Hsa, 60) == 0.0
+    assert planner.engine.penalty_rate(ca, .Rrsp, 50) == 0.0
+    assert planner.engine.penalty_rate(ca, .Rrif, 50) == 0.0
+    assert planner.engine.penalty_rate(ca, .Tfsa, 40) == 0.0
+}

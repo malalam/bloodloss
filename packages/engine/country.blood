@@ -192,6 +192,18 @@ fn bracket_ok(st: Sim, plan: planner.core.Plan, year: i32, add: i64) -> bool {
     }
 }
 
+/// Early-withdrawal additional-tax rate for a withdrawal from `kind` at `age`, dispatched by
+/// the plan's country: planner.us.early_penalty_rate for US plans (10% pre-tax/Roth earnings
+/// under 60, 20% HSA under 65) and planner.ca.early_penalty_rate for Canadian plans (always 0
+/// — Canada has no early-withdrawal penalty). Every penalty computation in the engine goes
+/// through this function.
+pub fn penalty_rate(plan: planner.core.Plan, kind: planner.core.AccountKind, age: u8) -> f64 {
+    match plan.country {
+        .Us => planner.us.early_penalty_rate(kind, age),
+        .Ca => planner.ca.early_penalty_rate(kind, age),
+    }
+}
+
 /// Mandatory minimum withdrawal for one account slot in the first simulated month of a tax
 /// year (0 when none is due):
 ///   US: pre-tax accounts from planner.us.rmd_start_age(birth_year); amount = balance / rmd_divisor(age)

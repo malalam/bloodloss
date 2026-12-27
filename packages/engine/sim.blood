@@ -382,12 +382,11 @@ fn take(mut st: Sim, plan: planner.core.Plan, slot: u64, want: i64, age: u8) -> 
     let kind = slot_kind(plan, slot)
     if tr == planner.core.TaxTreatment.Pretax {
         // US: pre-tax withdrawals are ordinary income + early-withdrawal penalty.
-        // CA: registered withdrawals (RRSP/RRIF/LIRA/LIF) are ordinary income, no penalty.
+        // CA: registered withdrawals (RRSP/RRIF/LIRA/LIF) are ordinary income, no penalty
+        // (penalty_rate dispatches by country: planner.ca returns 0).
         st.ytd.tax_deferred_withdrawals += amount
-        if plan.country == planner.core.Country.Us {
-            let rate = planner.us.early_penalty_rate(kind, age)
-            if rate > 0.0 { st.ytd.early_penalty += round_cents(amount.to_f64() * rate) }
-        }
+        let prate = penalty_rate(plan, kind, age)
+        if prate > 0.0 { st.ytd.early_penalty += round_cents(amount.to_f64() * prate) }
     } else if tr == planner.core.TaxTreatment.Taxable {
         // Pro-rata cost basis: the basis slice is amount x (basis / balance). When the holding
         // is underwater (basis > balance) the slice exceeds the amount and the difference is a
@@ -409,15 +408,15 @@ fn take(mut st: Sim, plan: planner.core.Plan, slot: u64, want: i64, age: u8) -> 
             let earnings = amount - from_basis
             if earnings > 0 && age < 60 {
                 st.ytd.other_ordinary += earnings
-                let rate = planner.us.early_penalty_rate(kind, age)
-                if rate > 0.0 { st.ytd.early_penalty += round_cents(earnings.to_f64() * rate) }
+                let prate = penalty_rate(plan, kind, age)
+                if prate > 0.0 { st.ytd.early_penalty += round_cents(earnings.to_f64() * prate) }
             }
         }
     } else if tr == planner.core.TaxTreatment.Hsa {
         if age < 65 {
             st.ytd.other_ordinary += amount
-            let rate = planner.us.early_penalty_rate(kind, age)
-            if rate > 0.0 { st.ytd.early_penalty += round_cents(amount.to_f64() * rate) }
+            let prate = penalty_rate(plan, kind, age)
+            if prate > 0.0 { st.ytd.early_penalty += round_cents(amount.to_f64() * prate) }
         }
     }
     st.slots[slot].balance = avail - amount
