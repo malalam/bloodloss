@@ -458,8 +458,8 @@ pub fn pct_text(p: f64) -> str {
 }
 
 /// Monte Carlo headline cards: probability of success, bankruptcy chance, median final balance,
-/// mean lifetime taxes. Numbers come straight from `planner.engine.MultiSummary`.
-pub fn draw_mc_cards(s: State, mc: planner.engine.MultiSummary, mut v: ui.View<Msg>, dark: bool) {
+/// mean lifetime taxes. Numbers come straight from `planner.core.MultiSummary`.
+pub fn draw_mc_cards(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, dark: bool) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let ps = mc.probability_of_success
     let cb = mc.chance_of_bankruptcy
@@ -478,7 +478,7 @@ pub fn draw_mc_cards(s: State, mc: planner.engine.MultiSummary, mut v: ui.View<M
 }
 
 /// Fan chart: P10–P90 band filled, P10/P90 thin lines, P50 median line.
-fn draw_mc_fan(s: State, mc: planner.engine.MultiSummary, mut v: ui.View<Msg>, dark: bool, w: f32) {
+fn draw_mc_fan(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, dark: bool, w: f32) {
     let yrs = mc.years
     if yrs.len() == 0u64 { return }
     let sym = planner.core.currency_symbol(s.plan.country)
@@ -486,7 +486,7 @@ fn draw_mc_fan(s: State, mc: planner.engine.MultiSummary, mut v: ui.View<Msg>, d
     for y in yrs { if y.p90_balance_cents > peak { peak = y.p90_balance_cents } }
     let band = info_color(dark)
     let med = theme_of(dark).accent
-    let caption = "Peak P90 ${planner.core.format_compact(peak, sym)} · P50 final ${planner.core.format_compact(mc.median_final_balance_cents, sym)} · ${mc.runs} runs, seed ${mc.seed}"
+    let caption = "Peak P90 ${planner.core.format_compact(peak, sym)} · P50 final ${planner.core.format_compact(mc.median_final_balance_cents, sym)} · ${mc.runs} runs, seed ${mc.seed} · ages ${mc.start_age}–${mc.end_age} · rules ${mc.rules_id}"
     let st = st_card(mut v, dark)
     v.col("mc_fan", ui.Box { style: st, gap: 6.0 }) { mut v =>
         v.label_styled("Portfolio balance — Monte Carlo bands", st_h2(mut v, dark))
@@ -507,7 +507,7 @@ fn draw_mc_fan(s: State, mc: planner.engine.MultiSummary, mut v: ui.View<Msg>, d
     }
 }
 
-fn paint_mc_fan(mut c: ui.canvas.Ctx, mc: planner.engine.MultiSummary, w: f32, h: f32, dark: bool) {
+fn paint_mc_fan(mut c: ui.canvas.Ctx, mc: planner.core.MultiSummary, w: f32, h: f32, dark: bool) {
     let t = theme_of(dark)
     let left = 6.0
     let right = w - 6.0
@@ -564,7 +564,7 @@ const MC_TAX: f32 = 90.0
 const MC_RET: f32 = 72.0
 const MC_BANK: f32 = 82.0
 
-fn draw_mc_table(s: State, mc: planner.engine.MultiSummary, mut v: ui.View<Msg>, dark: bool) {
+fn draw_mc_table(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, dark: bool) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let yrs = mc.years
     let st = st_card(mut v, dark)
@@ -602,6 +602,6 @@ fn draw_mc_table(s: State, mc: planner.engine.MultiSummary, mut v: ui.View<Msg>,
                 }
             }
         }
-        v.label_styled("Retired = share of runs in the retirement phase that year; Bankrupt = share that ran out of money that year. Bands are balances across runs.", st_muted(mut v, dark))
+        v.label_styled("Retired = share of runs in the retirement phase that year; Bankrupt = share that ran out of money that year. Bands are balances across runs. Rules ${mc.rules_id} · retirement age ${mc.retirement_age} · seed ${mc.seed}", st_muted(mut v, dark))
     }
 }

@@ -31,7 +31,7 @@ pub struct State {
     /// Why the engine cannot project this plan (planner.engine.unsupported_reason), "" when it can.
     pub blocked: str = ""
     /// Monte Carlo summary when the plan's simulation mode is MonteCarloStochastic.
-    pub mc: Option<planner.engine.MultiSummary> = .None
+    pub mc: Option<planner.core.MultiSummary> = .None
     pub has_projection: bool = false
     /// A decoded plan waiting for the user to confirm the import preview.
     pub pending: Option<planner.core.Plan> = .None
