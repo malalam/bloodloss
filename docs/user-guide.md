@@ -2,10 +2,9 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `5d7c7c7` (engine **0.3.0**): the shared screens (`packages/ui`), the native
-desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm) are on `main`; `blood
-check` passes; `blood test` → 319 picked, 319 passed, 0 failed, 0 skipped; the UI headless suite
-has 45 tests.
+Status at commit `da2b019` (engine **0.3.0**): the shared screens (`packages/ui`), the native
+desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm, now an installable PWA)
+are on `main`; `blood check` passes; `blood test` → 333 picked, 333 passed, 0 failed, 0 skipped.
 
 **Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
 and flows below are unchanged; the look is:
@@ -240,6 +239,12 @@ Stochastic → one seeded trial (trial 0 with the plan's **Random seed**); Monte
 `project_many` with the plan's **Runs (Monte Carlo)** and **Random seed**. Historical backtest
 modes are not offered (rejected without a licensed dataset). The footer shows the active mode.
 
+**Health-cost opt-ins (US only, both off by default)**: switches **Include Medicare Part B+D
+premiums (age 65+)** (writes `plan.include_medicare`) and **ACA premium tax credit (before 65)**
+(writes `plan.include_aca_credit`); when ACA is on, **Benchmark silver premium $/yr (0 = no
+credit)** and **Family size (1-12)** appear. See methodology §10.11 for how the premiums and the
+refundable credit are computed.
+
 ### 3.9 Field formats
 
 - **Dollar amounts**: `25000`, `25,000` or `25k` (also `1.5m`); blank optional amounts mean "not
@@ -285,6 +290,9 @@ card opens a centered dialog (title, big value, "Formula: …", bullet derivatio
 line "Return scenario: … · <mode> · rules <id>") explaining 8 figures — single-run: Portfolio at
 retirement, Lasts to, Retirement spending, Lifetime taxes; Monte Carlo: Probability of success,
 Chance of bankruptcy, Median final balance, Mean lifetime taxes (Close button / Escape). The
+Lifetime-taxes derivation lists ACA credits, the OAS clawback and Medicare premiums when they
+apply, and labels the sub-national tax "provincial/territorial" for Canada; Monte Carlo captions
+include the batch region ("United States" / "Canada · <Province>"). The
 **Methodology** tab adds **"How each headline is derived"** (portfolio at retirement, success /
 runs short, retirement spending, lifetime taxes, Monte Carlo definitions) and **"Build
 constants"** ("Engine <ver> · US rules us-federal-2026.v1 · CA rules ca-2026.v1 · default return
@@ -303,8 +311,10 @@ With no projection the cards show "–".
 
 - **Portfolio balance over time** — total + account stack lines, area, retirement marker, with a
   caption of the peak and year/age range.
-- **Income vs spending by year** — bars for income and spending, with the peak per year.
-- **Taxes by year** — bars of total tax per year (nominal), with the peak.
+- **Income vs spending by year** — bars for income and spending, with the peak per year; the
+  caption also notes lifetime Medicare premiums when Medicare is included.
+- **Taxes by year** — bars of total tax per year (nominal), with the peak; the caption notes ACA
+  credits and the OAS clawback when present.
 
 All amounts are nominal.
 
@@ -403,10 +413,15 @@ taxes.
 ## 7. Browser build differences
 
 - Same screens and the same engine (Wasm); all computation is local.
-- No file save/load and no persistence (no localStorage/IndexedDB): the plan is lost when the
-  tab closes — see the M0 persistence exception in §6.
-- First load needs `index.html`, the JS host (`apps/web/js/`), `ui.wgsl` and
-  `apps/web/surface.wasm`; after that the app runs in the page.
+- **Installable PWA / offline shell (FR-165, `3968e1d`)**: `apps/web/manifest.webmanifest`
+  (name BloodLoss, theme colour `#8B5CF6`, `standalone` display, icons 192/512) and `apps/web/sw.js`
+  cache the app shell — `index.html`, `js/*`, `js/ui.wgsl` and `surface.wasm` — with network-first
+  pages and stale-while-revalidate assets. `index.html` registers the service worker; this needs
+  **https or localhost**, and after the first load the app works offline (installable from the
+  browser menu).
+- **Save/Load are still native-only and there is no browser persistence** (no
+  localStorage/IndexedDB): the plan is lost when the tab closes — see the M0 persistence
+  exception in §6.
 
 ## 8. Known limitations
 

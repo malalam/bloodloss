@@ -77,7 +77,7 @@ scripts/build-web.sh        # builds apps/web/surface.wasm (bloodloss.web -> was
 scripts/serve-web.sh        # serves apps/web at http://localhost:8080/ (port optional)
 ```
 
-Same screens and engine in the browser; the plan stays in memory (no save/load in the browser).
+Same screens and engine in the browser; the plan stays in memory (Save/Load are native-only). It ships as an installable **PWA** (`manifest.webmanifest`, icons 192/512, `sw.js` offline shell cache — needs https or localhost).
 *Status: `apps/web` (host JS, index.html, surface.blood) is on `main`.*
 
 ### Run the CLI
@@ -188,7 +188,7 @@ browser (Wasm); light/dark theme.
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Works in `planner.ca` and in the engine** (`a20c746`: CA facts/settle, FR-072 order, RRIF/RRSP minimums, CPP/OAS, limits; `rules_id` `ca-2026.v1`); UI still offers US only |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`5d7c7c7`) | `blood check` ok; `blood test`: 319 picked, **319 passed, 0 failed, 0 skipped** (ui 45); engine version 0.3.0 |
+| `blood check` / `blood test` (`da2b019`) | `blood check` ok; `blood test`: 333 picked, **333 passed, 0 failed, 0 skipped**; engine version 0.3.0 |
 
 ## Known limitations
 
@@ -212,7 +212,7 @@ browser (Wasm); light/dark theme.
 - **Windows** native builds are experimental in Blood; expect rough edges.
 - **No market data** is bundled: historical datasets must be separately licensed, attributed and
   checksummed before they ship (D-007).
-- **Persistence is desktop-only in this build (M0 exception)**: the native app saves one JSON file
+- **Browser**: installable PWA with an offline app shell (FR-165, `3968e1d`), but **persistence is desktop-only in this build (M0 exception)**: the native app saves one JSON file
   atomically (`$BLOODLOSS_PLAN` or `~/bloodloss-plan.json`) with schema checks and an import
   preview; the browser build keeps the plan in memory for the session only (no localStorage /
   IndexedDB / autosave). `DECISIONS.md` D-008 (amended `18f7baf`) records native PlanStore in M0
