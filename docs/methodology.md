@@ -11,15 +11,15 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[implemented]** = code exists and is covered by passing tests (the test file is named);
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
-> Last review: commit `7f5d656` (engine 0.2.0, `planner.ca` ca-2026.v1). `blood test` → 175
-> picked: 170 passed, 4 failed, 2 skipped, 1 refused (see §13 for the list).
+> Last review: commit `8762017` (engine 0.2.0, `us-federal-2026.v1`, `ca-2026.v1`). `blood test`
+> → 179 picked: 179 passed, 0 failed, 1 skipped.
 > Implemented: `planner.core`, `planner.us` (US federal 2026), `planner.ca` (Canada 2026 rules,
 > 24 tests — **engine not wired yet**), `planner.engine` M0 + M1 (fixed-return and stochastic
 > monthly projections, Philox4x32-10 RNG, `project_many` Monte Carlo summary, withdrawals, RMDs,
 > tax settlement + diagnostics, `analyze`), `planner.cli` (metrics from `analyze`), `planner.ui`
-> + `apps/native` + `apps/web`, QA fixtures + invariants.
+> + `apps/native` + `apps/web`, QA fixtures + invariants + oracles.
 > Not implemented yet: historical return provider (rejected), physical assets, engine wiring of
-> Canada (rejected), SWR-target retirement trigger, withdrawal-start-age eligibility,
+> Canada (plan blocked), SWR-target retirement trigger, withdrawal-start-age eligibility,
 > multi-member households, CLI `mc` / UI Monte Carlo wiring — see §2.6 and
 > `docs/features-status.md`.
 
@@ -620,6 +620,15 @@ previous year.
    ordinary bracket of the last dollar, the **lower** bracket at an exact boundary, 0.0 when
    ordinary taxable income is 0.
 
+Conventions for `marginal_rate` / `effective_rate` (in `planner.us`): `marginal_rate` is the
+ordinary bracket rate of the last dollar of ordinary taxable income only — not combined with
+NIIT, state tax or payroll; 0.0 when ordinary taxable income is 0. `effective_rate` =
+`total_tax_cents / gross_income_cents` (0 if gross ≤ 0). The standard deduction offsets ordinary
+income first, then preferential income (Qualified Dividends and Capital Gain Tax Worksheet
+stacking). There is no tax-exempt-interest field (`TaxFacts` has none: treated as 0). The
+`RULES_YEAR` 2026 tables are used for every simulated year via `inflation_index`; `TaxFacts.year`
+is reserved for future multi-year table sets.
+
 **2026 ordinary bracket upper bounds (taxable income, dollars)** — Rev. Proc. 2025-32 § 4.01
 Tables 1–3 (rates 10, 12, 22, 24, 32, 35, 37% over the seven slices):
 
@@ -749,6 +758,12 @@ gains, the 50-state modules (FR-099 P2 — flat placeholder only).
 
 ### 10.12 Annual settlement inside the engine **[implemented]**
 
+**Convergence contract (from `planner.us`/`planner.ca`):** `settle()` is a pure function of
+`TaxFacts`. Every gross-up pass must pass the **same opening** `capital_loss_carryover_in_cents`
+snapshot (taken before iterating) and read `capital_loss_carryover_out_cents` once from the
+converged result — never feed the carryover back into the same year's iterations. The engine owns
+the iteration limit, tolerance and residual warning.
+
 At the last month of the tax year (`settle_and_capture` in `sim.blood`):
 
 1. `res = planner.us.settle(build_facts(...))`. `due = res.net_tax_due_cents` (total tax −
@@ -799,46 +814,76 @@ with sources as cited in the package header.
 | RRIF/LIRA/LIF minimum factors | CRA "Chart — Prescribed factors" ("All other RRIFs": 71 5.28% … 94 18.79%, 95+ 20.00%); 1/(90 − age) for age ≤ 70 (Income Tax Regulations s.7308) |
 | Contribution limits | CRA "MP, DB, RRSP, DPSP, ALDA, TFSA limits, YMPE and YAMPE" — RRSP dollar limit $33,810, TFSA $7,000, FHSA $8,000/year and $40,000 lifetime (ITA s.146.6); RRSP deduction 18% of earned income up to the dollar limit |
 
+Other sources: ESDC CPP payment amounts (January 2026 maximum at 65 $1,507.65/month =
+$18,091.80/yr); ESDC OAS payments (Oct–Dec 2026 maximum $762.50/month 65–74, $838.75/month 75+);
+CRA T4032ON Jan 2026 for the Ontario health premium schedule and tax reduction; CRA T4032BC July
+2026 for the BC tax reduction; CRA "MP, DB, RRSP, DPSP, ALDA, TFSA limits, YMPE and the YAMPE"
+(YMPE 2026 $74,600).
+
 Indexing convention: indexed amounts = 2026 base × `inflation_index`, rounded to the nearest
-whole dollar (ties away from zero). Statutory fixed schedules (Ontario surtax thresholds scaled,
-Ontario health premium brackets, OAS recovery threshold scaled) are documented at each function;
-non-positive `inflation_index` falls back to 1.0.
+whole dollar (ties away from zero); RRSP limit rounded to the nearest $10, TFSA limit to the
+nearest $500, FHSA not indexed, CPP/OAS benefits scaled to exact cents. Statutory fixed schedules
+(Ontario health premium brackets are not indexed; Ontario surtax thresholds scaled; OAS recovery
+threshold scaled) are documented at each function; non-positive `inflation_index` falls back to
+1.0.
 
 ### 11.1 Rules implemented in `planner.ca`
 
 - **Federal tax**: brackets 14% to $58,523; 20.5% to $117,045; 26% to $181,440; 29% to $258,482;
-  33% above. Basic personal amount $16,452 max / $14,829 min as a 14% non-refundable credit
-  (phase-out at high income).
-- **Provincial / territorial tax** for all 13 jurisdictions (brackets, BPAs and credits; Ontario
-  surtax 20% over $5,818 +36% over $7,446, Ontario health premium schedule, Ontario tax reduction;
-  BC tax reduction; Quebec federal abatement 16.5% of federal tax payable) — `provincial_tax`,
+  33% above. Enhanced basic personal amount $16,452 max / $14,829 min as a 14% non-refundable
+  credit, phased out between $181,440 and $258,482 (the phase-out interpolation is flagged TODO
+  in the code: verify against CRA TD1-WS 2026).
+- **Provincial / territorial tax** for all 13 jurisdictions: brackets (Quebec 14% to $54,345; 19%
+  to $108,680; 24% to $132,245; 25.75% above), BPAs and credits from CRA T4032 Section A (Jan
+  2026, with the July 2026 revisions: BC lowest rate 5.60% and tax reduction $690 max, phased out
+  at 3.56% of net income over $25,570, nil at $44,952; NL BPA $13,094; PE 6th bracket $200,000 at
+  20%); **Ontario** surtax 20% over $5,818 + 36% over $7,446, health premium schedule ($0 up to
+  $20,000, then min(300, 6% over 20,000), min(450, 300 + 6% over 36,000), min(600, 450 + 25% over
+  48,000), min(750, 600 + 25% over 72,000), min(900, 750 + 25% over 200,000)), Ontario tax
+  reduction = lesser of provincial tax and (2 × $300 − provincial tax, floored at 0); **Quebec**
+  federal abatement 16.5% of federal tax payable (ITA s.120(2)) — `provincial_tax`,
   `ontario_surtax_cents`, `ontario_health_premium_cents`, `provincial_brackets` helpers.
+  *Flagged TODO in the code:* Manitoba 2026 bracket discrepancy (CRA 2026 rates page 47,564 /
+  101,200 vs T4032 Jan 2026 47,000 / 100,000; BPA 15,780 from T4032).
 - **Capital gains inclusion at 50%**, stacked on ordinary income; net capital losses carry
-  forward and offset only capital gains (ITA s.111(1)(b)).
+  forward and offset capital gains only (ITA s.111(1)(b)) — there is no $3,000 deduction against
+  ordinary income in Canada.
 - **RRSP deduction** reduces taxable income (18% of earned income up to the dollar limit).
 - **CPP**: `cpp_max_at_65_cents(idx)`, `cpp_benefit_cents(amount_at_65, claim_age)` — −0.6%/month
   before 65 (earliest 60), +0.7%/month after 65 (latest 70), 100% taxable.
 - **OAS**: `oas_max_at_65_cents(idx)`, `oas_benefit_cents(amount_at_65, claim_age, age)` — +0.6%/mo
   deferral 65→70, +10% from 75; **OAS recovery tax** (`oas_recovery_tax_cents`) 15% of prior-year
-  income over the threshold, capped at the OAS pension, reported separately.
+  income over the 2026 threshold $93,454, capped at the OAS pension, reported separately (the
+  engine supplies prior-year income; it falls back to current-year net income when unavailable).
 - **Minimum withdrawals**: `rrif_minimum_factor(age)`, `rrif_minimum_cents(balance, age)`,
   `rmd_divisor(age)` (reciprocal of the prescribed factor, 0 below 72), `rmd_start_age(birth_year)`
-  = 72; 1/(90 − age) for age ≤ 70; CRA table 71–94; 20% from 95.
+  = 72 (RRSP converts at 71, first minimum at 72). Factor: `1/(90 − age)` for age ≤ 70; CRA
+  prescribed factors 71 5.28%, 72 5.40%, 73 5.53%, 74 5.67%, 75 5.82%, 76 5.98%, 77 6.17%,
+  78 6.36%, 79 6.58%, 80 6.82%, 81 7.08%, 82 7.38%, 83 7.71%, 84 8.08%, 85 8.51%, 86 8.99%,
+  87 9.55%, 88 10.21%, 89 10.99%, 90 11.92%, 91 13.06%, 92 14.49%, 93 16.34%, 94 18.79%, 95+ 20.00%.
 - **Contribution limits**: `contribution_limit(kind, age, year, inflation_index)` — RRSP dollar
   limit $33,810, TFSA $7,000, FHSA $8,000/year ($40,000 lifetime tracked by the engine);
   `early_penalty_rate` is always 0.0 (no early-withdrawal penalty in Canada).
 - **Couple / splitting**: "taxed as a couple" is the even-split approximation (FR-116): household
-  income halved, each half taxed as a single filer, total = 2 × tax(half).
+  income halved, each half taxed as a single filer, total = 2 × tax(half); the OAS means-test
+  prior-year income is halved too; carryover is computed on the full household amounts.
+- **Rates**: `marginal_rate` = combined federal bracket (net of the 16.5% Quebec abatement for
+  QC) + provincial bracket on the last dollar of taxable income, excluding surtax, health
+  premium, reductions and credit phase-outs; `effective_rate` = `total_tax_cents /
+  gross_income_cents`.
 - **Convergence contract (engine)**: `settle()` is pure; every gross-up pass must pass the SAME
   opening `capital_loss_carryover_in_cents` (one snapshot before iterating) and read
   `capital_loss_carryover_out_cents` once from the converged result — never feed the carryover
-  back into the same year's iterations.
+  back into the same year's iterations (see §10.12).
 
 **Documented scope limits (v1, in `packages/ca/lib.blood`)**: only the basic personal credit
 (federal and provincial) is modelled — CPP/QPP base and EI premiums paid, the Canada employment
-amount, age amount, pension income credit, dividend tax credit/gross-up, eligible pension
-splitting, medical expenses and other credits are **not** modelled (dividends are treated as
-ordinary income).
+amount, age amount, pension income credit, disability, medical expenses, dividend gross-up and
+dividend tax credits are **not** modelled (dividends are treated as ordinary income); eligible
+pension income splitting, Quebec's own tax reduction/abatement details beyond brackets + BPA and
+territorial cost-of-living items are not modelled. Ontario's health premium is included in
+provincial tax. Two items are flagged TODO in the code: the enhanced-BPA phase-out interpolation
+(verify against TD1-WS 2026) and the Manitoba 2026 bracket discrepancy noted above.
 
 ### 11.2 Engine-side Canadian behaviour (not wired yet)
 
@@ -956,9 +1001,7 @@ unpaid-tax-residual, plus ss-taxation cases) and row-level invariants in
 Carlo repeatability, settlement convergence, dividend-character and short-return-path oracles).
 QA's own verification record is [`docs/qa/feature-status.md`](qa/feature-status.md) (owner:
 thing4) — it says whether a requirement was independently verified; this page says how the
-calculation works. Unit suites at `7f5d656`: core 7, us 30, ca 24, engine + mc, cli, ui 19.
-`blood test` at `7f5d656`: 175 picked → 170 passed, 4 failed (2 CLI tests: metrics_of sample,
-validate message; 2 QA fixtures cash-vs-taxable-order and shortfall-bankruptcy on
-`retirement_spending_cents`, which changed to Retirement-phase rows only), 2 skipped, 1 refused
-(QA test "short return path fails explicitly" — unhandled `EngineError` in the test). See
-`docs/features-status.md` for the FR-by-FR status.
+calculation works. Unit suites at `8762017`: core 7, us 30, ca 24, engine + mc, cli, ui 19, qa 24.
+`blood test` at `8762017`: 179 picked → **179 passed, 0 failed, 1 skipped** (Monte Carlo seed
+repeatability is covered by an invariant; QA's `docs/qa/feature-status.md` records the details).
+See `docs/features-status.md` for the FR-by-FR status.

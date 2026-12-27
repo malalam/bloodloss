@@ -145,7 +145,7 @@ browser (Wasm); light/dark theme.
 | `packages/engine` | `planner.engine` | Engine 0.2.0: monthly loop, withdrawals, RMDs, settlement + notes, fixed + stochastic providers, Philox4x32-10 RNG, `project_many` Monte Carlo summary, `analyze` | **M0 + M1 works** (`engine_tests` + `mc_tests`); historical rejected; physical assets not simulated |
 | `packages/us` | `planner.us` | US federal rules and versioned tables (`settle`, `rmd_start_age`, `rmd_divisor`, `contribution_limit`, `early_penalty_rate`) | **works** (30 tests) |
 | `packages/ca` | `planner.ca` | Canada 2026 federal/provincial rules, CPP/OAS, RRIF minimums, limits (`ca-2026.v1`) | **works in `planner.ca`** (24 tests); engine still rejects `country = Ca` until wired |
-| `packages/ui` | `planner.ui` | Shared screens (`draw(s, v)` / `on(s, msg, cmds)`), state, forms with validation, results cards/charts/table | **on main**; 19 headless tests (1 failing at `9a42f58`) |
+| `packages/ui` | `planner.ui` | Shared screens (`draw(s, v)` / `on(s, msg, cmds)`), state, PlanStore/import preview, results cards/charts/table | **on main**; 19 headless tests passing |
 | `packages/cli` | `planner.cli` | CLI: plan JSON in, projection/CSV out | **works** (`validate`, `run`, `example`, `export-csv`; `mc` exits 3) |
 | `apps/native` | `bloodloss.app` | Native desktop entry (`ui.app.run`), Save/Load to `~/bloodloss-plan.json` | **on main** |
 | `apps/web` | `bloodloss.web` | Wasm exports (`surface.blood`) + `index.html` + JS host (`js/`) + `ui.wgsl` | **on main** |
@@ -181,12 +181,12 @@ browser (Wasm); light/dark theme.
 | US federal 2026 tax rules (brackets, standard deduction, LTCG stacking, NIIT, Social Security, capital losses, FICA, flat state placeholder, RMDs, contribution limits, early penalties) | **Works** — 30 tests in `packages/us` |
 | Projection engine 0.2.0 — fixed returns, stochastic/Monte Carlo, RNG, settlement notes, metrics | **Works** — `engine_tests.blood` + `mc_tests.blood` (incl. Philox raw-word vectors); physical assets, SWR-target trigger, withdrawal-start-age enforcement and multi-member not implemented |
 | CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`) | **Works** — 27 tests in `packages/cli`; `mc` exits 3 (not wired to `project_many` yet) |
-| UI: screens, native app, browser build | **On `main`** — 19 headless UI tests (1 failing at `9a42f58`); native build via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
-| QA fixtures + invariants | **On `main`** — 10 fixtures + SS tax cases + invariants/oracles (`docs/qa/feature-status.md`); 2 fixture mismatches open at `7f5d656` (`retirement_spending_cents` definition change) |
+| UI: screens, native app, browser build | **On `main`** — 19 headless UI tests passing; minimal initial plan, Plan check, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
+| QA fixtures + invariants | **On `main`** — 10 fixtures + SS tax cases + invariants/oracles (`docs/qa/feature-status.md`), all passing at `8762017` |
 | Monte Carlo (engine `project_many`) | **Works in the engine** — 500 runs ≈ 1 s; not yet exposed in the CLI (`mc`) or the UI; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Rules work in `planner.ca`** (24 tests); the engine still rejects `country = Ca` (`unsupported-country:ca`) until wired (M4) |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood test` on `main` (`7f5d656`) | 175 picked: 170 passed, 4 failed, 2 skipped, 1 refused |
+| `blood test` on `main` (`8762017`) | 179 picked: 179 passed, 0 failed, 1 skipped |
 
 ## Known limitations
 
