@@ -2,11 +2,11 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `ed61d5d` (engine 0.2.0 + Canada + scenarios + age-65+ credits): the shared
-screens (`packages/ui`), the native desktop entry (`apps/native`) and the browser build
-(`apps/web`, Wasm) are on `main`; `blood check` passes; `blood test` → 259 picked, 254 passed,
-4 failed (QA fixtures whose expected numbers predate engine `c1d45a1`: age-65+ credits + cent-exact
-bracket fill — thing4 re-deriving), 1 refused (QA FR-124 test argument count), 0 skipped.
+Status at commit `6cbfdfb` (engine 0.2.0 + Canada + scenarios + age-65+ credits + explainability):
+the shared screens (`packages/ui`), the native desktop entry (`apps/native`) and the browser
+build (`apps/web`, Wasm) are on `main`; `blood check` passes; `blood test` → 281 picked, 276
+passed, 4 failed (QA fixtures predating engine `c1d45a1` — thing2/thing4 resolving), 1 refused
+(QA FR-124 test argument count), 0 skipped; the UI headless suite has 36 tests.
 
 **Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
 and flows below are unchanged; the look is:
@@ -81,7 +81,7 @@ memory for the session only** — there is no file save/load and no persistence 
 |---|---|
 | **Top bar** | **BloodLoss** title · **Plan name** field (edits `plan.name` live) · the four tabs **Plan · Results · Methodology · Help** · the status line (last action's feedback) · **"N to fix"** badge (inline field validation errors) · **"N plan check"** badge (`planner.core.validate` issues) · **Light/Dark** theme toggle (shows the theme it switches to) · **Load demo** · **Save** · **Load** · **Reset** |
 | **Body** | The active tab, or the **import preview dialog** ("Load this plan?") while a loaded file waits for confirmation |
-| **Footer** | "Planning estimates only — not tax, legal or investment advice." plus the currency symbol, country, start year-month and the return-mode stamp: `Fixed returns`, `Stochastic (seed S)` or `Monte Carlo (N runs, seed S)` |
+| **Footer** | "Planning estimates only — not tax, legal or investment advice." plus the currency symbol (nominal dollars), country, start year-month, the return-mode stamp (`Fixed returns`, `Stochastic (seed S)` or `Monte Carlo (N runs, seed S)`), the return scenario (`Return scenario: <name>`) and the rules id (`us-federal-2026.v1` / `ca-2026.v1`) |
 
 The dark theme is the default; **Light/Dark** switches the palette for the session.
 
@@ -133,8 +133,8 @@ assets, rules) an **Off** toggle that disables the item without deleting it.
 
 ### 3.1a "Prepare your simulation" checklist and warnings
 
-A **Prepare your simulation — N of M ready** card lists the checklist items with a hint for any
-missing one: **Timeline** (add a member: birth year, retirement age, life expectancy),
+A **Prepare your simulation — k of 5 ready** callout (Plan summary and Results; hidden when all
+five are ready) lists the checklist items with a ✓ or ○ and a hint for any missing one: **Timeline** (add a member: birth year, retirement age, life expectancy),
 **Filing status** (in Tax & simulation), **Account** (add at least one account in Accounts),
 **Income** (add a salary or an income stream, e.g. Social Security), **Expenses** (add an expense
 or set retirement spending).
@@ -263,6 +263,10 @@ The same notes appear for the drilled-down trial path in Monte Carlo mode (§4.5
 
 ### 4.2 Headline cards
 
+Each card is **clickable**: it opens a formula / step-by-step derivation dialog for that figure;
+the **Methodology** tab adds "How each headline is derived" plus the build constants (engine
+version, US and Canada rules ids, scenario spread).
+
 | Card | Value | Sub-line |
 |---|---|---|
 | **Portfolio at retirement** | total balance at the start of the retirement year (compact, nominal) | "at age N · N years away" |
@@ -317,8 +321,8 @@ All amounts are nominal.
 ### 4.6 Year-by-year projection table (Fixed returns / Stochastic, and inside a trial drill-down)
 
 Columns: **Year, Age, Phase, Balance, Income, Expenses, Taxes, Withdrawals, Shortfall**, plus
-**Savings rate** and **Withdrawal rate** percentages (FR-048: contributions ÷ income, and
-withdrawals ÷ reconstructed opening portfolio). Phase reads "Accumulate", "Retired" or
+**Save %** and **Draw %** (FR-048: contributions ÷ income, and withdrawals ÷ reconstructed
+opening portfolio). Phase reads "Accumulate", "Retired" or
 "Shortfall" (bankrupt). A footer summarises lifetime contributions, withdrawals, growth and
 taxes.
 

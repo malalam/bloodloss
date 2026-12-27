@@ -247,6 +247,7 @@ field is omitted on decode; "—" means the field is required on decode.
 | `physical_assets` | `Vec<PhysicalAsset>` | `[]` | |
 | `contribution_rules` | `Vec<ContributionRule>` | `[]` | applied in ascending `rank` |
 | `leftover` | `LeftoverRule` | `Save` | `Save` \| `Spend` |
+| `glide_path` | `Option<GlidePath>` | `null` | FR-029: `GlidePath { target_bond_percent: 0..=100, end_age: 18..=110 }`; across years each account's bond share is interpolated from its `percent_bonds` at the plan start age to `target_bond_percent` at `end_age`, then held; `Savings` ignores it |
 | `withdrawal_strategy` | `WithdrawalStrategy` | `Default` | FR-073: `Default` (country order) \| `TaxDeferredFirst` \| `TaxableFirst` \| `RothFirst` \| `Proportional` \| `Custom { order: [account ids] }` (JSON: `"Proportional"` or `{"Custom":{"order":["a1","a2"]}}`); minimums always come first |
 | `spending` | `SpendingSettings` | see below | |
 | `market` | `MarketAssumptions` | see below | |
@@ -278,7 +279,7 @@ field is omitted on decode; "—" means the field is required on decode.
 | `name` | `str` | — | |
 | `kind` | `AccountKind` | — | see table below; must match `plan.country` |
 | `balance_cents` | `i64` | `0` | ≥ 0 |
-| `percent_bonds` | `f64` | `0.0` | 0..=100 (% in bonds; rest stocks). `Savings` ignores it and earns the cash return |
+| `percent_bonds` | `f64` | `0.0` | 0..=100 (% in bonds; rest stocks). `Savings` ignores it and earns the cash return; with `glide_path` the bond share is interpolated by year (FR-029) |
 | `cost_basis_cents` | `Option<i64>` | `null` | taxable accounts: 0..=`balance_cents`; null = balance |
 | `contribution_basis_cents` | `Option<i64>` | `null` | Roth accounts: direct contributions; 0..=`balance_cents` |
 | `withdrawal_start_age` | `Option<u8>` | `null` | null = kind default (`AccountKind.default_withdrawal_age`: 60 for 401k/403b/IRA, 65 HSA, 71 RRSP/LIRA) |
@@ -437,6 +438,7 @@ of salary, 5.0 = 5%), `annual_cap_cents` (default `null`; dollar cap on the matc
 | `accounts` | id not empty; no duplicate account id |
 | `account <id>` | balance ≥ 0; `percent_bonds` 0..=100; kind matches country; cost basis 0..=balance; contribution basis 0..=balance; `contribution_end_age` 18..=110 when set |
 | `withdrawal_strategy` | `Custom { order }`: every id exists in `accounts`, no duplicates |
+| `glide_path` | `target_bond_percent` 0..=100; `end_age` 18..=110 |
 | `incomes` | no duplicate income id |
 | `income <id>` | `amount_cents` > 0; withholding 0..=0.5 |
 | `expense <id>` | amount ≥ 0 |
@@ -558,6 +560,7 @@ What exists in `planner.engine` today (`packages/engine/` — **implemented, eng
 | `project_many(plan, sims, seed) -> planner.core.MultiSummary` | works | Monte Carlo summary: `runs` (denominator = all runs), `successes`, `probability_of_success`, `chance_of_retiring`, `chance_of_bankruptcy`, final-balance mean/median/P10/P90, mean portfolio at retirement, mean lifetime taxes/penalties/shortfall, bankruptcy age min/max/mean, `runs_with_tax_residual`, `max_tax_residual_cents`, `trials: Vec<TrialStats>` (per trial: `trial`, `success`, `final_balance_cents`, `portfolio_at_retirement_cents`, `lifetime_taxes_cents`, `total_shortfall_cents`, `bankruptcy_age`, `mean_stock_return`, `early_stock_return`, `tax_residual_cents`), `mean_metrics: planner.core.Metrics`, `retirement_age_min/max/mean`, `p10_final_trial` / `p50_final_trial` / `p90_final_trial`, `years: Vec<planner.core.YearPercentiles>` (mean + P10/P25/P50/P75/P90 balance, mean taxes/withdrawals/spending, phase shares), run context (`start_year`, `start_age`, `retirement_age`, `end_age`, `rules_id`), `seed`, `rng_version`, `provider` (`"stochastic-philox4x32-10/v1"`, or `"rejected:<tag>"` with `runs = 0`). A trial index identifies its path: `project_stochastic(plan, seed, trial)` reproduces it |
 | `analyze(plan, projection) -> planner.core.Metrics` | works | key metrics; `success` = retirement age reached and no shortfall in any year; `retirement_spending_cents` = Σ `spending_target_cents` over every non-`Accumulation` row; `retirement_age` = `context.retirement_age` (for `SwrTarget`: the age retirement actually began, or `end_age + 1` when never triggered) — see `docs/methodology.md` §2.5 |
 | `plan_months(plan) -> u64` | works | number of simulated months (0 if the plan starts at/after life expectancy) |
+| `preprocess_plan(plan) -> Plan` | works | the expanded plan: original accounts, then the auto Extra savings bucket slot, then generated pre-tax employer sub-accounts for Roth 401(k)/403(b) accounts (`<id>~employer`, `<name> - employer (pre-tax)`) — row `account` indices follow this order |
 | **Return scenarios (FR-124, `returns.blood`, commit `998f328`)**: `ReturnScenario { Conservative, Expected, Optimistic }`, `DEFAULT_SCENARIO_SPREAD = 0.02`, `scenario_shift(scenario, conservative_spread, optimistic_spread) -> f64` (−c / 0 / +o), `with_return_scenario(plan, scenario, c, o) -> Plan` (copy: stock/bond/cash returns shifted by the spread, floored at −99%; yields capped at the shifted return and floored at 0; inflation unchanged), `with_default_scenario(plan, scenario)`, `project_scenario(plan, scenario) -> Projection` (= `project_single(with_default_scenario(...))`), `scenario_label(scenario) -> str` | works | view-only shift applied to a copy of the plan before projecting (fixed/stochastic/MC alike); nothing is stored in the plan; no UI switch yet |
 | `unsupported_reason(plan) -> Option<str>` / `unsupported_mode(plan) -> Option<str>` | works | why a plan cannot be projected before projecting — now equal: **only historical simulation modes** (both countries are implemented) |
 | `rejection_tag(plan) -> str`, `rejected_projection(plan, why)` | works | the tag and the empty projection used for rejected plans |
@@ -610,6 +613,7 @@ with sources in `docs/methodology.md` §10:
 | `hsa_limit(age, family_coverage, inflation_index) -> i64` | works | $4,400 self / $8,750 family (+$1,000 age 55+, not indexed) |
 | `section_415c_limit(inflation_index) -> i64` | works | $72,000 (IRC 415(c)) |
 | `early_penalty_rate(kind, age) -> f64` | works | 10% for 401(k)/403(b)/IRA (Traditional and Roth) at age < 60; HSA 20% at age < 65; else 0.0 |
+| **P2 helpers (`7ca789b`, rules level only — not wired into the engine)**: US Social Security benefits — `fra_months`, `survivor_fra_months`, `retirement_benefit_factor/cents`, `annual_benefit_cents`, `spousal_benefit_factor/cents`, `survivor_benefit_factor/cents`, `BenefitKind` + `benefit_cents`; US Medicare IRMAA — `irmaa_part_b_cents`, `irmaa_part_d_cents`, `medicare_part_b_premium_cents`, `medicare_part_d_premium_cents`, `medicare_part_b_standard_cents`, `medicare_part_d_base_cents`, constants `MEDICARE_PART_B_STANDARD_2026_CENTS` / `MEDICARE_PART_D_BASE_2026_CENTS` / `MEDICARE_PART_B_DEDUCTIBLE_2026_CENTS`. `TaxFacts.roth_conversion_cents` (FR-079): ordinary income, no FICA, no early penalty, not NII. Details: `docs/methodology.md` §10.11 | works | |
 
 Age-65+ credits (Canada, `8a0e2a2`): `federal_age_amount_cents`, `federal_age_credit_cents`,
 `provincial_age_amount_cents`, `provincial_age_credit_cents`, `provincial_tax_with_age`
@@ -838,13 +842,13 @@ commit `325d810`) and `planner.core.minimal_plan()`; `planner.core.templates()` 
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace (259 picked, 254 passed, 4 failed, 1 refused after engine `c1d45a1` — QA
-  fixtures predating the age-credit wiring + bracket-fill cent fix; the refusal is the QA FR-124
-  scenario test's argument count). Suites:
+  the whole workspace (281 picked, 276 passed, 4 failed, 1 refused at `6cbfdfb` — QA fixtures
+  predating the age-credit wiring + bracket-fill cent fix; the refusal is the QA FR-124 scenario
+  test's argument count). Suites:
   `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
   `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests
   and return-scenario tests) + `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`,
-  `packages/ui/ui_tests.blood` (headless, 29), `packages/qa/qa_tests.blood` (fixtures + invariants +
+  `packages/ui/ui_tests.blood` (headless, 36), `packages/qa/qa_tests.blood` (fixtures + invariants +
   oracles).
 - **Independent QA fixtures** live in `fixtures/<name>/` (QA-owned): `plan.json` (a `Plan`) and
   `expected.json` — a `planner.qa.Expected` shape with the hand arithmetic in `arithmetic`, a

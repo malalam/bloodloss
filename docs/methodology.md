@@ -11,25 +11,26 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[implemented]** = code exists and is covered by passing tests (the test file is named);
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
-> Last review: commit `8a0e2a2` (on engine `6f26f86`; `us-federal-2026.v1`, `ca-2026.v1`).
-> `blood check` ok; `blood test` → 259 picked: 254 passed, 4 failed, 1 refused, 0 skipped — the
-> 4 failures are QA fixtures whose expected numbers predate engine `c1d45a1` (age-65+ credits
-> wired + cent-exact bracket fill): `ca-cpp-oas`, `ca-retirement`, `unpaid-tax-residual`, and the
-> QA settlement-convergence invariant; the refused definition is the QA FR-124 scenario test
-> calling `with_return_scenario` with 3 args while it takes 4 (thing4 re-deriving).
-> Implemented: `planner.core` (Province + Member Canada fields, `WithdrawalStrategy` +
-> `Plan.withdrawal_strategy`, `Account.contribution_end_age` / `employer_contributions_roth`,
-> `TaxSettings.prior_year_income_cents`, YearRow `savings_rate`/`withdrawal_rate`, templates),
-> `planner.us` (incl. age-65+ additional standard deduction, NIIT NII refinement), `planner.ca`
-> (incl. age amount credits federal + 13 jurisdictions), `planner.engine` (US + Canada,
-> FixedAge + sticky SwrTarget, withdrawal strategies, Roth employer sub-account, tax reserve,
-> fixed/stochastic/Monte Carlo, scenarios, settlement notes, `analyze`), `planner.cli`,
-> `planner.ui` + `apps/native` + `apps/web`, QA fixtures + oracles.
-> Engine wiring pending: `TaxFacts.filer_65_plus` / `spouse_65_plus` are not set by the engine
-> yet (age deductions/credits are rule-level only). Not implemented: historical provider
-> (rejected), physical assets, `withdrawal_start_age` enforcement, multi-member households,
-> worker pool/progress, UI controls for withdrawal strategy / contribution end age / scenarios /
-> country — see §2.6 and `docs/features-status.md`.
+> Last review: commit `6cbfdfb` (engine glide path `9801865`, US Roth-conversion/Roth/SS/IRMAA
+> rules `73d2cbb`/`7ca789b`, UI explainability/chrome `6cbfdfb`; `us-federal-2026.v1`,
+> `ca-2026.v1`). `blood check` ok; `blood test` → 281 picked: 276 passed, 4 failed, 1 refused
+> (the 4 QA fixtures `ca-cpp-oas`, `ca-retirement`, `unpaid-tax-residual` + settlement-convergence
+> invariant predate engine `c1d45a1`; the refused QA FR-124 test passes 3 args to a 4-arg helper
+> — thing4 re-deriving).
+> Implemented: `planner.core` (Province + Canada member fields, taxes/filing, `GlidePath` +
+> `Plan.glide_path`, `WithdrawalStrategy` + `Plan.withdrawal_strategy`, `Account.contribution_end_age`
+> / `employer_contributions_roth`, `TaxSettings.prior_year_income_cents`, YearRow
+> `savings_rate`/`withdrawal_rate`, templates), `planner.us` (US federal + age-65+ add-on, NIIT,
+> Roth-conversion field, P2 SS benefit + IRMAA helpers), `planner.ca` (ca-2026.v1 incl. age
+> credits), `planner.engine` (US + Canada, FixedAge + SwrTarget, glide path, strategies, Roth
+> employer sub-account, tax reserve, fixed/stochastic/Monte Carlo, scenarios, settlement notes,
+> `preprocess_plan`, `analyze`), `planner.cli`, `planner.ui` (country selector, checklist,
+> scenarios, withdrawal order, explainability dialog, chrome stamps) + `apps/native` +
+> `apps/web`, QA fixtures + oracles.
+> Not implemented: historical provider (rejected), physical assets, `withdrawal_start_age`
+> enforcement, multi-member households (spouse_65_plus always false), engine wiring of Roth
+> conversions / US SS benefit formulas / IRMAA, worker pool/progress — see §2.6 and
+> `docs/features-status.md`.
 
 ---
 
@@ -271,6 +272,22 @@ True as of commit `db99a8e` (documented in the code):
 1.5%, `bond_return` 4%, `bond_yield` 3.5%, `cash_return` 3%, `inflation` 2.5%. Validation: yield ≤
 total return; inflation 0..=20%.
 
+**Glide path (FR-029, commit `9801865`)** — `Plan.glide_path: Option<GlidePath { target_bond_percent,
+end_age }>` (validate: target 0..=100, end_age 18..=110). When set, each account's bond share for
+calendar year `age_year` is **linearly interpolated from the account's `percent_bonds` at the plan
+start age to `target_bond_percent` at `end_age`** (`t = clamp((age_year − start_age)/(end_age −
+start_age), 0, 1)`; the target holds from `end_age` on; an `end_age` at or before the start age
+applies the target from the first year). `Savings` accounts ignore it and earn the cash return.
+(The commit notes it was held locally pending lead OK; D-010 lists glide path as V2/P2.)
+
+**Glide path (FR-029, commit `9801865`)** — `Plan.glide_path: Option<GlidePath { target_bond_percent,
+end_age }>` (validate: target 0..=100, end_age 18..=110). When set, each account's bond share for
+calendar year `age_year` is **linearly interpolated from the account's `percent_bonds` at the plan
+start age to `target_bond_percent` at `end_age`** (`t = clamp((age_year − start_age)/(end_age −
+start_age), 0, 1)`; the target holds from `end_age` on; an `end_age` at or before the start age
+applies the target from the first year). `Savings` accounts ignore it and earn the cash return.
+(The commit notes it was held locally pending lead OK; D-010 lists glide path as V2/P2.)
+
 Each month every enabled account's balance `bal` grows as follows:
 
 - **Cash (`Savings`)**: earns the cash return: `growth = round(bal × monthly(cash_return))`; the
@@ -434,8 +451,11 @@ Paid only while not retired and monthly salary > 0, on a rule with `employer: So
 **Roth 401(k)/403(b) employer money (FR-026, `6f26f86`)**: unless
 `Account.employer_contributions_roth = true`, employer contributions to a Roth 401(k)/Roth 403(b)
 land in a **generated pre-tax sub-account** — id `<account id>~employer`, name `<name> - employer
-(pre-tax)` — appended after the plan's accounts in the expanded plan (after the auto Extra
-savings slot); with `employer_contributions_roth = true` the employer money stays in the Roth
+(pre-tax)` — appended in the expanded plan **after** the original accounts and the auto Extra
+savings bucket (`plan.accounts.len()`); the sub-account is taxed on withdrawal and is
+**RMD-eligible**; `planner.engine.preprocess_plan(plan)` exposes the expanded account list.
+Row account indices: original accounts, then the Extra savings bucket, then generated
+sub-accounts. With `employer_contributions_roth = true` the employer money stays in the Roth
 account. Otherwise employer money is added to the same account as the employee's (balance,
 `AccountYear.employer_cents`, `YearRow.contributions_cents`); it adds to the cost basis only for
 taxable accounts.
@@ -563,10 +583,12 @@ needs:
 - `TaxDeferredFirst`: pre-tax/registered → tax-free → taxable → cash → HSA → rest;
 - `TaxableFirst`: cash → taxable (pro-rata gains) → pre-tax/registered → tax-free → HSA → rest;
 - `RothFirst`: tax-free (Roth/TFSA) → pre-tax/registered → taxable → cash → HSA → rest;
-- `Proportional`: every enabled account contributes its pro-rata share of the need by balance;
-- `Custom { order: Vec<str> }`: the listed account ids in order first, then anything left in
-  account order (validated: ids must exist, no duplicates).
-No UI selector yet.
+- `Proportional`: every enabled account contributes `round(need × balance / total)` by balance;
+- `Custom { order: Vec<str> }`: the listed account ids in order first, then any remaining account
+  in account order (validated: ids must exist, no duplicates).
+**Only `Default` bracket-fills** — the other strategies draw in their fixed order without the
+low-bracket fill. RMD / RRIF minimums always come first whatever the strategy. The UI has a
+"Withdrawal order in retirement" selector (§ user guide).
 
 **Canada (`country = Ca`, FR-072, commit `a20c746`)** — `Default` order used for every deficit
 (no early penalties anywhere): RRIF/LIF minimums and RRSP minimums were taken at the start of the tax year
@@ -892,7 +914,41 @@ See §8.4. `early_penalty_rate(kind, age)` — 10% Traditional/Roth 401(k)/403(b
 | `withholding_cents` | `withholding_cents` |
 | `net_tax_due_cents`, `standard_deduction_cents`, `ordinary_taxable_income_cents`, `preferential_taxable_income_cents`, `capital_loss_carryover_out_cents` | not stored in `TaxYear` (used inside settlement / carried in engine state) |
 
-### 10.11 Not yet implemented (later slices)
+### 10.11 Roth conversions (rules level) and P2 benefit helpers
+
+- **Roth conversions (FR-079, `73d2cbb`) — rules level only, not wired into the engine**:
+  `TaxFacts.roth_conversion_cents` is ordinary income (added to the pre-tax withdrawal income →
+  AGI, provisional income and NIIT MAGI) with **no FICA** (payroll is computed on wages only),
+  **no early penalty**, and it is **not** net investment income. Tests: "roth conversion is
+  ordinary income without FICA", "roth conversion counts in provisional income and MAGI but not
+  NII".
+- **US Social Security benefit formulas (FR-035/103, P2 helpers, `7ca789b`, not wired)**: early
+  worker reduction 5/9 of 1% per month for the first 36 months before FRA then 5/12 of 1% per
+  month (max 30% at 62 when FRA 67); delayed credits 2/3 of 1% per month (8%/yr, born 1943+) to
+  70; FRA 66 (1943–1954) +2 months/yr (1955–1959) 66/2 → 67 (1960+); spousal 50% of the worker
+  PIA at spouse FRA, early 25/36 of 1% per month for 36 months then 5/12% (32.5% at 62, FRA 67),
+  no delayed credits; survivor 100% at survivor FRA, 71.5% at 60, linear between (SSA POMS RS
+  00615.301; survivor FRA 66 for 1945–1956, +2/yr 1957–1961, 67 for 1962+). API: `fra_months`,
+  `survivor_fra_months`, `retirement_benefit_factor/cents`, `annual_benefit_cents`,
+  `spousal_benefit_factor/cents`, `survivor_benefit_factor/cents`, `BenefitKind` +
+  `benefit_cents`. Simplifications: claim age taken as the month of that birthday; birth-month /
+  Jan-1 rule not modelled; disability/child/family-maximum and dual-entitlement offsets not
+  modelled. Sources: SSA "Early or delayed retirement", "Benefits By Year Of Birth".
+- **US Medicare IRMAA (FR-104, P2 helpers, `7ca789b`, not wired)**: 2026 CMS figures — Part B
+  standard monthly premium $202.90, Part D base $38.99, Part B annual deductible $283. IRMAA
+  brackets keyed on MAGI from 2 years prior: Single/HOH 109,000 / 137,000 / 171,000 / 205,000 /
+  500,000; MFJ 218,000 / 274,000 / 342,000 / 410,000 / 750,000; Part B monthly surcharge 0 /
+  81.20 / 202.90 / 324.60 / 446.30 / 487.00; Part D monthly surcharge 0 / 14.50 / 37.50 / 60.40 /
+  83.30 / 91.00. API: `irmaa_part_b_cents`, `irmaa_part_d_cents`,
+  `medicare_part_b_premium_cents`, `medicare_part_d_premium_cents`,
+  `medicare_part_b_standard_cents`, `medicare_part_d_base_cents`, constants
+  `MEDICARE_PART_B_STANDARD_2026_CENTS` / `MEDICARE_PART_D_BASE_2026_CENTS` /
+  `MEDICARE_PART_B_DEDUCTIBLE_2026_CENTS`. MAGI = AGI (tax-exempt interest not modelled); MFS
+  rows documented but not exposed (no MFS filing status); thresholds/premiums scale with
+  `inflation_index`. Sources: CMS fact sheet "2026 Medicare Parts A & B Premiums and
+  Deductibles" (Nov 14 2025), CMS 2026 Part D bid information.
+
+### 10.12 Not yet implemented (later slices)
 
 Itemized deductions (FR-092), credits/AMT/estate (FR-100), IRMAA/ACA (FR-104), blindness
 add-ons (age-65+ additional standard deduction is implemented at rule level, engine flag wiring

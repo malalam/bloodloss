@@ -164,8 +164,9 @@ browser (Wasm); light/dark theme.
 | [`docs/agent-guide.md`](docs/agent-guide.md) | Machine-facing guide: build, Plan JSON schema and field reference, CLI, calling the engine from Blood, determinism, common errors |
 | [`docs/user-guide.md`](docs/user-guide.md) | Every screen and control of the app, flows, save/load, theme |
 | [`docs/methodology.md`](docs/methodology.md) | Exactly how every number is calculated: ledger, taxes, withdrawals, RMDs, metrics, with sources |
-| [`docs/features-status.md`](docs/features-status.md) | FR-001…FR-187 → where implemented → verified by → status |
+| [`docs/features-status.md`](docs/features-status.md) | FR-001…FR-187 → where implemented → verified by → status, with QA's verdict column |
 | [`docs/qa/feature-status.md`](docs/qa/feature-status.md) | QA's independent verification record (thing4): whether each requirement was verified, with evidence |
+| [`docs/design-review-001.md`](docs/design-review-001.md), [`docs/design-review-002.md`](docs/design-review-002.md) | Architect's design reviews (Blood alignment; Canada/UI architecture) |
 | [`docs/development.md`](docs/development.md) | Building, testing, Blood pitfalls, web build, troubleshooting |
 | [`docs/faq.md`](docs/faq.md) | Short answers |
 | [`docs/features.md`](docs/features.md) | Master requirement list (FR-001…FR-187), conflicts, delivery slices |
@@ -187,7 +188,7 @@ browser (Wasm); light/dark theme.
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Works in `planner.ca` and in the engine** (`a20c746`: CA facts/settle, FR-072 order, RRIF/RRSP minimums, CPP/OAS, limits; `rules_id` `ca-2026.v1`); UI still offers US only |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`ed61d5d`) | `blood check` ok; `blood test`: 259 picked, 254 passed, **4 failed, 1 refused** (QA fixtures predating engine `c1d45a1` age-credit wiring / bracket-fill cent fix + QA FR-124 test arity — thing4 re-deriving), 0 skipped |
+| `blood check` / `blood test` (`6cbfdfb`) | `blood check` ok; `blood test`: 281 picked, 276 passed, **4 failed, 1 refused** (QA fixtures predating engine `c1d45a1` age-credit wiring / bracket-fill cent fix + QA FR-124 test arity — thing2/thing4 resolving), 0 skipped |
 
 ## Known limitations
 

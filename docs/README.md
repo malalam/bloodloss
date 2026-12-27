@@ -26,6 +26,8 @@ reference inventory. Start at the root [`README.md`](../README.md) if you are ne
 | [`../ARCHITECTURE.md`](../ARCHITECTURE.md) | Target architecture (architect): **Blood everywhere** (D-001 confirmed), package map (`core`, `us`, `ca`, `engine`, `reporting`, `ui`, `cli`, `apps/native`, `apps/web`, `fixtures`, `tests`), dependency direction, boundaries, testing plan, milestones. |
 | [`../DECISIONS.md`](../DECISIONS.md) | Decision log D-001…D-009: D-001 Blood everywhere (confirmed); D-002 licence/provenance, D-003 household scope, D-004 tax scope remain open gates; D-009 Boldin as benchmark only. |
 | [`design-review-001.md`](design-review-001.md) | Architect's design review 001 (records/links the Blood alignment). |
+| [`design-review-002.md`](design-review-002.md) | Architect's design review 002: Canada / UI architecture (M4 issues incl. `TaxYear` mapping provincial tax as `state` and dropping the OAS clawback, MFJ reused as CA couple-split). |
+| [`../DECISIONS.md`](../DECISIONS.md) | also D-003 (household scope) and D-010 (P1 vs V2 scope triage: glide path, advanced pensions, budgeting, Medicare/IRMAA deferred; FR-124 scenarios kept in M1) |
 | [`research/ignidash-features.md`](research/ignidash-features.md) | Behaviour inventory of `schelskedevco/ignidash` (IGN‑001…166) — reference only, never copied. |
 | [`research/mjcrepeau-retirement-planner-features.md`](research/mjcrepeau-retirement-planner-features.md) | Behaviour inventory of `mjcrepeau/retirement-planner` (MJC‑001…159) — reference only. |
 | [`research/boldin-features.md`](research/boldin-features.md) | Commercial benchmark notes on Boldin (BOLD‑001…028) + gap table. |
