@@ -933,3 +933,50 @@ test "a contribution-limit overage raises the Contribution limits callout (FR-02
     let .Some(card) = scene.rect_of(ui.key("root").child("main").child("body").child("results").child("limits")) else { assert false; return }
     assert card.h > 30.0
 }
+
+test "Medicare premiums opt-in and ACA premium tax credit fields (US)" {
+    let s = demo_state()
+    assert !s.plan.include_medicare && !s.plan.include_aca_credit
+    apply(mut s, .Toggle("plan.medicare".clone()))
+    assert s.plan.include_medicare
+    let med: i64 = 0
+    for r in s.projection.rows { med += r.medicare_premium_cents }
+    assert med > 0
+    apply(mut s, .Toggle("plan.medicare".clone()))
+    assert !s.plan.include_medicare
+    // ACA credit: retire at 60 so there are pre-65 years, then opt in
+    apply(mut s, .Set("plan.strategy_age".clone(), "60".clone()))
+    apply(mut s, .Toggle("plan.aca".clone()))
+    assert s.plan.include_aca_credit
+    assert s.plan.tax.aca_benchmark_premium_cents == 0
+    apply(mut s, .Set("tax.aca_bench".clone(), "12k".clone()))
+    apply(mut s, .Set("tax.aca_family".clone(), "2".clone()))
+    assert s.plan.tax.aca_benchmark_premium_cents == 1_200_000
+    assert s.plan.tax.aca_family_size == 2u8
+    apply(mut s, .Set("tax.aca_family".clone(), "40".clone()))
+    assert error_of(s, "tax.aca_family") != ""
+    let aca: i64 = 0
+    for r in s.projection.rows { aca += r.taxes.aca_credit_cents }
+    assert aca > 0
+    assert s.has_projection
+}
+
+test "Monte Carlo region label follows the summary's country and province" {
+    let s = demo_state()
+    apply(mut s, .Set("sim.sims".clone(), "8".clone()))
+    apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    match s.mc.clone() {
+        .Some(mc) => {
+            assert mc_region(mc) == "United States"
+        }
+        .None => assert false
+    }
+    apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    apply(mut s, .Set("member.0.province".clone(), "8".clone()))
+    match s.mc.clone() {
+        .Some(mc) => {
+            assert mc_region(mc) == "Canada · Ontario"
+        }
+        .None => assert false
+    }
+}

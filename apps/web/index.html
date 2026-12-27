@@ -3,6 +3,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BloodLoss — retirement planner</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#8B5CF6">
+<link rel="apple-touch-icon" href="./icon-192.png">
 <style>
   * { box-sizing:border-box }
   :root { color-scheme:dark; background:#080b0f }
@@ -23,6 +26,9 @@
 <p id="error" role="alert" hidden></p>
 <script type="module">
   import { start } from "./js/host.js"
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(err => console.warn("BloodLoss offline shell not registered:", err))
+  }
   start().catch(err => {
     const box = document.getElementById("error")
     box.hidden = false

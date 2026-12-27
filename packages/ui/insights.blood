@@ -292,8 +292,20 @@ pub fn explain_metric(s: State, k: u64) -> Explain {
             e.value = money(m.lifelong_taxes_cents, sym)
             e.formula = "sum of total_tax_cents over all tax years"
             e.steps.push("Federal income tax ${money(sum_tax_component(s, 0u64), sym)} · capital gains ${money(sum_tax_component(s, 1u64), sym)}")
-            e.steps.push("NIIT ${money(sum_tax_component(s, 2u64), sym)} · state/provincial ${money(sum_tax_component(s, 3u64), sym)} · payroll ${money(sum_tax_component(s, 4u64), sym)}")
+            let sub_label = if s.plan.country is .Ca { "provincial/territorial" } else { "state" }
+            e.steps.push("NIIT ${money(sum_tax_component(s, 2u64), sym)} · ${sub_label} ${money(sum_tax_component(s, 3u64), sym)} · payroll ${money(sum_tax_component(s, 4u64), sym)}")
             e.steps.push("Early-withdrawal penalties ${money(sum_tax_component(s, 5u64), sym)}")
+            let aca: i64 = 0
+            let claw: i64 = 0
+            let med: i64 = 0
+            for r in s.projection.rows {
+                aca += r.taxes.aca_credit_cents
+                claw += r.taxes.oas_clawback_cents
+                med += r.medicare_premium_cents
+            }
+            if aca > 0 { e.steps.push("Less ACA premium tax credits ${money(aca, sym)} (reduce net tax)") }
+            if claw > 0 { e.steps.push("Includes OAS clawback (recovery tax) ${money(claw, sym)}") }
+            if med > 0 { e.steps.push("Medicare Part B+D premiums ${money(med, sym)} are charged as an expense, not a tax") }
             e.steps.push("Rules: ${ctx.rules_id} — ${planner.core.validate(s.plan).len()} plan check issue(s)")
         }
         _ => {}

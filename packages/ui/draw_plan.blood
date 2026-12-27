@@ -676,6 +676,16 @@ fn tax_sim_form(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) 
             choice_select(mut v, "filing", "Filing status", "Choose filing status", FILING_LABELS, .Some(filing_index(s.plan.tax.filing_status)), s.open_sel == fkey, Msg.SelectToggle(fkey.clone()), dark, tk, |ix| Msg.Set(fkey.clone(), std.text.show(ix)))
             field_box(mut v, "state_rate", "Flat state tax rate %", text_of(s, "tax.state_rate", pct_field_text(s.plan.tax.state_tax_rate)), error_of(s, "tax.state_rate"), dark, |move t| Msg.Set("tax.state_rate".clone(), move t))
         }
+        if s.plan.country is .Us {
+            v.row("r_health", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
+                switch_box(mut v, "medicare", "Include Medicare Part B+D premiums (age 65+)", s.plan.include_medicare, dark, tk, Msg.Toggle("plan.medicare".clone()))
+                switch_box(mut v, "aca", "ACA premium tax credit (before 65)", s.plan.include_aca_credit, dark, tk, Msg.Toggle("plan.aca".clone()))
+                if s.plan.include_aca_credit {
+                    field_box(mut v, "aca_bench", "Benchmark silver premium $/yr (0 = no credit)", text_of(s, "tax.aca_bench", money_field_text(s.plan.tax.aca_benchmark_premium_cents)), error_of(s, "tax.aca_bench"), dark, |move t| Msg.Set("tax.aca_bench".clone(), move t))
+                    field_box(mut v, "aca_family", "Family size (1-12)", text_of(s, "tax.aca_family", "${s.plan.tax.aca_family_size}"), error_of(s, "tax.aca_family"), dark, |move t| Msg.Set("tax.aca_family".clone(), move t))
+                }
+            }
+        }
         if s.plan.country is .Ca {
             v.row("r_ca", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
                 field_box_hint(mut v, "prior_income", "Prior-year income $ (OAS clawback)", "Blank = none", text_of(s, "tax.prior_income", opt_money_text(s.plan.tax.prior_year_income_cents)), error_of(s, "tax.prior_income"), dark, |move t| Msg.Set("tax.prior_income".clone(), move t))

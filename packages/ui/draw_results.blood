@@ -218,10 +218,13 @@ fn draw_cashflow_chart(s: State, mut v: ui.View<Msg>, dark: bool, w: f32) {
     let cpp_life: i64 = 0
     let oas_life: i64 = 0
     for r in rows { cpp_life += r.cpp_cents; oas_life += r.oas_cents }
+    let med_life: i64 = 0
+    for r in rows { med_life += r.medicare_premium_cents }
+    let med_note = if med_life > 0 { " · Medicare premiums ${planner.core.format_compact(med_life, sym)} over the plan (part of expenses)".clone() } else { "".clone() }
     let caption = if cpp_life + oas_life > 0 {
-        "Peak ${planner.core.format_compact(peak, sym)} per year · CPP ${planner.core.format_compact(cpp_life, sym)} and OAS ${planner.core.format_compact(oas_life, sym)} over the plan (part of income, nominal)".clone()
+        "Peak ${planner.core.format_compact(peak, sym)} per year · CPP ${planner.core.format_compact(cpp_life, sym)} and OAS ${planner.core.format_compact(oas_life, sym)} over the plan (part of income, nominal)${med_note}".clone()
     } else {
-        "Peak ${planner.core.format_compact(peak, sym)} per year · income vs expenses (nominal)".clone()
+        "Peak ${planner.core.format_compact(peak, sym)} per year · income vs expenses (nominal)${med_note}".clone()
     }
     let inc_label = if cpp_life + oas_life > 0 { "Income (incl. CPP ${planner.core.format_compact(cpp_life, sym)} · OAS ${planner.core.format_compact(oas_life, sym)})".clone() } else { "Income".clone() }
     let st = st_card(mut v, dark)
@@ -249,7 +252,12 @@ fn draw_taxes_chart(s: State, mut v: ui.View<Msg>, dark: bool, w: f32) {
     let rows = s.projection.rows
     let peak: i64 = 0
     for r in rows { if r.taxes.total_tax_cents > peak { peak = r.taxes.total_tax_cents } }
-    let caption = "Peak ${planner.core.format_compact(peak, sym)} · total tax per year (nominal)"
+    let aca_life: i64 = 0
+    let claw_life: i64 = 0
+    for r in rows { aca_life += r.taxes.aca_credit_cents; claw_life += r.taxes.oas_clawback_cents }
+    let aca_note = if aca_life > 0 { " · ACA credits ${planner.core.format_compact(aca_life, sym)} reduce net tax".clone() } else { "".clone() }
+    let claw_note = if claw_life > 0 { " · OAS clawback (recovery tax) ${planner.core.format_compact(claw_life, sym)}".clone() } else { "".clone() }
+    let caption = "Peak ${planner.core.format_compact(peak, sym)} · total tax per year (nominal)${aca_note}${claw_note}"
     let st = st_card(mut v, dark)
     v.col("chart_tax", ui.Box { style: st, gap: 6.0 }) { mut v =>
         v.label_styled("Taxes by year", st_h2(mut v, dark))
@@ -682,6 +690,14 @@ fn draw_mc_trials(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, 
 }
 
 
+/// Country (and province for Canada) of a Monte Carlo batch, from MultiSummary's own labels.
+pub fn mc_region(mc: planner.core.MultiSummary) -> str {
+    match mc.country {
+        .Us => "United States".clone()
+        .Ca => match mc.province { .Some(p) => "Canada · ${province_label(p)}".clone(), .None => "Canada".clone() }
+    }
+}
+
 pub fn pct_text(p: f64) -> str {
     "${((p * 100.0) + 0.5).to_i64()}%"
 }
@@ -716,7 +732,7 @@ fn draw_mc_fan(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, dar
     for y in yrs { if y.p90_balance_cents > peak { peak = y.p90_balance_cents } }
     let band = accent_color(dark)
     let med = accent_hover(dark)
-    let caption = "Peak P90 ${planner.core.format_compact(peak, sym)} · P50 final ${planner.core.format_compact(mc.median_final_balance_cents, sym)} · ${mc.runs} runs, seed ${mc.seed} · ages ${mc.start_age}–${mc.end_age} · rules ${mc.rules_id}"
+    let caption = "Peak P90 ${planner.core.format_compact(peak, sym)} · P50 final ${planner.core.format_compact(mc.median_final_balance_cents, sym)} · ${mc.runs} runs, seed ${mc.seed} · ages ${mc.start_age}–${mc.end_age} · ${mc_region(mc)} · rules ${mc.rules_id}"
     let st = st_card(mut v, dark)
     v.col("mc_fan", ui.Box { style: st, gap: 6.0 }) { mut v =>
         v.label_styled("Portfolio balance — Monte Carlo bands", st_h2(mut v, dark))
@@ -835,6 +851,6 @@ fn draw_mc_table(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, d
                 }
             }
         }
-        v.label_styled("Retired = share of runs in the retirement phase that year; Bankrupt = share that ran out of money that year. Bands are balances across runs. Rules ${mc.rules_id} · retirement age ${mc.retirement_age} · seed ${mc.seed}", st_muted(mut v, dark))
+        v.label_styled("Retired = share of runs in the retirement phase that year; Bankrupt = share that ran out of money that year. Bands are balances across runs. ${mc_region(mc)} · rules ${mc.rules_id} · retirement age ${mc.retirement_age} · seed ${mc.seed}", st_muted(mut v, dark))
     }
 }
