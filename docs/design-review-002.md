@@ -1,12 +1,12 @@
 # Design review 002 — Canada integration, couple scope and UI chrome
 
 Date: 2026-12-27
-Reviewed code snapshot: 3051d88 (Blood 0.0.25; QA snapshot 352/352)
+Reviewed code snapshot: 1c2d8df (Blood 0.0.25; QA snapshot 352/352)
 Scope: review requested by lead. Recommendations are design findings; implementation remains with the owning agents.
 
 ## Executive recommendation
 
-**Must-fix/confirm before Canada M4 is called complete:** (1) update the stale core FilingStatus comment that says MFJ selects Canada splitting; engine uses the explicit income_splitting field; (2) validate/document the primary-member-only province/benefit limitation; and (3) complete independent QA for every province/table rule before saying all 13 jurisdictions are verified. Provincial tax and net income now have country-aware CLI labels; early-penalty routing, CPP/OAS result fields, OAS clawback mapping, and MultiSummary country/province context are implemented.
+**Must-fix/confirm before Canada M4 is called complete:** (1) keep core comments aligned with the explicit income_splitting field (stale MFJ comment fixed in 1c2d8df); (2) validate/document the primary-member-only province/benefit limitation; and (3) complete independent QA for every province/table rule before saying all 13 jurisdictions are verified. Provincial tax and net income now have country-aware CLI labels; early-penalty routing, CPP/OAS result fields, OAS clawback mapping, and MultiSummary country/province context are implemented.
 
 **Defer:** full per-spouse retirement timelines/ownership/limits and survivor or spousal-benefit optimization to V2. Keep the M4 Canadian even-split feature as a clearly labeled approximation. Keep FR-029/034/043/045 full-scope work in V2; narrow helpers already landed are partial P2 capability. Keep FR-124 as P1/M1 unless product scope is deliberately changed.
 
@@ -22,7 +22,7 @@ Engine currently calculates benefits from members[0]. That is acceptable only fo
 
 Core Province is now shared directly with planner.ca (the duplicate enum is gone). Province remains on Member and the engine uses members[0]. This is acceptable for the current single-member M4 workflow; before couple support either move province to the tax unit/Plan or enforce/document a shared-province assumption. RunContext and MultiSummary now carry country/province/rules provenance.
 
-TaxSettings.income_splitting is wired to planner.ca.TaxFacts.couple_split. The UI label should remain “taxed as a couple (even split)” and the methodology should state it is a best-case approximation. Do not infer this option from member count. One stale model comment still says FilingStatus.MarriedFilingJointly selects Canadian splitting; update the comment to match the explicit setting.
+TaxSettings.income_splitting is wired to planner.ca.TaxFacts.couple_split. The UI label should remain “taxed as a couple (even split)” and the methodology should state it is a best-case approximation. Do not infer this option from member count. The stale core FilingStatus comment was corrected in commit 1c2d8df.
 
 TaxSettings.prior_year_income_cents supplies the initial OAS recovery-tax lookback; subsequent years use the prior settled CA net income. Keep the first-year fallback visible when this value is absent.
 
