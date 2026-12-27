@@ -10,7 +10,7 @@
 /// assumptions from `plan.market`.
 namespace planner.engine
 
-pub fn engine_version() -> str { "0.2.0" }
+pub fn engine_version() -> str { "0.3.0" }
 
 /// Errors that make a projection request invalid (never silently turned into an empty run).
 @derive(Copy, Eq, Show)

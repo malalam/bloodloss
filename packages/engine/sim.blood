@@ -1661,8 +1661,9 @@ pub fn preprocess_plan(plan: planner.core.Plan) -> planner.core.Plan {
     out
 }
 
-/// The simulation loop itself. Assumes the plan country is supported and `rates.len() >= n_months`.
-pub fn run_projection(plan: planner.core.Plan, rates: Vec<MonthReturns>, tb: Timebase) -> DetailedProjection {
+/// The simulation loop itself (internal). Assumes the plan country is supported and
+/// `rates.len() >= n_months`.
+priv fn run_projection(plan: planner.core.Plan, rates: Vec<MonthReturns>, tb: Timebase) -> DetailedProjection {
     // FR-026: Roth 401(k)/403(b) employer money goes to a generated pre-tax sub-account.
     let lp = preprocess_plan(plan)
     let st = sim_init(lp)
