@@ -192,6 +192,21 @@ test "project_many summary" {
     assert s.median_final_balance_cents <= s.p90_final_balance_cents
     assert s.seed == 9521 && s.rng_version == 1
     assert s.provider == "stochastic-philox4x32-10/v1"
+    // Run context for labelling the fan chart / table without another call.
+    assert s.start_year == 2026 && s.start_age == 65 && s.retirement_age == 65 && s.end_age == 84
+    assert s.rules_id == planner.us.rules_id()
+    // Final-balance extremes bracket the percentiles; the mean sits inside [min, max].
+    assert s.final_balance_min_cents <= s.p10_final_balance_cents
+    assert s.p90_final_balance_cents <= s.final_balance_max_cents
+    assert s.mean_final_balance_cents >= s.final_balance_min_cents && s.mean_final_balance_cents <= s.final_balance_max_cents
+    // Retirement age is the plan's fixed age in every run.
+    assert s.retirement_age_min == 65 && s.retirement_age_max == 65 && s.retirement_age_mean == 65.0
+    // mean_metrics: per-field means of the single-run Metrics.
+    assert s.mean_metrics.final_balance_cents == s.mean_final_balance_cents
+    assert s.mean_metrics.retirement_age == 65 && s.mean_metrics.years_to_retirement == 0
+    assert s.mean_metrics.success == (s.successes == s.runs)
+    assert s.mean_portfolio_at_retirement_cents == 50_000_000
+    assert s.runs_with_tax_residual == 0 && s.max_tax_residual_cents == 0
     // Deterministic: same inputs -> identical summary; a different seed -> different bands.
     let again = planner.engine.project_many(plan, 60, 9521)
     assert std.json.encode(s) == std.json.encode(again)

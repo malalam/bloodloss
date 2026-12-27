@@ -214,8 +214,13 @@ test "employer match and flat contribution" {
     assert a.contributions_cents == 100_000
     assert a.employer_cents == 50_000
     assert proj.rows[0].contributions_cents == 150_000
-    // Employee pre-tax deferrals reduce taxable wages.
-    assert proj.rows[0].expenses_cents == 900_000
+    // The 900,000 surplus goes to the tax reserve: the year's tax is paid from it (withdrawals
+    // stay 0) and the rest is spent as the leftover rule says (Spend -> discretionary).
+    let tax = proj.rows[0].taxes.total_tax_cents
+    assert tax > 0
+    assert proj.rows[0].withdrawals_cents == 0
+    assert absdiff(proj.rows[0].expenses_cents, 900_000 - tax) <= 100
+    assert proj.rows[0].shortfall_cents == 0
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -921,4 +926,61 @@ test "capital loss carryover and loss realization" {
     assert r1.taxes.taxable_income_cents == 0
     assert r1.taxes.total_tax_cents == 0
     assert proj.rows[1].total_balance_cents == 1_000_000
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tax reserve (lead request): the year's post-contribution surplus is held back and pays the
+// year's tax at settlement before any withdrawal from the portfolio.
+// ---------------------------------------------------------------------------------------------
+
+// Case 1 — surplus covers the tax: salary 120,000/yr (1,000,000/month), 401(k) deferral
+// 12,000/yr (100,000/month), leftover Save into a Savings account. The reserve accumulates
+// 10,800,000 over the year; the year's tax is paid from it; the rest is saved. Withdrawals 0.
+test "tax reserve pays the year's income tax before any withdrawal" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: 37, salary_cents: 12_000_000 }],
+        accounts: [
+            planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k },
+            planner.core.Account { id: "s", name: "Savings", kind: .Savings },
+        ],
+        contribution_rules: [planner.core.ContributionRule { id: "r", account_id: "k", rank: 1, amount: .DollarAmount { cents: 1_200_000 } }],
+        leftover: .Save,
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let row = proj.rows[0]
+    let tax = row.taxes.total_tax_cents
+    assert tax > 1_000_000
+    assert row.income_cents == 12_000_000
+    assert row.withdrawals_cents == 0
+    assert row.shortfall_cents == 0
+    assert row.accounts[0].contributions_cents == 1_200_000
+    assert row.accounts[0].balance_cents == 1_200_000
+    // Saved leftover = income - deferral - tax (the tax came out of the reserve).
+    assert absdiff(row.accounts[1].balance_cents, 10_800_000 - tax) <= 100
+    // contributions_cents = employee + employer + leftover saved.
+    assert absdiff(row.contributions_cents, 1_200_000 + row.accounts[1].balance_cents) <= 100
+}
+
+// Case 2 — surplus smaller than the tax: one month (Dec 2026), salary 100,000 paid in the
+// month, expense 90,000 spent, 401(k) deferral 10,000 -> no reserve left. The year's tax
+// (payroll + income tax on the deferral withdrawal) is funded by withdrawing from the 401(k).
+test "tax exceeding the reserve is funded by withdrawals" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 12,
+        members: [planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: 37, salary_cents: 12_000_000 }],
+        accounts: [planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 5_000_000 }],
+        expenses: [planner.core.Expense { id: "e", name: "Living", amount_cents: 900_000, frequency: .Monthly }],
+        contribution_rules: [planner.core.ContributionRule { id: "r", account_id: "k", rank: 1, amount: .DollarAmount { cents: 1_200_000 } }],
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let row = proj.rows[0]
+    let tax = row.taxes.total_tax_cents
+    assert tax > 0
+    assert row.withdrawals_cents > 0
+    assert absdiff(row.withdrawals_cents, tax) <= 100
+    assert row.accounts[0].balance_cents == 5_000_000 + row.accounts[0].contributions_cents - row.accounts[0].withdrawals_cents
+    assert row.shortfall_cents == 0
 }

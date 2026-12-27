@@ -96,6 +96,10 @@ struct Sim {
     employer_ytd: Vec<i64>,
     carry_loss: i64,
     shortfall_carry: i64,
+    /// Current-year tax reserve: the year's post-contribution surplus (what would go to the
+    /// leftover rule) is held here instead of being routed immediately, and pays the year's
+    /// income tax at settlement before any withdrawal from the portfolio. Earns no return.
+    tax_reserve: i64,
     bankrupt: bool,
     yr_stock: f64,
     yr_bond: f64,
@@ -286,6 +290,7 @@ fn sim_init(plan: planner.core.Plan) -> Sim {
         employer_ytd: employer_ytd,
         carry_loss: 0,
         shortfall_carry: 0,
+        tax_reserve: 0,
         bankrupt: false,
         yr_stock: 1.0,
         yr_bond: 1.0,
@@ -787,40 +792,55 @@ fn apply_leftover(mut st: Sim, plan: planner.core.Plan, amount: i64) {
 // Annual tax settlement and row capture
 // ---------------------------------------------------------------------------------------------
 
-/// Settle the tax year: call planner.us.settle, withdraw more from the portfolio when tax is
-/// owed (each withdrawal can add taxable income, so iterate up to 10 passes, $1 tolerance),
-/// route refunds / over-withdrawals through the leftover rule, carry unpaid tax into the
-/// shortfall, and record the annual row. Resets the yearly accumulators.
+/// Settle the tax year: call planner.us.settle; pay what is owed from the year's tax reserve
+/// first, then withdraw from the portfolio in order (each withdrawal can add taxable income, so
+/// iterate up to 10 passes, $1 tolerance). Refunds and over-withdrawals join the reserve; the
+/// remaining reserve (plus any refund) is routed through the leftover rule; unpaid tax beyond
+/// the tolerance is carried into the shortfall. Records the annual row and resets the yearly
+/// accumulators and the reserve.
 fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, rs: MonthReturns) {
-    // 1. Iterative settlement.
+    // 1. Iterative settlement. The year's tax reserve pays first; only what it cannot cover
+    // is withdrawn from the portfolio (in the documented order) — and each withdrawal can add
+    // taxable income, so the settlement repeats: at most 10 passes, $1 tolerance.
     let res0 = planner.us.settle(build_facts(st, plan, year))
-    let done = loop (pass: u64 = 0, withdrawn: i64 = 0, res: planner.us.TaxResult = res0) {
+    let done = loop (pass: u64 = 0, raised: i64 = 0, reserve_left: i64 = st.tax_reserve, res: planner.us.TaxResult = res0) {
         let due = res.net_tax_due_cents
-        if pass >= 10 || due <= withdrawn + 100 { break (res, withdrawn, pass) }
-        let raised = fund_need(mut st, plan, due - withdrawn, age, st.retired, year)
-        if raised <= 0 { break (res, withdrawn, pass) }
+        if pass >= 10 || due <= raised + 100 { break (res, raised, reserve_left, pass) }
+        let need = due - raised
+        let from_reserve = imin(reserve_left, need)
+        reserve_left -= from_reserve
+        raised += from_reserve
+        if due - raised > 100 {
+            let got = fund_need(mut st, plan, due - raised, age, st.retired, year)
+            if got <= 0 { break (res, raised, reserve_left, pass) }
+            raised += got
+        }
         let r2 = planner.us.settle(build_facts(st, plan, year))
-        continue(pass + 1, withdrawn + raised, r2)
+        continue(pass + 1, raised, reserve_left, r2)
     }
     let res = done.0
-    let withdrawn = done.1
+    let raised = done.1
+    let reserve_left = done.2
     let due = res.net_tax_due_cents
     // Convergence note (FR-101): passes executed, and tax still unpaid beyond the $1 tolerance
-    // after the pass limit or when the portfolio had nothing left to withdraw.
-    let unpaid_total = imax(0, due - withdrawn)
+    // after the pass limit or when nothing was left to pay it with.
+    let unpaid_total = imax(0, due - raised)
     let residual = if unpaid_total > 100 { unpaid_total } else { 0 }
-    st.notes.push(SettlementNote { year: year, passes: done.2.to_u32(), residual_cents: residual })
+    st.notes.push(SettlementNote { year: year, passes: done.3.to_u32(), residual_cents: residual })
+    // Whatever is left of the reserve, plus a refund or over-withdrawal, goes through the
+    // leftover rule (the refund joins the reserve before the rule).
+    let leftover_cash = reserve_left
     if due < 0 {
-        // Refund: cash back into the leftover rule (savings bucket or discretionary spending).
-        apply_leftover(mut st, plan, -due)
+        leftover_cash += -due
     } else {
-        if withdrawn > due { apply_leftover(mut st, plan, withdrawn - due) }
-        let unpaid = due - withdrawn
-        if unpaid > 100 {
-            st.ytd.shortfall += unpaid
-            st.shortfall_carry += unpaid
+        if raised > due { leftover_cash += raised - due }
+        if unpaid_total > 100 {
+            st.ytd.shortfall += unpaid_total
+            st.shortfall_carry += unpaid_total
         }
     }
+    apply_leftover(mut st, plan, leftover_cash)
+    st.tax_reserve = 0
     st.carry_loss = res.capital_loss_carryover_out_cents
 
     // 2. Phase and account rows.
@@ -1026,10 +1046,14 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
         }
         if cash > 0 {
             if st.retired {
-                apply_leftover(mut st, plan, cash)
+                // Post-spending surplus is held for the year's tax bill; whatever is left after
+                // settlement goes through the leftover rule at year end.
+                st.tax_reserve += cash
             } else {
+                // Contributions first, then the remaining surplus is held in the tax reserve
+                // (routed through the leftover rule at year end after tax is paid).
                 let left = run_contributions(mut st, plan, cash, age, year, month)
-                if left > 0 { apply_leftover(mut st, plan, left) }
+                if left > 0 { st.tax_reserve += left }
             }
         }
     } else if cash < 0 {

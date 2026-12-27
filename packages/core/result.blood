@@ -37,6 +37,30 @@ pub struct AccountYear {
 }
 
 /// One simulated year's row. `age` is the primary member's age at the end of the year.
+///
+/// Column definitions (filled by planner.engine; confirmed by the lead):
+///  - `total_balance_cents`: sum of every enabled account's ending balance (incl. the auto
+///    "Extra savings" bucket when used); nominal cents.
+///  - `accounts`: one AccountYear per enabled account (index = AccountYear.account; the auto
+///    "Extra savings" bucket, if it was used, has account == plan.accounts.len()).
+///  - `income_cents`: cash income received in the year = salary while working + income streams
+///    (gross, before withholding). Excludes RMDs and portfolio withdrawals.
+///  - `expenses_cents`: outflows = expense entities + the retirement spending target + debt
+///    payments + leftover money spent under the `Spend` leftover rule.
+///  - `contributions_cents`: money added to accounts = employee contributions + employer
+///    contributions + leftover saved (Save leftover, including RMD proceeds routed there).
+///  - `withdrawals_cents`: all portfolio withdrawals = spending/RMD/tax-payment withdrawals.
+///  - `spending_target_cents`: the SpendingSettings target accrued in the year (nominal; 0
+///    during accumulation).
+///  - `shortfall_cents`: spending (and unpaid tax beyond the $1 settlement tolerance) that no
+///    income or portfolio could fund this year.
+///  - `taxes`: the settled tax year (see TaxYear).
+///  - `inflation_index`: cumulative CPI factor since the plan start (1.0 at the start year,
+///    (1 + inflation)^years at each year end).
+///  - `stock_return`, `bond_return`, `cash_return`, `inflation`: realised annual rates for
+///    the year (compounded from the monthly path).
+///  - `phase`: Bankrupt when the year ends with total balance <= 0 and a shortfall > 0
+///    (sticky); else Retirement if retired by the end of the year; else Accumulation.
 @derive(Show, std.Json)
 pub struct YearRow {
     pub year: i32,
@@ -92,4 +116,114 @@ pub struct Metrics {
     pub lifetime_withdrawals_cents: i64 = 0,
     pub total_shortfall_cents: i64 = 0,
     pub retirement_spending_cents: i64 = 0,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Monte Carlo summary (M1) — filled by planner.engine.project_many. Definitions:
+//  - `sims` is the denominator: every requested simulation completes (none are dropped).
+//  - `success_count` counts runs whose single-run Metrics say success (retirement age reached
+//    and no spending shortfall in any year); `probability = success_count / sims`.
+//  - Percentiles: for each year, the runs' `total_balance_cents` are sorted ascending and Pn
+//    is the value at 0-based index floor(n/100 x sims) (clamped). The final-balance
+//    percentiles use the same rule over the runs' ending balances.
+//  - Phase shares are the fraction of runs in each Phase at the end of that year.
+// ---------------------------------------------------------------------------------------------
+
+/// One simulated year's aggregate over all Monte Carlo runs.
+@derive(Copy, Eq, Show, std.Json)
+pub struct YearPercentiles {
+    pub year: i32 = 0,
+    pub age: u8 = 0,
+    pub mean_balance_cents: i64 = 0,
+    pub p10_balance_cents: i64 = 0,
+    pub p25_balance_cents: i64 = 0,
+    pub p50_balance_cents: i64 = 0,
+    pub p75_balance_cents: i64 = 0,
+    pub p90_balance_cents: i64 = 0,
+    pub mean_taxes_cents: i64 = 0,
+    pub mean_withdrawals_cents: i64 = 0,
+    pub mean_spending_cents: i64 = 0,
+    /// Phase distribution at the end of this year (shares sum to 1).
+    pub prob_accumulation: f64 = 0.0,
+    pub prob_retirement: f64 = 0.0,
+    pub prob_bankrupt: f64 = 0.0,
+}
+
+/// One Monte Carlo trial's identity and headline numbers, in trial-index order (trial
+/// 0..sims-1). With the batch seed a trial index identifies its path exactly
+/// (planner.engine.project_stochastic(plan, seed, trial) reproduces it), which is what the
+/// UI uses to sort runs and drill from a percentile into the path behind it (FR-134).
+@derive(Copy, Show, std.Json)
+pub struct TrialStats {
+    pub trial: u32 = 0,
+    pub success: bool = false,
+    pub final_balance_cents: i64 = 0,
+    pub portfolio_at_retirement_cents: i64 = 0,
+    pub lifetime_taxes_cents: i64 = 0,
+    pub total_shortfall_cents: i64 = 0,
+    pub bankruptcy_age: u8 = 0,
+    /// Mean realised annual stock return over the trial's rows.
+    pub mean_stock_return: f64 = 0.0,
+    /// Mean realised annual stock return from the start year through the first retirement
+    /// year inclusive (equals mean_stock_return when the plan starts retired).
+    pub early_stock_return: f64 = 0.0,
+    /// Largest unpaid tax residual in any year of this trial (0 when every year converged).
+    pub tax_residual_cents: i64 = 0,
+}
+
+/// Summary of one Monte Carlo batch (see the section comment above for the definitions).
+@derive(Show, std.Json)
+pub struct MultiSummary {
+    /// Number of simulations run (the denominator of every probability).
+    pub runs: u32 = 0,
+    pub successes: u32 = 0,
+    pub probability_of_success: f64 = 0.0,
+    /// Share of runs that reach the plan's retirement age within the horizon.
+    pub chance_of_retiring: f64 = 0.0,
+    /// Share of runs that went Bankrupt in any year.
+    pub chance_of_bankruptcy: f64 = 0.0,
+    /// Mean ending balance, cents.
+    pub mean_final_balance_cents: i64 = 0,
+    pub median_final_balance_cents: i64 = 0,
+    pub p10_final_balance_cents: i64 = 0,
+    pub p90_final_balance_cents: i64 = 0,
+    pub final_balance_min_cents: i64 = 0,
+    pub final_balance_max_cents: i64 = 0,
+    pub mean_portfolio_at_retirement_cents: i64 = 0,
+    pub mean_lifetime_taxes_cents: i64 = 0,
+    pub mean_lifetime_penalties_cents: i64 = 0,
+    pub mean_total_shortfall_cents: i64 = 0,
+    /// Per-field mean of the runs' single-run Metrics (cents rounded to the nearest cent;
+    /// age fields rounded; `success` is true only when every run succeeded).
+    pub mean_metrics: Metrics = Metrics {},
+    /// Retirement-age statistics over the runs that reach the retirement age (0 when none do).
+    pub retirement_age_min: u8 = 0,
+    pub retirement_age_max: u8 = 0,
+    pub retirement_age_mean: f64 = 0.0,
+    /// Bankruptcy-age statistics over the runs that went bankrupt (0 / 0.0 when none did).
+    pub min_bankruptcy_age: u8 = 0,
+    pub max_bankruptcy_age: u8 = 0,
+    pub mean_bankruptcy_age: f64 = 0.0,
+    /// Runs with an unpaid tax residual beyond the $1 tolerance in some year (FR-101).
+    pub runs_with_tax_residual: u32 = 0,
+    pub max_tax_residual_cents: i64 = 0,
+    pub years: Vec<YearPercentiles> = [],
+    /// Per-trial identities, in trial-index order.
+    pub trials: Vec<TrialStats> = [],
+    /// Trial index behind the P10 / P50 / P90 final balance
+    /// (trials[p10_final_trial].final_balance_cents == p10_final_balance_cents, etc.).
+    pub p10_final_trial: u32 = 0,
+    pub p50_final_trial: u32 = 0,
+    pub p90_final_trial: u32 = 0,
+    /// Run context for labelling the fan chart / table without another call
+    /// (same meaning as RunContext).
+    pub start_year: i32 = 0,
+    pub start_age: u8 = 0,
+    pub retirement_age: u8 = 0,
+    pub end_age: u8 = 0,
+    pub rules_id: str = "",
+    pub seed: u64 = 0,
+    pub rng_version: u32 = 0,
+    /// Provider tag ("stochastic-philox4x32-10/v1", or "rejected:..." for a rejected plan).
+    pub provider: str = "",
 }

@@ -1,107 +1,31 @@
 /// Monte Carlo (M1): run many seeded stochastic projections of one plan and stream them into
-/// a bounded summary (no per-run ledgers are kept).
+/// a bounded summary (planner.core.MultiSummary — no per-run ledgers are kept).
 ///
-/// Definitions (stated for FR-131):
-///  - `runs` is the denominator: every requested simulation completes (none are dropped).
-///  - `successes` counts runs whose single-run metrics say success: retirement age reached,
-///    final total balance > 0 and no spending shortfall in any year.
+/// Definitions (stated for FR-131; see planner.core/result.blood for the field docs):
+///  - `sims` is the denominator: every requested simulation completes (none are dropped).
+///  - `success_count` counts runs whose single-run metrics say success: retirement age
+///    reached, no spending shortfall in any year (planner.engine.analyze).
 ///  - Per-year bands are over `total_balance_cents` of that row across runs, sorted ascending;
-///    Pn = the value at 0-based index floor(n/100 x runs) of the sorted values.
-///  - `chance_of_bankruptcy` = share of runs that went Bankrupt in any year.
-///  - `chance_of_retiring` = share of runs that reach the plan's retirement age within the
-///    horizon (with a fixed-age strategy this is 1.0 unless the horizon ends before it).
-///  - `bankruptcy_age` statistics are over the runs that went bankrupt (0 / 0.0 when none did).
+///    Pn = the value at 0-based index floor(n/100 x sims) (clamped).
+///  - `trials[i]` is trial i (0..sims-1); the seed plus a trial index reproduces that path
+///    with project_stochastic(plan, seed, trial).
+///  - `p10_final_trial` / `p50_final_trial` / `p90_final_trial` point at the trials behind
+///    the final-balance percentiles (ties -> lowest trial index).
+///  - `mean_metrics` is the per-field arithmetic mean of the runs' Metrics.
+///  - `bankruptcy_age_*` statistics are over the runs that went bankrupt (0 / 0.0 when none).
 namespace planner.engine
-
-/// Per-year aggregate across all Monte Carlo runs.
-@derive(Show, std.Json)
-pub struct YearStats {
-    pub year: i32 = 0,
-    pub age: u8 = 0,
-    /// Mean total portfolio balance that year, cents.
-    pub mean_balance_cents: i64 = 0,
-    pub p10_balance_cents: i64 = 0,
-    pub p25_balance_cents: i64 = 0,
-    pub p50_balance_cents: i64 = 0,
-    pub p75_balance_cents: i64 = 0,
-    pub p90_balance_cents: i64 = 0,
-    pub mean_taxes_cents: i64 = 0,
-    pub mean_withdrawals_cents: i64 = 0,
-    pub mean_spending_cents: i64 = 0,
-    /// Phase distribution: share of runs in each phase at the end of this year.
-    pub prob_accumulation: f64 = 0.0,
-    pub prob_retirement: f64 = 0.0,
-    pub prob_bankrupt: f64 = 0.0,
-}
-
-/// Per-trial summary in trial-index order (trial 0..runs-1). With the master seed a trial
-/// index identifies its path: project_stochastic(plan, seed, trial) reproduces it exactly, so
-/// the UI can sort the runs (FR-134) and drill from a percentile to the path behind it.
-@derive(Copy, Show, std.Json)
-pub struct TrialStats {
-    pub trial: u32 = 0,
-    pub success: bool = false,
-    pub final_balance_cents: i64 = 0,
-    pub portfolio_at_retirement_cents: i64 = 0,
-    pub lifetime_taxes_cents: i64 = 0,
-    pub total_shortfall_cents: i64 = 0,
-    pub bankruptcy_age: u8 = 0,
-    /// Mean realised annual stock return over the trial's rows.
-    pub mean_stock_return: f64 = 0.0,
-    /// Mean realised annual stock return from the start year through the first retirement
-    /// year (inclusive); equals mean_stock_return for a plan that is already retired.
-    pub early_stock_return: f64 = 0.0,
-    /// Largest unpaid tax residual in any year of this trial (0 when every year converged).
-    pub tax_residual_cents: i64 = 0,
-}
-
-/// Summary of one Monte Carlo batch (see the module comment for definitions).
-@derive(Show, std.Json)
-pub struct MultiSummary {
-    pub runs: u32 = 0,
-    pub successes: u32 = 0,
-    pub probability_of_success: f64 = 0.0,
-    pub chance_of_retiring: f64 = 0.0,
-    pub chance_of_bankruptcy: f64 = 0.0,
-    pub mean_final_balance_cents: i64 = 0,
-    pub median_final_balance_cents: i64 = 0,
-    pub p10_final_balance_cents: i64 = 0,
-    pub p90_final_balance_cents: i64 = 0,
-    pub mean_portfolio_at_retirement_cents: i64 = 0,
-    pub mean_lifetime_taxes_cents: i64 = 0,
-    pub mean_lifetime_penalties_cents: i64 = 0,
-    pub mean_total_shortfall_cents: i64 = 0,
-    pub min_bankruptcy_age: u8 = 0,
-    pub max_bankruptcy_age: u8 = 0,
-    pub mean_bankruptcy_age: f64 = 0.0,
-    /// Runs in which some tax year settled with an unpaid residual beyond the $1 tolerance
-    /// (FR-101 nonconvergence / nothing left to withdraw), and the largest such residual.
-    pub runs_with_tax_residual: u32 = 0,
-    pub max_tax_residual_cents: i64 = 0,
-    /// Per-trial rows in trial-index order (stable, independent of scheduling).
-    pub trials: Vec<TrialStats> = [],
-    /// Trial index behind the P10 / P50 / P90 final balance (ties -> lowest trial index).
-    pub p10_final_trial: u32 = 0,
-    pub p50_final_trial: u32 = 0,
-    pub p90_final_trial: u32 = 0,
-    pub years: Vec<YearStats> = [],
-    pub seed: u64 = 0,
-    pub rng_version: u32 = 0,
-    pub provider: str = "",
-}
 
 /// Value at 0-based index floor(p x n) of an ascending-sorted vector (clamped).
 pub fn percentile_sorted(xs: Vec<i64>, p: f64) -> i64 {
     let n = xs.len()
     if n == 0 { return 0 }
     let idx = (p * n.to_f64()).to_i64()
-    if idx < 0 { idx = 0 }
-    if idx > n.to_i64() - 1 { idx = n.to_i64() - 1 }
-    xs[idx.to_u64()]
+    let i: u64 = if idx < 0 { 0 } else if idx > n.to_i64() - 1 { n - 1 } else { idx.to_u64() }
+    xs[i]
 }
 
 /// Trial index whose (value, trial)-sorted entry sits at the same index `percentile_sorted`
-/// uses for its value, so `trials[p10_final_trial].final_balance_cents == p10_final_balance_cents`.
+/// uses for its value, so trials[p10_final_trial].final_balance_cents == the P10 value.
 fn trial_at_percentile(xs: Vec<(i64, u32)>, p: f64) -> u32 {
     let n = xs.len()
     if n == 0 { return 0 }
@@ -115,20 +39,30 @@ fn mean_cents(sum: i64, n: u64) -> i64 {
     round_cents(sum.to_f64() / n.to_f64())
 }
 
+/// Sum of a vector of cents (sums here stay far below i64::MAX).
+fn sum_of(xs: Vec<i64>) -> i64 {
+    let s: i64 = 0
+    for i in 0..xs.len() { s += xs[i] }
+    s
+}
+
 /// Run `sims` stochastic simulations of the plan under master `seed` and summarise them.
 /// Deterministic: the summary depends only on (plan, sims, seed), never on scheduling order.
-pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> MultiSummary {
-    if sims == 0 { return MultiSummary {} }
+/// A plan the engine cannot project (Canada, historical modes) returns an empty summary with
+/// `sims == 0` and a `provider` tag of the form "rejected:<reason>".
+pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> planner.core.MultiSummary {
+    if sims == 0 { return planner.core.MultiSummary {} }
     if unsupported_reason(plan) is .Some(_) {
         // Rejected plan: no runs, and a provider tag that names the rejection.
         let tag = "rejected:"
         tag.push(rejection_tag(plan))
-        return MultiSummary { runs: 0, seed: seed, rng_version: RNG_VERSION, provider: tag }
+        return planner.core.MultiSummary { runs: 0, seed: seed, rng_version: RNG_VERSION, provider: tag }
     }
     let n = sims.to_u64()
     // Size the year axis from one trial (every trial shares the same calendar).
     let probe = project_stochastic(plan, seed, 0)
     let n_rows = probe.rows.len()
+    let ctx = probe.context
 
     let balances: Vec<Vec<i64>> = Vec.with_capacity(n_rows)
     for _ in 0..n_rows { balances.push(Vec.with_capacity(n)) }
@@ -144,19 +78,24 @@ pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> MultiSumma
     let successes: i64 = 0
     let ret_reached: i64 = 0
     let bankrupt_runs: i64 = 0
-    let sum_final: i64 = 0
+    // Metric accumulators for mean_metrics.
     let sum_port_ret: i64 = 0
+    let sum_final: i64 = 0
+    let sum_bank_age: i64 = 0
     let sum_life_taxes: i64 = 0
     let sum_life_pen: i64 = 0
+    let sum_life_growth: i64 = 0
+    let sum_life_contrib: i64 = 0
+    let sum_life_w: i64 = 0
     let sum_shortfall: i64 = 0
+    let sum_ret_spend: i64 = 0
     let min_bank: i32 = 1000
     let max_bank: u8 = 0
-    let sum_bank_age: i64 = 0
     let runs_with_residual: i64 = 0
     let max_residual: i64 = 0
     let finals: Vec<i64> = Vec.with_capacity(n)
     let final_trials: Vec<(i64, u32)> = Vec.with_capacity(n)
-    let trials: Vec<TrialStats> = Vec.with_capacity(n)
+    let trials: Vec<planner.core.TrialStats> = Vec.with_capacity(n)
 
     for trial in 0..sims {
         let detailed = project_stochastic_detailed(plan, seed, trial)
@@ -173,6 +112,26 @@ pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> MultiSumma
         if had_residual { runs_with_residual += 1 }
         let proj = detailed.projection
         let m = analyze(plan, proj)
+        if m.success { successes += 1 }
+        if m.retirement_age <= ctx.end_age { ret_reached += 1 }
+        if m.bankruptcy_age > 0 {
+            bankrupt_runs += 1
+            sum_bank_age += m.bankruptcy_age.to_i64()
+            if m.bankruptcy_age.to_i32() < min_bank { min_bank = m.bankruptcy_age.to_i32() }
+            if m.bankruptcy_age > max_bank { max_bank = m.bankruptcy_age }
+        }
+        sum_port_ret += m.portfolio_at_retirement_cents
+        sum_final += m.final_balance_cents
+        sum_life_taxes += m.lifelong_taxes_cents
+        sum_life_pen += m.lifelong_penalties_cents
+        sum_life_growth += m.lifetime_growth_cents
+        sum_life_contrib += m.lifetime_contributions_cents
+        sum_life_w += m.lifetime_withdrawals_cents
+        sum_shortfall += m.total_shortfall_cents
+        sum_ret_spend += m.retirement_spending_cents
+        finals.push(m.final_balance_cents)
+        final_trials.push((m.final_balance_cents, trial))
+
         // Realised stock returns of this trial: overall mean and early (through the first
         // retirement year inclusive) mean.
         let sum_stock: f64 = 0.0
@@ -187,38 +146,6 @@ pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> MultiSumma
                 cnt_early += 1
                 if proj.rows[y].phase != planner.core.Phase.Accumulation { early_done = true }
             }
-        }
-        let mean_sr = if proj.rows.len() > 0 { sum_stock / proj.rows.len().to_f64() } else { 0.0 }
-        let early_sr = if cnt_early > 0 { sum_early / cnt_early.to_f64() } else { 0.0 }
-        trials.push(TrialStats {
-            trial: trial,
-            success: m.success,
-            final_balance_cents: m.final_balance_cents,
-            portfolio_at_retirement_cents: m.portfolio_at_retirement_cents,
-            lifetime_taxes_cents: m.lifelong_taxes_cents,
-            total_shortfall_cents: m.total_shortfall_cents,
-            bankruptcy_age: m.bankruptcy_age,
-            mean_stock_return: mean_sr,
-            early_stock_return: early_sr,
-            tax_residual_cents: trial_residual,
-        })
-        final_trials.push((m.final_balance_cents, trial))
-        if m.success { successes += 1 }
-        if m.retirement_age <= proj.context.end_age { ret_reached += 1 }
-        if m.bankruptcy_age > 0 {
-            bankrupt_runs += 1
-            sum_bank_age += m.bankruptcy_age.to_i64()
-            if m.bankruptcy_age.to_i32() < min_bank { min_bank = m.bankruptcy_age.to_i32() }
-            if m.bankruptcy_age > max_bank { max_bank = m.bankruptcy_age }
-        }
-        sum_final += m.final_balance_cents
-        sum_port_ret += m.portfolio_at_retirement_cents
-        sum_life_taxes += m.lifelong_taxes_cents
-        sum_life_pen += m.lifelong_penalties_cents
-        sum_shortfall += m.total_shortfall_cents
-        finals.push(m.final_balance_cents)
-
-        for y in 0..n_rows {
             balances[y].push(proj.rows[y].total_balance_cents)
             sum_taxes[y] += proj.rows[y].taxes.total_tax_cents
             sum_withdrawals[y] += proj.rows[y].withdrawals_cents
@@ -234,13 +161,28 @@ pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> MultiSumma
                 cnt_bank[y] += 1
             }
         }
+        let mean_sr = if proj.rows.len() > 0 { sum_stock / proj.rows.len().to_f64() } else { 0.0 }
+        let early_sr = if cnt_early > 0 { sum_early / cnt_early.to_f64() } else { 0.0 }
+        trials.push(planner.core.TrialStats {
+            trial: trial,
+            success: m.success,
+            final_balance_cents: m.final_balance_cents,
+            portfolio_at_retirement_cents: m.portfolio_at_retirement_cents,
+            lifetime_taxes_cents: m.lifelong_taxes_cents,
+            total_shortfall_cents: m.total_shortfall_cents,
+            bankruptcy_age: m.bankruptcy_age,
+            mean_stock_return: mean_sr,
+            early_stock_return: early_sr,
+            tax_residual_cents: trial_residual,
+        })
     }
 
-    let year_stats: Vec<YearStats> = Vec.with_capacity(n_rows)
+    let nf = n.to_f64()
+    let year_stats: Vec<planner.core.YearPercentiles> = Vec.with_capacity(n_rows)
     for y in 0..n_rows {
         let sorted = balances[y].clone()
         sorted.sort()
-        year_stats.push(YearStats {
+        year_stats.push(planner.core.YearPercentiles {
             year: row_year[y],
             age: row_age[y],
             mean_balance_cents: mean_cents(sum_of(balances[y]), n),
@@ -252,9 +194,9 @@ pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> MultiSumma
             mean_taxes_cents: mean_cents(sum_taxes[y], n),
             mean_withdrawals_cents: mean_cents(sum_withdrawals[y], n),
             mean_spending_cents: mean_cents(sum_spending[y], n),
-            prob_accumulation: cnt_accum[y].to_f64() / n.to_f64(),
-            prob_retirement: cnt_ret[y].to_f64() / n.to_f64(),
-            prob_bankrupt: cnt_bank[y].to_f64() / n.to_f64(),
+            prob_accumulation: cnt_accum[y].to_f64() / nf,
+            prob_retirement: cnt_ret[y].to_f64() / nf,
+            prob_bankrupt: cnt_bank[y].to_f64() / nf,
         })
     }
 
@@ -262,8 +204,24 @@ pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> MultiSumma
     final_trials.sort_by { a, b =>
         if a.0 < b.0 { std.Ordering.Less } else if a.0 > b.0 { std.Ordering.Greater } else if a.1 < b.1 { std.Ordering.Less } else if a.1 > b.1 { std.Ordering.Greater } else { std.Ordering.Equal }
     }
-    let nf = n.to_f64()
-    MultiSummary {
+    let fmin = finals[0]
+    let fmax = finals[n - 1]
+    let mean_metrics = planner.core.Metrics {
+        success: successes == n.to_i64(),
+        retirement_age: ctx.retirement_age,
+        years_to_retirement: if ctx.retirement_age > ctx.start_age { ctx.retirement_age - ctx.start_age } else { 0 },
+        portfolio_at_retirement_cents: mean_cents(sum_port_ret, n),
+        final_balance_cents: mean_cents(sum_final, n),
+        bankruptcy_age: if bankrupt_runs > 0 { round_cents(sum_bank_age.to_f64() / bankrupt_runs.to_f64()).to_u8() } else { 0 },
+        lifelong_taxes_cents: mean_cents(sum_life_taxes, n),
+        lifelong_penalties_cents: mean_cents(sum_life_pen, n),
+        lifetime_growth_cents: mean_cents(sum_life_growth, n),
+        lifetime_contributions_cents: mean_cents(sum_life_contrib, n),
+        lifetime_withdrawals_cents: mean_cents(sum_life_w, n),
+        total_shortfall_cents: mean_cents(sum_shortfall, n),
+        retirement_spending_cents: mean_cents(sum_ret_spend, n),
+    }
+    planner.core.MultiSummary {
         runs: sims,
         successes: successes.to_u32(),
         probability_of_success: successes.to_f64() / nf,
@@ -273,29 +231,35 @@ pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> MultiSumma
         median_final_balance_cents: percentile_sorted(finals, 0.50),
         p10_final_balance_cents: percentile_sorted(finals, 0.10),
         p90_final_balance_cents: percentile_sorted(finals, 0.90),
+        final_balance_min_cents: fmin,
+        final_balance_max_cents: fmax,
         mean_portfolio_at_retirement_cents: mean_cents(sum_port_ret, n),
         mean_lifetime_taxes_cents: mean_cents(sum_life_taxes, n),
         mean_lifetime_penalties_cents: mean_cents(sum_life_pen, n),
         mean_total_shortfall_cents: mean_cents(sum_shortfall, n),
+        mean_metrics: mean_metrics,
+        // A fixed-age strategy retires at the same age in every run; runs that never reach
+        // the retirement age within the horizon do not contribute to these statistics.
+        retirement_age_min: if ret_reached > 0 { ctx.retirement_age } else { 0 },
+        retirement_age_max: if ret_reached > 0 { ctx.retirement_age } else { 0 },
+        retirement_age_mean: if ret_reached > 0 { ctx.retirement_age.to_f64() } else { 0.0 },
         min_bankruptcy_age: if bankrupt_runs > 0 { min_bank.to_u8() } else { 0 },
         max_bankruptcy_age: max_bank,
         mean_bankruptcy_age: if bankrupt_runs > 0 { sum_bank_age.to_f64() / bankrupt_runs.to_f64() } else { 0.0 },
         runs_with_tax_residual: runs_with_residual.to_u32(),
         max_tax_residual_cents: max_residual,
+        years: year_stats,
         trials: trials,
         p10_final_trial: trial_at_percentile(final_trials, 0.10),
         p50_final_trial: trial_at_percentile(final_trials, 0.50),
         p90_final_trial: trial_at_percentile(final_trials, 0.90),
-        years: year_stats,
+        start_year: ctx.start_year,
+        start_age: ctx.start_age,
+        retirement_age: ctx.retirement_age,
+        end_age: ctx.end_age,
+        rules_id: ctx.rules_id,
         seed: seed,
         rng_version: RNG_VERSION,
         provider: "stochastic-philox4x32-10/v1",
     }
-}
-
-/// Sum of a vector of cents (saturating not needed: sums here stay far below i64::MAX).
-fn sum_of(xs: Vec<i64>) -> i64 {
-    let s: i64 = 0
-    for i in 0..xs.len() { s += xs[i] }
-    s
 }
