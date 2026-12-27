@@ -330,7 +330,8 @@ fn build_facts(st: Sim, plan: planner.core.Plan, year: i32) -> planner.us.TaxFac
 
 /// Withdraw up to `want` from one slot, applying the tax character of that account kind:
 ///  - Pretax: ordinary income (tax_deferred_withdrawals) + early-withdrawal penalty rate;
-///  - Taxable: pro-rata cost basis, the gain portion is realized long-term capital gain;
+///  - Taxable: pro-rata cost basis; amount minus the basis slice is realized long-term capital
+///    gain (negative = capital loss when the position's basis exceeds its balance);
 ///  - Roth: contribution basis first (tax-free), then earnings (ordinary income + penalty
 ///    only while under 59.5 — age < 60);
 ///  - HSA: tax-free from 65 (qualified medical assumption, M0); under 65 ordinary income +
@@ -349,9 +350,12 @@ fn take(mut st: Sim, plan: planner.core.Plan, slot: u64, want: i64, age: u8) -> 
         let rate = planner.us.early_penalty_rate(kind, age)
         if rate > 0.0 { st.ytd.early_penalty += round_cents(amount.to_f64() * rate) }
     } else if tr == planner.core.TaxTreatment.Taxable {
+        // Pro-rata cost basis: the basis slice is amount x (basis / balance). When the holding
+        // is underwater (basis > balance) the slice exceeds the amount and the difference is a
+        // realized capital LOSS (realized_ltcg becomes negative; planner.us applies the capital
+        // loss rules and returns the carryover).
         let basis = st.slots[slot].basis
-        let bt = round_cents(amount.to_f64() * (basis.to_f64() / avail.to_f64()))
-        bt = imin(imax(bt, 0), imin(basis, amount))
+        let bt = imin(imax(round_cents(amount.to_f64() * (basis.to_f64() / avail.to_f64())), 0), basis)
         let gains = amount - bt
         st.slots[slot].basis = basis - bt
         st.ytd.realized_ltcg += gains
