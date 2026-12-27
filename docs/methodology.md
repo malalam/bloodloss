@@ -363,9 +363,11 @@ assumptions — nothing is stored in the plan; the caller applies it to a copy b
 - `with_default_scenario(plan, scenario)` uses the default spreads; `project_scenario(plan,
   scenario)` = `project_single(with_default_scenario(plan, scenario))`; `scenario_label(scenario)`
   gives the label for exports/provenance ("Conservative" / "Expected" / "Optimistic").
-  **Acceptance note:** the UI switch shows the scenario in its caption and footer; recording the
-  scenario and spread in CSV/JSON exports is still an acceptance requirement (the CSV metadata
-  block does not include it yet).
+  **Exports (FR-124, `3e993b1`):** the UI switch shows the scenario in its caption and footer;
+  the CLI applies `--scenario conservative|expected|optimistic` to `run` (text, `--json`,
+  `--csv`) and `export-csv` via `with_default_scenario`, the `run` text header shows `scenario
+  <label>`, and the CSV metadata block carries `# scenario: <label>` directly after `# rules_id`.
+  (The spread itself, ±2.0 pts default, is documented, not stamped as a number.)
 
 **Return scenarios — Conservative / Expected / Optimistic (FR-124) [implemented, commit
 `998f328`]** (`packages/engine/returns.blood`): a **view-only** shift of the plan's return

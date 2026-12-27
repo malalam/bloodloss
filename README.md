@@ -22,7 +22,7 @@ machine; nothing is sent to a server and no account is needed.
 > (`planner.cli`); the shared UI screens (`packages/ui`, 52 headless tests), the native desktop
 > app (`apps/native`) and the browser build with PWA shell (`apps/web`); independent QA fixtures,
 > invariants and oracles (`packages/qa`, 75 tests; `fixtures/`; `docs/qa/feature-status.md`).
-> **Workspace: 349 tests, 349 passing** (`blood test`; core 14, engine 91, us 48, ca 31, qa 79, cli 34, ui 52).
+> **Workspace: 352 tests, 352 passing** (`blood test`; core 14, engine 91, us 48, ca 31, qa 80, cli 36, ui 52).
 >
 > Not modelled (deferred, see `docs/features-status.md`): historical backtest (no licensed
 > dataset yet), physical assets / real estate, a full two-member household (single member plus
@@ -161,7 +161,7 @@ browser (Wasm); light/dark theme.
 | `apps/native` | `bloodloss.app` | Native desktop entry (`ui.app.run`), Save/Load `~/bloodloss-plan.json`, Save report `~/bloodloss-report.html` | **works** (macOS; Windows experimental in Blood) |
 | `apps/web` | `bloodloss.web` | Wasm exports (`surface.blood`) + `index.html` + JS host (`js/`) + `ui.wgsl` + PWA (`manifest.webmanifest`, `sw.js`, icons) | **works** (in-memory plan; no browser persistence) |
 | `scripts/` | — | `build-native.sh`, `build-web.sh`, `serve-web.sh` | **on main** |
-| `fixtures/`, `packages/qa` | `planner.qa` | Independent oracle fixtures (`fixtures/<name>/{plan,expected}.json`), invariants (conservation, determinism, seeded MC repeatability, settlement convergence), oracles | **79 tests passing** — 18 plan fixtures + CA/US/SS/IRMAA/ACA oracles; verdicts in `docs/qa/feature-status.md` |
+| `fixtures/`, `packages/qa` | `planner.qa` | Independent oracle fixtures (`fixtures/<name>/{plan,expected}.json`), invariants (conservation, determinism, seeded MC repeatability, settlement convergence), oracles | **80 tests passing** — 18 plan fixtures + CA/US/SS/IRMAA/ACA oracles; verdicts in `docs/qa/feature-status.md` |
 | `docs/` | — | Specifications, guides, methodology, status | see below |
 | `ARCHITECTURE.md`, `DECISIONS.md` | — | Design record (architect) | current draft |
 
@@ -194,11 +194,11 @@ browser (Wasm); light/dark theme.
 | Projection engine 0.3.0 — US + Canada, tax reserve pays the year's tax first, FixedAge + sticky SwrTarget trigger, withdrawal strategies, RMDs/RRIF minimums, Roth conversions, glide path, SS claiming, limit breaches, opt-in Medicare/IRMAA + ACA credit, return scenarios, Roth employer sub-account, contribution end age, savings/withdrawal rates, fixed/stochastic/Monte Carlo, Philox RNG, settlement notes, metrics | **Works** — 91 engine tests; physical assets, withdrawal-start-age enforcement and multi-member households not implemented |
 | CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`, `mc`) | **Works** — `packages/cli` tests; `mc` prints the Monte Carlo summary or `--json` |
 | UI: screens, native app, browser build | **Works** (52 headless tests) — violet palette, macOS title-bar inset, Fixed / Stochastic / Monte Carlo modes, MC cards + fan chart + bands table, all-trial table + drill-down, tax settlement notes, explain dialogs on key figures, Results chrome + Report tab + Save report HTML, Plan check + warning callouts, templates, clone, session saved-plans, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
-| QA fixtures + invariants | **79 tests** — 18 plan fixtures + rule-only US / Canada / SS / IRMAA / ACA oracles + invariants (`docs/qa/feature-status.md`; FINAL snapshot `3fe90f5` at `a42d771`: 30 ✅ verified / 67 ◐ partial / 2 ⏸ deferred / 21 ⬜ not started, 0 ✖; 345 workspace tests pass at `e2adc76`) |
+| QA fixtures + invariants | **80 tests** — 18 plan fixtures + rule-only US / Canada / SS / IRMAA / ACA oracles + invariants (`docs/qa/feature-status.md`; snapshot at `3e993b1`: 33 ✅ verified / 64 ◐ partial / 2 ⏸ deferred / 21 ⬜ not started, 0 ✖; 352 workspace tests pass at `3e993b1`) |
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Works in `planner.ca`, the engine and the UI** — CA facts/settle, FR-072 order, RRIF/RRSP minimums, CPP/OAS + clawback, age credits, limits, even-split couple; `rules_id` `ca-2026.v1`; UI country/province selector, CPP/OAS member fields, income-split toggle |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`ea2a2fa`) | `blood check` ok; `blood test`: 349 picked, **349 passed, 0 failed, 0 skipped** (core 14, engine 91, us 48, ca 31, qa 79, cli 34, ui 52); engine version 0.3.0 |
+| `blood check` / `blood test` (`3e993b1`) | `blood check` ok; `blood test`: 352 picked, **352 passed, 0 failed, 0 skipped** (core 14, engine 91, us 48, ca 31, qa 80, cli 36, ui 52); engine version 0.3.0 |
 
 ## Known limitations
 
