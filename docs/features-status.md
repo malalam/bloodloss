@@ -23,7 +23,7 @@ headless; 10 fixtures + US/CA rule oracles; D1–D5, D7 resolved; D6 info note; 
 wasm 1,615,885 B; perf 0.12 s single / 0.79 s 500 MC runs; headless WebGPU screenshot needs a
 real GPU window — recorded as a QA limitation).
 
-Last updated: commit `3805ac9` (QA doc refreshed at `9dadb62`: 356 passed, qa 80, cli 36, ui 56; native 2,647,949 B; wasm 1,919,303 B; native session file shape + unsaved restore verified across kill -9). `blood check` ok; **`blood test` 356 picked → 356 passed, 0 failed, 0 skipped**; engine version 0.3.0. QA verdict column: **33 ✅ verified / 64 ◐ partial / 2 ⏸ deferred / 21 ⬜ not started / 0 ✖**.
+Last updated: commit `a89de1f` (QA doc refreshed: FR-163 web-shell evidence at `b2c7daf`, headless DOM check clean) on `176a9bb` (README native section: Red palette + 5-palette switcher, temporary session, unsaved prompt). `blood check` ok; **`blood test` 356 picked → 356 passed, 0 failed, 0 skipped** (qa 80, cli 36, ui 56); engine version 0.3.0. QA verdict column: **33 ✅ verified / 64 ◐ partial / 2 ⏸ deferred / 21 ⬜ not started / 0 ✖**.
 
 On `main` (commit `da2b019`, engine `98bb41a`, engine version **0.3.0**): `planner.core` (plan
 model incl. `Province`, Canada member fields `province` / `cpp_*` / `oas_*`, US `ss_*`,
