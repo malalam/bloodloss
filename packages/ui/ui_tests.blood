@@ -592,3 +592,19 @@ test "a spending shortfall raises the run-out warning with suggestions" {
     apply(mut s, .Set("sim.mode".clone(), "3".clone()))
     if s.mc is .Some(mc) { if mc.probability_of_success < 1.0 { assert runout_warning(s).active } }
 }
+
+test "SWR-target retirement strategy projects through the engine" {
+    let s = demo_state()
+    apply(mut s, .Set("plan.strategy".clone(), "1".clone()))
+    assert s.plan.strategy is .SwrTarget { .. }
+    assert s.blocked == "" && s.has_projection
+    apply(mut s, .Set("plan.strategy_rate".clone(), "4.5".clone()))
+    match s.plan.strategy {
+        .SwrTarget { rate } => assert std.f64.abs(rate - 0.045) < 1e-9
+        _ => assert false
+    }
+    apply(mut s, .Set("plan.strategy_rate".clone(), "50".clone()))
+    assert error_of(s, "plan.strategy_rate") != ""
+    apply(mut s, .Set("plan.strategy".clone(), "0".clone()))
+    assert s.plan.strategy is .FixedAge { .. }
+}
