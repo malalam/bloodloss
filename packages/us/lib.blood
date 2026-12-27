@@ -70,6 +70,12 @@ pub struct TaxFacts {
     pub withholding_cents: i64 = 0,
     /// Taxable withdrawals from pre-tax accounts (401k/403b/IRA).
     pub tax_deferred_withdrawals_cents: i64 = 0,
+    /// Roth conversion amount (pre-tax -> Roth, FR-079): fully taxable ordinary income in the
+    /// year of conversion, included in AGI (and therefore in provisional income for Social
+    /// Security and in MAGI for NIIT), not wages (no FICA), no early-withdrawal additional
+    /// tax at any age (IRC 408A(d)(3) — the 10% early-distribution tax does not apply to a
+    /// conversion; the 5-year rule is not modeled), and not itself net investment income.
+    pub roth_conversion_cents: i64 = 0,
     /// Pensions, annuities and other fully taxable ordinary income.
     pub other_ordinary_income_cents: i64 = 0,
     /// Non-qualified dividends and taxable interest.
@@ -168,7 +174,7 @@ pub fn settle(facts: TaxFacts) -> TaxResult {
     let wages = pos(facts.wages_cents)
     let deferrals = clamp_i64(facts.pre_tax_deferrals_cents, 0, wages)
     let taxable_wages = wages - deferrals
-    let withdrawals = pos(facts.tax_deferred_withdrawals_cents)
+    let withdrawals = pos(facts.tax_deferred_withdrawals_cents) + pos(facts.roth_conversion_cents)
     let other_ordinary = pos(facts.other_ordinary_income_cents)
     let interest = pos(facts.interest_and_nonqualified_dividends_cents)
     let qualified_div = pos(facts.qualified_dividends_cents)
@@ -224,6 +230,7 @@ pub fn settle(facts: TaxFacts) -> TaxResult {
     // --- Total ----------------------------------------------------------------------------
     let early_penalty = pos(facts.early_penalty_cents)
     let total_tax = fed_tax + cg_tax + niit + state_tax + payroll_tax + early_penalty
+    // Roth conversions are reported like taxable distributions, so they count in gross income.
     let gross_income = wages + withdrawals + other_ordinary + interest + qualified_div + ss + st_net + lt_net
     let effective_rate = if gross_income > 0 { total_tax.to_f64() / gross_income.to_f64() } else { 0.0 }
 
