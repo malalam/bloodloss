@@ -1,1 +1,11 @@
+/// The projection engine: a pure, deterministic function of a validated plan and a return
+/// stream. STUB — implemented by the engine owner.
 namespace planner.engine
+
+pub fn engine_version() -> str { "0.1.0" }
+
+/// Run a fixed-return projection of the plan. STUB: empty projection.
+pub fn project_fixed(plan: planner.core.Plan) -> planner.core.Projection {
+    let _ = plan
+    planner.core.Projection {}
+}

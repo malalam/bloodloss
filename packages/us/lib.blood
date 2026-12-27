@@ -1,1 +1,108 @@
+/// United States federal tax and benefit rules (versioned tables). Pure functions:
+/// no clock, no I/O. All money in cents, all rates decimal.
+///
+/// Interface contract (engine calls these):
+///   settle(facts) -> TaxResult              one tax year's federal + flat state tax and payroll tax
+///   rmd_start_age(birth_year) -> u8         SECURE 2.0 required beginning age
+///   rmd_divisor(age) -> f64                 IRS Uniform Lifetime Table divisor (0 below start)
+///   contribution_limit(kind, age, year, inflation_index) -> i64  annual limit in cents
+///   early_penalty_rate(kind, age) -> f64    additional-tax rate for an early withdrawal
+///
+/// Every table must cite its authoritative source (IRS revenue procedure, publication) and
+/// version year in a comment. Do not copy tables from the reference repositories.
 namespace planner.us
+
+/// Tax year of the table set below.
+pub const RULES_YEAR: i32 = 2026
+
+pub fn rules_id() -> str { "us-federal-2026.v1" }
+
+@derive(Copy, Eq, Show)
+pub struct TaxFacts {
+    /// Calendar year being taxed (drives indexing from RULES_YEAR).
+    pub year: i32 = 2026,
+    pub filing_status: planner.core.FilingStatus = .Single,
+    /// Gross wages (before pre-tax deferrals).
+    pub wages_cents: i64 = 0,
+    /// Employee pre-tax deferrals (traditional 401k/403b, HSA via payroll) reducing taxable wages.
+    pub pre_tax_deferrals_cents: i64 = 0,
+    /// Tax already withheld (wages, Social Security, pensions).
+    pub withholding_cents: i64 = 0,
+    /// Taxable withdrawals from pre-tax accounts (401k/403b/IRA).
+    pub tax_deferred_withdrawals_cents: i64 = 0,
+    /// Pensions, annuities and other fully taxable ordinary income.
+    pub other_ordinary_income_cents: i64 = 0,
+    /// Non-qualified dividends and taxable interest.
+    pub interest_and_nonqualified_dividends_cents: i64 = 0,
+    /// Qualified dividends (taxed at long-term capital gains rates).
+    pub qualified_dividends_cents: i64 = 0,
+    /// Gross Social Security benefits (taxable share computed by provisional income).
+    pub social_security_cents: i64 = 0,
+    /// Net long-term realized capital gains this year (may be negative = loss).
+    pub realized_ltcg_cents: i64 = 0,
+    /// Net short-term realized gains (taxed as ordinary income).
+    pub realized_stcg_cents: i64 = 0,
+    /// Capital loss carryover from prior years (positive number).
+    pub capital_loss_carryover_in_cents: i64 = 0,
+    /// Early-withdrawal additional tax computed by the engine from `early_penalty_rate`.
+    pub early_penalty_cents: i64 = 0,
+    /// Flat state tax rate on ordinary income after the federal standard deduction (placeholder).
+    pub state_tax_rate: f64 = 0.0,
+    /// Multiplier applied to indexed table amounts: 1.0 at RULES_YEAR, (1+inflation)^(year-RULES_YEAR) after.
+    pub inflation_index: f64 = 1.0,
+}
+
+@derive(Copy, Eq, Show)
+pub struct TaxResult {
+    pub gross_income_cents: i64 = 0,
+    pub agi_cents: i64 = 0,
+    pub standard_deduction_cents: i64 = 0,
+    pub taxable_income_cents: i64 = 0,
+    pub taxable_social_security_cents: i64 = 0,
+    pub ordinary_taxable_income_cents: i64 = 0,
+    pub federal_income_tax_cents: i64 = 0,
+    pub capital_gains_tax_cents: i64 = 0,
+    pub niit_cents: i64 = 0,
+    pub state_tax_cents: i64 = 0,
+    pub payroll_tax_cents: i64 = 0,
+    pub early_penalty_cents: i64 = 0,
+    pub total_tax_cents: i64 = 0,
+    pub withholding_cents: i64 = 0,
+    /// total_tax - withholding; positive = still owed, negative = refund.
+    pub net_tax_due_cents: i64 = 0,
+    pub marginal_rate: f64 = 0.0,
+    pub effective_rate: f64 = 0.0,
+    pub capital_loss_carryover_out_cents: i64 = 0,
+}
+
+/// Settle one tax year. STUB: returns zeroes until planner.us is implemented.
+pub fn settle(facts: TaxFacts) -> TaxResult {
+    TaxResult { withholding_cents: facts.withholding_cents, early_penalty_cents: facts.early_penalty_cents, net_tax_due_cents: facts.early_penalty_cents - facts.withholding_cents, total_tax_cents: facts.early_penalty_cents }
+}
+
+/// SECURE 2.0 required beginning age: 73 for those born before 1960, 75 from 1960.
+pub fn rmd_start_age(birth_year: i32) -> u8 {
+    if birth_year >= 1960 { 75 } else { 73 }
+}
+
+/// IRS Uniform Lifetime Table divisor for an age (0 when no distribution is required). STUB.
+pub fn rmd_divisor(age: u8) -> f64 {
+    if age < 73 { return 0.0 }
+    26.5
+}
+
+/// Annual statutory contribution limit in cents for an account kind at an age in a year. STUB.
+pub fn contribution_limit(kind: planner.core.AccountKind, age: u8, year: i32, inflation_index: f64) -> i64 {
+    let _ = kind
+    let _ = age
+    let _ = year
+    let _ = inflation_index
+    0
+}
+
+/// Additional-tax rate on an early withdrawal from `kind` at `age`. STUB.
+pub fn early_penalty_rate(kind: planner.core.AccountKind, age: u8) -> f64 {
+    let _ = kind
+    let _ = age
+    0.0
+}
