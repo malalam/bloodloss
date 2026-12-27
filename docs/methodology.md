@@ -317,6 +317,40 @@ assumptions — nothing is stored in the plan; the caller applies it to a copy b
   scenario)` = `project_single(with_default_scenario(plan, scenario))`; `scenario_label(scenario)`
   gives the label for exports/provenance ("Conservative" / "Expected" / "Optimistic").
 
+**Return scenarios — Conservative / Expected / Optimistic (FR-124) [implemented, commit
+`998f328`]** (`packages/engine/returns.blood`): a **view-only** shift of the plan's return
+assumptions — nothing is stored in the plan; the caller applies it to a copy before projecting
+(fixed, stochastic and Monte Carlo alike; not yet a UI switch).
+
+- `ReturnScenario { Conservative, Expected, Optimistic }`; `DEFAULT_SCENARIO_SPREAD = 0.02`
+  (2 percentage points).
+- `scenario_shift(scenario, conservative_spread, optimistic_spread)` = `−conservative_spread` /
+  `0` / `+optimistic_spread` (separate spreads for the two directions, both defaulting to 2 pts).
+- `with_return_scenario(plan, scenario, conservative_spread, optimistic_spread) -> Plan` (a
+  copy): `stock_return`, `bond_return`, `cash_return` each move by the shift, **floored at
+  −99%**; `stock_yield` / `bond_yield` are capped at `max(shifted return, 0)` and floored at 0
+  (a yield stays a share of the total return); `inflation` is unchanged.
+- `with_default_scenario(plan, scenario)` uses the default spreads; `project_scenario(plan,
+  scenario)` = `project_single(with_default_scenario(plan, scenario))`; `scenario_label(scenario)`
+  gives the label for exports/provenance ("Conservative" / "Expected" / "Optimistic").
+
+**Return scenarios — Conservative / Expected / Optimistic (FR-124) [implemented, commit
+`998f328`]** (`packages/engine/returns.blood`): a **view-only** shift of the plan's return
+assumptions — nothing is stored in the plan; the caller applies it to a copy before projecting
+(fixed, stochastic and Monte Carlo alike; not yet a UI switch).
+
+- `ReturnScenario { Conservative, Expected, Optimistic }`; `DEFAULT_SCENARIO_SPREAD = 0.02`
+  (2 percentage points).
+- `scenario_shift(scenario, conservative_spread, optimistic_spread)` = `−conservative_spread` /
+  `0` / `+optimistic_spread` (separate spreads for the two directions, both defaulting to 2 pts).
+- `with_return_scenario(plan, scenario, conservative_spread, optimistic_spread) -> Plan` (a
+  copy): `stock_return`, `bond_return`, `cash_return` each move by the shift, **floored at
+  −99%**; `stock_yield` / `bond_yield` are capped at `max(shifted return, 0)` and floored at 0
+  (a yield stays a share of the total return); `inflation` is unchanged.
+- `with_default_scenario(plan, scenario)` uses the default spreads; `project_scenario(plan,
+  scenario)` = `project_single(with_default_scenario(plan, scenario))`; `scenario_label(scenario)`
+  gives the label for exports/provenance ("Conservative" / "Expected" / "Optimistic").
+
 ---
 
 ## 4. Inflation and real dollars
@@ -1097,6 +1131,12 @@ summary (probability of success with successes/runs, chance of retiring and of b
 final-balance median/mean/P10..P90, mean portfolio at retirement, mean lifetime taxes/penalties,
 mean total shortfall, bankruptcy age, runs with tax residual, yearly P10/P50/P90 balance table)
 or the `MultiSummary` as JSON.
+
+**Return scenarios** (FR-124) are applied by the caller (§3): `project_scenario(plan, scenario)`
+or `with_default_scenario(plan, scenario)`; view-only.
+
+**Return scenarios** (FR-124) are applied by the caller (§3): `project_scenario(plan, scenario)`
+or `with_default_scenario(plan, scenario)`; view-only.
 
 **Return scenarios** (FR-124) are applied by the caller (§3): `project_scenario(plan, scenario)`
 or `with_default_scenario(plan, scenario)`; view-only.

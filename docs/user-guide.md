@@ -2,9 +2,18 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `5d9d5ac` (engine 0.2.0): the shared screens (`packages/ui`), the native desktop
-entry (`apps/native`) and the browser build (`apps/web`, Wasm) are on `main`; `blood check`
-passes; `blood test` → 193 picked, 193 passed, 0 failed, 0 skipped. Labels and behaviour below are taken
+Status at commit `44827be` (engine 0.2.0 + Canada + scenarios): the shared screens
+(`packages/ui`), the native desktop entry (`apps/native`) and the browser build (`apps/web`,
+Wasm) are on `main`; `blood check` passes; `blood test` → 229 picked, 228 passed, 1 failed
+(UI headless test still using a Canada plan as its "rejected" example — thing3 updating),
+0 skipped.
+
+**Visual pass (`44827be`)** — the app now uses a **violet** palette (dark accent `#8B5CF6` /
+`#A78BFA`; light `#6D28D9` / `#5B21B6`, AA-contrast accent ink and button roles), its own violet
+widgets instead of the default kit painting, a **macOS title-bar safe inset** (native macOS
+reserves a top strip and left inset for the traffic lights; the web build uses zero insets),
+zebra-striped, right-aligned tables, violet chart series and refined cards/radii/typography.
+A fuller screen-by-screen pass follows thing3's before/after notes. Labels and behaviour below are taken
 from `packages/ui/{draw_root,draw_plan,draw_results,apply,state,store,widgets,enums}.blood`,
 `apps/native/{main,store}.blood` and `apps/web/`. The screens project with
 `planner.engine.project_fixed`, take headline numbers from `planner.engine.analyze` and the check

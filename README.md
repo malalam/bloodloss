@@ -143,7 +143,7 @@ browser (Wasm); light/dark theme.
 | Path | Package (namespace) | What | Today |
 |---|---|---|---|
 | `packages/core` | `planner.core` | Plan model (`model.blood`), JSON codec, validation (`validate.blood`), demo plans (`demo.blood`), formatting/parsing (`format.blood`), result shapes (`result.blood`, incl. `Metrics`, `MultiSummary`, `TrialStats`, `YearPercentiles`) | **works** |
-| `packages/engine` | `planner.engine` | Engine 0.2.0: monthly loop, withdrawals, RMDs, settlement + notes, fixed + stochastic providers, Philox4x32-10 RNG, `project_many` Monte Carlo summary, `analyze` | **M0 + M1 works** (`engine_tests` + `mc_tests`); historical rejected; physical assets not simulated |
+| `packages/engine` | `planner.engine` | Engine 0.2.0: US + Canada, FixedAge + sticky SwrTarget trigger, monthly loop, withdrawals, minimums, settlement + notes, fixed + stochastic providers, Philox4x32-10 RNG, `project_many` Monte Carlo summary, return scenarios (view-only), `analyze` | **M0 + M1 works** (`engine_tests` + `mc_tests`, incl. 8 Canada tests); historical rejected; physical assets not simulated |
 | `packages/us` | `planner.us` | US federal rules and versioned tables (`settle`, `rmd_start_age`, `rmd_divisor`, `contribution_limit`, `early_penalty_rate`) | **works** (30 tests) |
 | `packages/ca` | `planner.ca` | Canada 2026 federal/provincial rules, CPP/OAS, RRIF minimums, limits (`ca-2026.v1`) | **works and wired into the engine** (`a20c746`; 24 owner tests, 8 CA engine tests, 8 QA oracles); UI still offers US only |
 | `packages/ui` | `planner.ui` | Shared screens (`draw(s, v)` / `on(s, msg, cmds)`), state, PlanStore/import preview, results cards/charts/table | **on main**; 19 headless tests passing |
@@ -183,11 +183,11 @@ browser (Wasm); light/dark theme.
 | Projection engine 0.2.0 — US + Canada, tax reserve pays the year's tax first, FixedAge + sticky SwrTarget trigger, savings/withdrawal rates, fixed/stochastic/Monte Carlo, RNG, settlement notes, metrics | **Works** — `engine_tests.blood` + `mc_tests.blood` (incl. Philox raw-word vectors and 8 Canada tests); physical assets, withdrawal-start-age enforcement and multi-member not implemented |
 | CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`, `mc`) | **Works** — `packages/cli` tests; `mc` prints the Monte Carlo summary or `--json` |
 | UI: screens, native app, browser build | **On `main`** — Fixed / Stochastic / Monte Carlo modes, MC cards + fan chart + yearly bands table, tax settlement notes, Monte Carlo all-simulations table (sortable) + trial drill-down, Plan check, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
-| QA fixtures + invariants | **On `main`** — 10 fixtures + US SS oracles (`ss-taxation`) + Canada rule oracles (`ca-tax`) + invariants (`docs/qa/feature-status.md` at `358ebce`: 201 passed, qa 33, ui 28), all green |
+| QA fixtures + invariants | **On `main`** — 15 plan fixtures (incl. 5 Canada acceptance fixtures) + rule-only US SS oracles (`ss-taxation`) and Canada rule oracles (`ca-tax`) + invariants (`docs/qa/feature-status.md` refreshed at `d7a3005`), green except the 1 UI test noted above |
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Works in `planner.ca` and in the engine** (`a20c746`: CA facts/settle, FR-072 order, RRIF/RRSP minimums, CPP/OAS, limits; `rules_id` `ca-2026.v1`); UI still offers US only |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`1113fc8`) | `blood check` ok; `blood test`: 221 picked, 217 passed, **4 failed** (CLI/QA/UI tests still expecting Canada to be rejected — owners updating), 0 skipped |
+| `blood check` / `blood test` (`44827be`) | `blood check` ok; `blood test`: 229 picked, 228 passed, **1 failed** (UI headless test still using a Canada plan as its "rejected" example — thing3 updating), 0 skipped |
 
 ## Known limitations
 

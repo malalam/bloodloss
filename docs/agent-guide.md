@@ -445,6 +445,9 @@ of salary, 5.0 = 5%), `annual_cap_cents` (default `null`; dollar cap on the matc
 | `spending.annual_cents` | ≥ 0 (Amount mode) |
 | `simulation.sims` | 1..=10000 |
 | `simulation.seed` | 1..=99999 |
+| `members[0].cpp_amount_at_65_cents`, `members[0].oas_amount_at_65_cents` | non-negative (Canada) |
+| `members[0].cpp_start_age` | 60..=70 (Canada) |
+| `members[0].oas_start_age` | 65..=70 (Canada) |
 
 Not checked by `validate` today: duplicate expense/debt/physical-asset ids, `owner` index bounds,
 `withdrawal_start_age` sanity, `spending.steps` ordering/duplicates. Do not rely on them being
@@ -550,6 +553,7 @@ What exists in `planner.engine` today (`packages/engine/` — **implemented, eng
 | `project_many(plan, sims, seed) -> planner.core.MultiSummary` | works | Monte Carlo summary: `runs` (denominator = all runs), `successes`, `probability_of_success`, `chance_of_retiring`, `chance_of_bankruptcy`, final-balance mean/median/P10/P90, mean portfolio at retirement, mean lifetime taxes/penalties/shortfall, bankruptcy age min/max/mean, `runs_with_tax_residual`, `max_tax_residual_cents`, `trials: Vec<TrialStats>` (per trial: `trial`, `success`, `final_balance_cents`, `portfolio_at_retirement_cents`, `lifetime_taxes_cents`, `total_shortfall_cents`, `bankruptcy_age`, `mean_stock_return`, `early_stock_return`, `tax_residual_cents`), `mean_metrics: planner.core.Metrics`, `retirement_age_min/max/mean`, `p10_final_trial` / `p50_final_trial` / `p90_final_trial`, `years: Vec<planner.core.YearPercentiles>` (mean + P10/P25/P50/P75/P90 balance, mean taxes/withdrawals/spending, phase shares), run context (`start_year`, `start_age`, `retirement_age`, `end_age`, `rules_id`), `seed`, `rng_version`, `provider` (`"stochastic-philox4x32-10/v1"`, or `"rejected:<tag>"` with `runs = 0`). A trial index identifies its path: `project_stochastic(plan, seed, trial)` reproduces it |
 | `analyze(plan, projection) -> planner.core.Metrics` | works | key metrics; `success` = retirement age reached and no shortfall in any year; `retirement_spending_cents` = Σ `spending_target_cents` over every non-`Accumulation` row; `retirement_age` = `context.retirement_age` (for `SwrTarget`: the age retirement actually began, or `end_age + 1` when never triggered) — see `docs/methodology.md` §2.5 |
 | `plan_months(plan) -> u64` | works | number of simulated months (0 if the plan starts at/after life expectancy) |
+| **Return scenarios (FR-124, `returns.blood`, commit `998f328`)**: `ReturnScenario { Conservative, Expected, Optimistic }`, `DEFAULT_SCENARIO_SPREAD = 0.02`, `scenario_shift(scenario, conservative_spread, optimistic_spread) -> f64` (−c / 0 / +o), `with_return_scenario(plan, scenario, c, o) -> Plan` (copy: stock/bond/cash returns shifted by the spread, floored at −99%; yields capped at the shifted return and floored at 0; inflation unchanged), `with_default_scenario(plan, scenario)`, `project_scenario(plan, scenario) -> Projection` (= `project_single(with_default_scenario(...))`), `scenario_label(scenario) -> str` | works | view-only shift applied to a copy of the plan before projecting (fixed/stochastic/MC alike); nothing is stored in the plan; no UI switch yet |
 | `unsupported_reason(plan) -> Option<str>` / `unsupported_mode(plan) -> Option<str>` | works | why a plan cannot be projected before projecting — now equal: **only historical simulation modes** (both countries are implemented) |
 | `rejection_tag(plan) -> str`, `rejected_projection(plan, why)` | works | the tag and the empty projection used for rejected plans |
 
@@ -820,19 +824,23 @@ commit `325d810`) and `planner.core.minimal_plan()`; `planner.core.templates()` 
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace (201 passed at `358ebce`). Current suites: `packages/core/core_tests.blood`
-  (7), `packages/us/us_tests.blood` (30), `packages/ca/ca_tests.blood` (24),
-  `packages/engine/engine_tests.blood` + `packages/engine/mc_tests.blood`,
-  `packages/cli/cli_tests.blood` (33), `packages/ui/ui_tests.blood` (28 headless),
-  `packages/qa/qa_tests.blood` (fixtures + invariants + oracles, incl. Canada rule oracles).
+  the whole workspace (229 picked, 228 passed, 1 failed at `44827be` — the one failure is a UI
+  headless test still using a Canada plan as its "rejected" example). Suites:
+  `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
+  `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests
+  and return-scenario tests) + `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`,
+  `packages/ui/ui_tests.blood` (headless), `packages/qa/qa_tests.blood` (fixtures + invariants +
+  oracles).
 - **Independent QA fixtures** live in `fixtures/<name>/` (QA-owned): `plan.json` (a `Plan`) and
   `expected.json` — a `planner.qa.Expected` shape with the hand arithmetic in `arithmetic`, a
   `tolerance_cents`, per-year expectations (`rows`, `years[]`) and metric expectations. Existing
   fixtures (`planner.qa.fixture_names()`): `zero-return-savings-drawdown`,
   `single-401k-contribution-growth`, `retirement-spend-down-order`, `rmd`, `rmd-with-returns`,
   `capital-gains-basis`, `employer-match`, `shortfall-bankruptcy`, `cash-vs-taxable-order`,
-  `unpaid-tax-residual`, plus `ss-taxation/cases.json` (US Social Security oracles) and
-  `ca-tax/cases.json` (Canada rule oracles, commit `358ebce`). Row-level invariants (no negative
+  `unpaid-tax-residual`, five Canada acceptance fixtures (`ca-savings-drawdown`,
+  `ca-rrif-minimums`, `ca-cpp-oas`, `ca-tfsa-order`, `ca-contribution-limits`; commit `910d06a`),
+  plus the rule-only `ss-taxation/cases.json` (US Social Security oracles) and
+  `ca-tax/cases.json` (Canada rule oracles, `358ebce`). Row-level invariants (no negative
   balances, conservation, determinism, seeded Monte Carlo repeatability, settlement convergence)
   live in `packages/qa/lib.blood` / `qa_tests.blood`. QA's verification record is
   [`docs/qa/feature-status.md`](qa/feature-status.md).
