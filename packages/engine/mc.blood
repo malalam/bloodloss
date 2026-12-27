@@ -34,6 +34,27 @@ pub struct YearStats {
     pub prob_bankrupt: f64 = 0.0,
 }
 
+/// Per-trial summary in trial-index order (trial 0..runs-1). With the master seed a trial
+/// index identifies its path: project_stochastic(plan, seed, trial) reproduces it exactly, so
+/// the UI can sort the runs (FR-134) and drill from a percentile to the path behind it.
+@derive(Copy, Show, std.Json)
+pub struct TrialStats {
+    pub trial: u32 = 0,
+    pub success: bool = false,
+    pub final_balance_cents: i64 = 0,
+    pub portfolio_at_retirement_cents: i64 = 0,
+    pub lifetime_taxes_cents: i64 = 0,
+    pub total_shortfall_cents: i64 = 0,
+    pub bankruptcy_age: u8 = 0,
+    /// Mean realised annual stock return over the trial's rows.
+    pub mean_stock_return: f64 = 0.0,
+    /// Mean realised annual stock return from the start year through the first retirement
+    /// year (inclusive); equals mean_stock_return for a plan that is already retired.
+    pub early_stock_return: f64 = 0.0,
+    /// Largest unpaid tax residual in any year of this trial (0 when every year converged).
+    pub tax_residual_cents: i64 = 0,
+}
+
 /// Summary of one Monte Carlo batch (see the module comment for definitions).
 @derive(Show, std.Json)
 pub struct MultiSummary {
@@ -57,6 +78,12 @@ pub struct MultiSummary {
     /// (FR-101 nonconvergence / nothing left to withdraw), and the largest such residual.
     pub runs_with_tax_residual: u32 = 0,
     pub max_tax_residual_cents: i64 = 0,
+    /// Per-trial rows in trial-index order (stable, independent of scheduling).
+    pub trials: Vec<TrialStats> = [],
+    /// Trial index behind the P10 / P50 / P90 final balance (ties -> lowest trial index).
+    pub p10_final_trial: u32 = 0,
+    pub p50_final_trial: u32 = 0,
+    pub p90_final_trial: u32 = 0,
     pub years: Vec<YearStats> = [],
     pub seed: u64 = 0,
     pub rng_version: u32 = 0,
@@ -71,6 +98,16 @@ pub fn percentile_sorted(xs: Vec<i64>, p: f64) -> i64 {
     if idx < 0 { idx = 0 }
     if idx > n.to_i64() - 1 { idx = n.to_i64() - 1 }
     xs[idx.to_u64()]
+}
+
+/// Trial index whose (value, trial)-sorted entry sits at the same index `percentile_sorted`
+/// uses for its value, so `trials[p10_final_trial].final_balance_cents == p10_final_balance_cents`.
+fn trial_at_percentile(xs: Vec<(i64, u32)>, p: f64) -> u32 {
+    let n = xs.len()
+    if n == 0 { return 0 }
+    let idx = (p * n.to_f64()).to_i64()
+    let i: u64 = if idx < 0 { 0 } else if idx > n.to_i64() - 1 { n - 1 } else { idx.to_u64() }
+    xs[i].1
 }
 
 fn mean_cents(sum: i64, n: u64) -> i64 {
@@ -118,20 +155,54 @@ pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> MultiSumma
     let runs_with_residual: i64 = 0
     let max_residual: i64 = 0
     let finals: Vec<i64> = Vec.with_capacity(n)
+    let final_trials: Vec<(i64, u32)> = Vec.with_capacity(n)
+    let trials: Vec<TrialStats> = Vec.with_capacity(n)
 
     for trial in 0..sims {
         let detailed = project_stochastic_detailed(plan, seed, trial)
         let notes = detailed.settlements
         let had_residual = false
+        let trial_residual: i64 = 0
         for k in 0..notes.len() {
             if notes[k].residual_cents > 0 {
                 had_residual = true
                 if notes[k].residual_cents > max_residual { max_residual = notes[k].residual_cents }
+                if notes[k].residual_cents > trial_residual { trial_residual = notes[k].residual_cents }
             }
         }
         if had_residual { runs_with_residual += 1 }
         let proj = detailed.projection
         let m = analyze(plan, proj)
+        // Realised stock returns of this trial: overall mean and early (through the first
+        // retirement year inclusive) mean.
+        let sum_stock: f64 = 0.0
+        let sum_early: f64 = 0.0
+        let cnt_early: u64 = 0
+        let early_done = false
+        for y in 0..proj.rows.len() {
+            let sr = proj.rows[y].stock_return
+            sum_stock += sr
+            if !early_done {
+                sum_early += sr
+                cnt_early += 1
+                if proj.rows[y].phase != planner.core.Phase.Accumulation { early_done = true }
+            }
+        }
+        let mean_sr = if proj.rows.len() > 0 { sum_stock / proj.rows.len().to_f64() } else { 0.0 }
+        let early_sr = if cnt_early > 0 { sum_early / cnt_early.to_f64() } else { 0.0 }
+        trials.push(TrialStats {
+            trial: trial,
+            success: m.success,
+            final_balance_cents: m.final_balance_cents,
+            portfolio_at_retirement_cents: m.portfolio_at_retirement_cents,
+            lifetime_taxes_cents: m.lifelong_taxes_cents,
+            total_shortfall_cents: m.total_shortfall_cents,
+            bankruptcy_age: m.bankruptcy_age,
+            mean_stock_return: mean_sr,
+            early_stock_return: early_sr,
+            tax_residual_cents: trial_residual,
+        })
+        final_trials.push((m.final_balance_cents, trial))
         if m.success { successes += 1 }
         if m.retirement_age <= proj.context.end_age { ret_reached += 1 }
         if m.bankruptcy_age > 0 {
@@ -188,6 +259,9 @@ pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> MultiSumma
     }
 
     finals.sort()
+    final_trials.sort_by { a, b =>
+        if a.0 < b.0 { std.Ordering.Less } else if a.0 > b.0 { std.Ordering.Greater } else if a.1 < b.1 { std.Ordering.Less } else if a.1 > b.1 { std.Ordering.Greater } else { std.Ordering.Equal }
+    }
     let nf = n.to_f64()
     MultiSummary {
         runs: sims,
@@ -208,6 +282,10 @@ pub fn project_many(plan: planner.core.Plan, sims: u32, seed: u64) -> MultiSumma
         mean_bankruptcy_age: if bankrupt_runs > 0 { sum_bank_age.to_f64() / bankrupt_runs.to_f64() } else { 0.0 },
         runs_with_tax_residual: runs_with_residual.to_u32(),
         max_tax_residual_cents: max_residual,
+        trials: trials,
+        p10_final_trial: trial_at_percentile(final_trials, 0.10),
+        p50_final_trial: trial_at_percentile(final_trials, 0.50),
+        p90_final_trial: trial_at_percentile(final_trials, 0.90),
         years: year_stats,
         seed: seed,
         rng_version: RNG_VERSION,

@@ -42,15 +42,44 @@ pub struct DetailedProjection {
 }
 
 /// Run a fixed-return projection of the plan (M0: deterministic; US federal tax via planner.us).
-/// A plan in a country without rules (Canada) is rejected visibly: no rows and
-/// `context.rules_id == "unsupported-country:ca"` (see `unsupported_reason`).
+///
+/// `project_fixed` is the FIXED provider entry point and only runs plans whose
+/// `simulation.mode` is `FixedReturns`. Everything else is rejected visibly (no rows, and a
+/// `context.rules_id` naming the reason):
+///   "unsupported-country:ca"              Canada has no rules until M4
+///   "unsupported-simulation-mode:historical"  historical backtest needs a licensed dataset
+///   "mode-mismatch:use-stochastic-entry"  the plan asks for a stochastic / Monte Carlo mode:
+///                                         call project_single(plan) or project_many(plan, sims, seed)
 pub fn project_fixed(plan: planner.core.Plan) -> planner.core.Projection {
+    // Mode gate: the fixed provider only runs FixedReturns plans; stochastic modes go through
+    // project_single / project_stochastic / project_many (never silently shown as fixed).
+    if plan.country == .Us {
+        match plan.simulation.mode {
+            .FixedReturns | .HistoricalReturns | .MonteCarloHistorical => { }
+            .StochasticReturns | .MonteCarloStochastic => return rejected_projection(plan, "mode-mismatch:use-stochastic-entry"),
+        }
+    }
     let n = plan_months(plan)
     let rates = fixed_rate_path(plan, n)
     project_with_rates(plan, rates) catch {
         EngineError.UnsupportedCountry => rejected_projection(plan, "unsupported-country:ca"),
-        EngineError.UnsupportedMode => rejected_projection(plan, "unsupported-simulation-mode"),
+        EngineError.UnsupportedMode => rejected_projection(plan, "unsupported-simulation-mode:historical"),
         EngineError.ShortRatePath { .. } => rejected_projection(plan, "rejected:short-rate-path"),
+    }
+}
+
+/// The single-run entry point that follows `plan.simulation.mode`:
+///   FixedReturns      -> fixed-rate projection
+///   StochasticReturns -> one seeded stochastic trial (trial 0, plan.simulation.seed)
+///   MonteCarloStochastic / historical -> rejected ("mode-mismatch:use-project-many" /
+///   "unsupported-simulation-mode:historical"); call project_many for Monte Carlo.
+/// Rejections follow the same visible convention as project_fixed.
+pub fn project_single(plan: planner.core.Plan) -> planner.core.Projection {
+    match plan.simulation.mode {
+        .FixedReturns => project_fixed(plan),
+        .StochasticReturns => project_stochastic(plan, plan.simulation.seed, 0),
+        .MonteCarloStochastic | .MonteCarloHistorical => rejected_projection(plan, "mode-mismatch:use-project-many"),
+        .HistoricalReturns => rejected_projection(plan, "unsupported-simulation-mode:historical"),
     }
 }
 
@@ -60,7 +89,7 @@ pub fn project_fixed_detailed(plan: planner.core.Plan) -> DetailedProjection {
     let rates = fixed_rate_path(plan, n)
     project_with_rates_detailed(plan, rates) catch {
         EngineError.UnsupportedCountry => DetailedProjection { projection: rejected_projection(plan, "unsupported-country:ca"), settlements: [] },
-        EngineError.UnsupportedMode => DetailedProjection { projection: rejected_projection(plan, "unsupported-simulation-mode"), settlements: [] },
+        EngineError.UnsupportedMode => DetailedProjection { projection: rejected_projection(plan, "unsupported-simulation-mode:historical"), settlements: [] },
         EngineError.ShortRatePath { .. } => DetailedProjection { projection: rejected_projection(plan, "rejected:short-rate-path"), settlements: [] },
     }
 }
@@ -113,9 +142,12 @@ pub fn analyze(plan: planner.core.Plan, proj: planner.core.Projection) -> planne
         total_shortfall += rows[i].shortfall_cents
         for j in 0..rows[i].accounts.len() { total_growth += rows[i].accounts[j].growth_cents }
         let ph = rows[i].phase
-        if ph != planner.core.Phase.Accumulation && first_ret < 0 { first_ret = i.to_i64() }
-        // Retirement spending counts funded retirement years only (Bankrupt rows excluded).
-        if ph == planner.core.Phase.Retirement { ret_spending += rows[i].spending_target_cents }
+        if ph != planner.core.Phase.Accumulation {
+            if first_ret < 0 { first_ret = i.to_i64() }
+            // Retirement spending = the spending targets of every non-Accumulation row
+            // (funded or not; unfunded amounts show up in shortfall_cents).
+            ret_spending += rows[i].spending_target_cents
+        }
         if ph == planner.core.Phase.Bankrupt && bankrupt_age == 0 { bankrupt_age = rows[i].age }
     }
 

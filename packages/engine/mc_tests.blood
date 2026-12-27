@@ -223,3 +223,36 @@ test "project_many hopeless plan" {
     let e = planner.engine.project_many(planner.core.Plan {}, 0, 1)
     assert e.runs == 0 && e.years.len() == 0
 }
+
+// Trial identities (FR-134 drill-down): trials[] is in trial-index order, the percentile
+// trial ids point at the paths behind P10/P50/P90 final balance, and a trial index plus the
+// seed reproduces that single projection exactly.
+test "project_many trial identities and percentile paths" {
+    let plan = base_plan()
+    let s = planner.engine.project_many(plan, 20, 9521)
+    assert s.trials.len() == 20
+    let succ: u32 = 0
+    for i in 0..20u64 {
+        assert s.trials[i].trial == i.to_u32()
+        if s.trials[i].success { succ += 1 }
+    }
+    assert succ == s.successes
+    assert s.trials[s.p10_final_trial].final_balance_cents == s.p10_final_balance_cents
+    assert s.trials[s.p50_final_trial].final_balance_cents == s.median_final_balance_cents
+    assert s.trials[s.p90_final_trial].final_balance_cents == s.p90_final_balance_cents
+    let t = s.trials[s.p50_final_trial]
+    let proj = planner.engine.project_stochastic(plan, 9521, t.trial)
+    let m = planner.engine.analyze(plan, proj)
+    assert m.final_balance_cents == t.final_balance_cents
+    assert m.success == t.success
+    assert m.lifelong_taxes_cents == t.lifetime_taxes_cents
+    assert m.bankruptcy_age == t.bankruptcy_age
+    assert t.tax_residual_cents == 0
+    // Mean stock return over the rows of that trial matches its TrialStats.
+    let sum: f64 = 0.0
+    for y in 0..proj.rows.len() { sum += proj.rows[y].stock_return }
+    assert near(t.mean_stock_return, sum / proj.rows.len().to_f64(), 1e-12)
+    // Deterministic: same summary again.
+    let again = planner.engine.project_many(plan, 20, 9521)
+    assert std.json.encode(s) == std.json.encode(again)
+}

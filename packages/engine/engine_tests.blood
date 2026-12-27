@@ -780,9 +780,31 @@ test "canada plan is rejected" {
     }
     assert planner.engine.unsupported_reason(hist) is .Some(_)
     let hp = planner.engine.project_fixed(hist)
-    assert hp.rows.len() == 0 && hp.context.rules_id == "unsupported-simulation-mode"
+    assert hp.rows.len() == 0 && hp.context.rules_id == "unsupported-simulation-mode:historical"
     let hm = planner.engine.project_many(hist, 5, 1)
     assert hm.runs == 0 && hm.provider == "rejected:unsupported-simulation-mode:historical"
+    // Stochastic / Monte Carlo modes never come back as fixed results from project_fixed.
+    let mc = planner.core.Plan {
+        start_year: 2026, start_month: 1, members: [senior(66)], market: zero_market(),
+        simulation: planner.core.SimulationSettings { mode: .MonteCarloStochastic },
+    }
+    let mp = planner.engine.project_fixed(mc)
+    assert mp.rows.len() == 0 && mp.context.rules_id == "mode-mismatch:use-stochastic-entry"
+    // project_single follows plan.simulation.mode: fixed -> rows; stochastic -> a seeded trial;
+    // Monte Carlo -> rejected pointing at project_many.
+    let single_fixed = planner.engine.project_single(us)
+    assert single_fixed.rows.len() == 1
+    let st = planner.core.Plan {
+        start_year: 2026, start_month: 1, members: [senior(67)], market: zero_market(),
+        accounts: [planner.core.Account { id: "r", name: "Roth", kind: .RothIra, balance_cents: 5_000_000, contribution_basis_cents: .Some(5_000_000) }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 100_000 },
+        simulation: planner.core.SimulationSettings { mode: .StochasticReturns, seed: 9521 },
+    }
+    let single_st = planner.engine.project_single(st)
+    assert single_st.rows.len() == 2
+    let ref_st = planner.engine.project_stochastic(st, 9521, 0)
+    assert std.json.encode(single_st) == std.json.encode(ref_st)
+    assert planner.engine.project_single(mc).context.rules_id == "mode-mismatch:use-project-many"
 }
 
 // A monthly rate path shorter than the plan is a typed error, not an empty run.
