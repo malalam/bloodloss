@@ -343,7 +343,7 @@ test "short return path fails explicitly; the same plan on a healthy path succee
         let down = planner.engine.MonthReturns { stock_return: 0.10, stock_yield: 0.0, bond_return: 0.10, bond_yield: 0.0, cash_return: if t < 12 { -0.40 } else { 0.10 }, inflation: 0.0 }
         crash.push(down)
     }
-    let good = planner.engine.project_with_rates(plan.clone(), healthy)
+    let good = planner.engine.project_with_rates(plan.clone(), healthy) catch { e => { let _ = dbg(std.text.show(e)); planner.core.Projection {} } }
     let good_m = planner.engine.analyze(plan.clone(), good)
     assert good.rows.len() == 7
     assert good_m.success
@@ -351,7 +351,7 @@ test "short return path fails explicitly; the same plan on a healthy path succee
     assert good_m.bankruptcy_age == 0
     assert good_m.final_balance_cents > 0
 
-    let bad = planner.engine.project_with_rates(plan.clone(), crash)
+    let bad = planner.engine.project_with_rates(plan.clone(), crash) catch { e => { let _ = dbg(std.text.show(e)); planner.core.Projection {} } }
     let bad_m = planner.engine.analyze(plan.clone(), bad)
     assert bad.rows.len() == 7
     assert !bad_m.success
@@ -372,7 +372,90 @@ test "invariant: seeded Monte Carlo is repeatable for the same seed and differs 
     assert true
 }
 
-@skip("engine does not expose settlement iterations yet; re-enable when thing1 records passes/convergence (FR-101)")
-test "invariant: tax settlement converges within its documented pass limit" {
-    assert true
+/// FR-101: every tax year settles within the documented 10 passes, and reports the unpaid
+/// residual instead of hiding it. Across all fixtures every settlement note has residual 0 and
+/// at most 10 passes, except unpaid-tax-residual where the tax cannot be funded and the residual
+/// equals the shortfall recorded that year (1,317,000c).
+test "invariant: tax settlement converges within its documented pass limit; unpaid tax is reported as a residual" {
+    provide { std.sys.Host } {
+        for name in planner.qa.fixture_names() {
+            let plan_text = std.sys.Fs.read_text("fixtures/${name}/plan.json")?
+            let plan = std.json.decode<planner.core.Plan>(plan_text)?
+            let d = planner.engine.project_fixed_detailed(plan.clone())
+            assert d.settlements.len() == d.projection.rows.len()
+            for i in 0..d.settlements.len() {
+                let note = d.settlements[i]
+                assert note.passes <= 10
+                if name == "unpaid-tax-residual" {
+                    assert note.residual_cents == 1_317_000
+                } else {
+                    if note.residual_cents != 0 {
+                        dbg("${name} ${note.year}: residual ${note.residual_cents} after ${note.passes} passes")
+                    }
+                    assert note.residual_cents == 0
+                }
+            }
+        }
+    }
+}
+
+/// Explicit failure contract (architect's review): a bad request is rejected visibly, never
+/// turned into an empty or partial run.
+///   * a monthly rate path shorter than the plan's months -> EngineError.ShortRatePath{need, got}
+///   * a simulation mode whose provider is not in this build (Monte Carlo / historical) ->
+///     project_fixed returns no rows and context.rules_id == "unsupported-simulation-mode"
+///   * a country without rules (Canada) -> "unsupported-country:ca"
+test "explicit failures: short rate path, unsupported mode and country are rejected visibly" {
+    let plan = planner.core.Plan {
+        name: "Reject probe"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 70 }]
+        strategy: .FixedAge { age: 65 }
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 1_000_000 }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 100_000 }
+    }
+    // 60 months make the plan; hand it only 10
+    let short: Vec<planner.engine.MonthReturns> = []
+    for _ in 0..10 { short.push(planner.engine.fixed_month_returns(plan.clone())) }
+    let res = try planner.engine.project_with_rates(plan.clone(), short)
+    let caught = match res {
+        .Ok(_) => false,
+        .Err(e) => match e {
+            .ShortRatePath { need, got } => need == 60 && got == 10,
+            _ => false,
+        },
+    }
+    assert caught
+
+    // historical backtest has no licensed data in this build -> rejected visibly
+    let hist_plan = planner.core.Plan {
+        name: "Historical probe"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 70 }]
+        simulation: planner.core.SimulationSettings { mode: .HistoricalReturns }
+    }
+    let rejected = planner.engine.project_fixed(hist_plan)
+    assert rejected.rows.len() == 0
+    assert rejected.context.rules_id == "unsupported-simulation-mode"
+    // Monte Carlo modes still have a deterministic fixed-return projection (the MC provider is
+    // what is missing; planner.cli mc exits 3)
+    let mc_plan = planner.core.Plan {
+        name: "MC probe"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 70 }]
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 1_000_000 }]
+        simulation: planner.core.SimulationSettings { mode: .MonteCarloStochastic }
+    }
+    assert planner.engine.project_fixed(mc_plan).rows.len() == 5
+
+    let ca_plan = planner.core.Plan {
+        name: "CA probe"
+        country: .Ca
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 70 }]
+        accounts: [planner.core.Account { id: "s", name: "TFSA", kind: .Tfsa, balance_cents: 1_000_000 }]
+    }
+    let ca = planner.engine.project_fixed(ca_plan)
+    assert ca.rows.len() == 0
+    assert ca.context.rules_id == "unsupported-country:ca"
 }

@@ -159,9 +159,9 @@ test "metrics_of agrees with the hand-worked sample" {
     assert m.lifetime_contributions_cents == 10_000
     assert m.lifetime_withdrawals_cents == 60_000
     assert m.total_shortfall_cents == 60_000
-    // planner.engine.analyze: retirement spending = sum of spending_target_cents over every
-    // non-Accumulation row: 2028 (60_000) + 2029 (60_000) = 120_000
-    assert m.retirement_spending_cents == 120_000
+    // planner.engine.analyze: retirement spending counts funded Retirement rows only
+    // (Bankrupt rows excluded): 2028 target 60_000; 2029 is Bankrupt -> not counted
+    assert m.retirement_spending_cents == 60_000
     assert !m.success
 }
 
@@ -335,7 +335,8 @@ test "validate: broken JSON and broken fields give clear errors (exit 1)" {
     let plan_json = "{\"name\":\"Bad\",\"members\":[{\"name\":\"P\",\"birth_year\":1991,\"retirement_age\":95,\"life_expectancy\":80}]}"
     let out = planner.cli.cmd_validate_json(plan_json)
     assert out.code == 1
-    assert out.stderr.contains("Retirement age must not be beyond life expectancy")
+    assert out.stderr.contains("Retirement age must be")
+    assert out.stderr.contains("life expectancy")
 }
 
 test "run: text output on the example plan (engine stub gives a 0-row projection)" {

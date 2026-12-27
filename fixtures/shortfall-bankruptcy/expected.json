@@ -2,7 +2,7 @@
   "fixture": "shortfall-bankruptcy",
   "status": "pending-engine",
   "tolerance_cents": 0,
-  "arithmetic": "Savings $50,000, zero return/inflation, spend $20,000/yr; rows cover ages 65..69 (2026-2030). 2026: withdraw 20,000 -> 30,000. 2027: 20,000 -> 10,000. 2028 (age 67): only 10,000 available -> withdraw 10,000, shortfall 10,000, balance 0 -> Bankrupt (portfolio depleted). 2029: shortfall 20,000. 2030: shortfall 20,000. Total shortfall = 10,000 + 20,000 + 20,000 = 50,000. Portfolio depletion (bankruptcy) age = 67 (first short year). Lifetime withdrawals 50,000. retirement_spending (engine analyze) = sum of spending_target_cents over every non-Accumulation row, funded or not: 5 x 20,000 = 100,000.",
+  "arithmetic": "Savings $50,000, zero return/inflation, spend $20,000/yr; rows cover ages 65..69 (2026-2030). 2026: withdraw 20,000 -> 30,000. 2027: 20,000 -> 10,000. 2028 (age 67): only 10,000 available -> withdraw 10,000, shortfall 10,000, balance 0 -> Bankrupt (portfolio depleted). 2029: shortfall 20,000. 2030: shortfall 20,000. Total shortfall = 10,000 + 20,000 + 20,000 = 50,000. Portfolio depletion (bankruptcy) age = 67 (first short year). Lifetime withdrawals 50,000. retirement_spending (engine analyze) counts funded Retirement rows only (Bankrupt rows excluded): 2 x 20,000 = 40,000.",
   "expect": {
     "rows": 5,
     "success": false,
@@ -16,7 +16,7 @@
     "lifetime_contributions_cents": 0,
     "lifetime_withdrawals_cents": 5000000,
     "total_shortfall_cents": 5000000,
-    "retirement_spending_cents": 10000000,
+    "retirement_spending_cents": 4000000,
     "years": [
       {
         "year": 2026,

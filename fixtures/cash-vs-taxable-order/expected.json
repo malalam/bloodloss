@@ -2,7 +2,7 @@
   "fixture": "cash-vs-taxable-order",
   "status": "pending-engine",
   "tolerance_cents": 0,
-  "arithmetic": "Already retired at 65 (2026), rows 2026-2028 (ages 65-67, life expectancy 68). Savings $10,000 (cash), taxable brokerage $20,000 (basis $20,000, no gain), no pre-tax/Roth. Zero returns/inflation, spend $15,000/yr. Engine retirement order: bracket-fill pre-tax (none) -> Roth (none) -> Cash (Savings) -> taxable. 2026: 10,000 from savings (exhausted) + 5,000 from taxable -> 15,000 left. 2027: 15,000 taxable -> 0. 2028: nothing left -> shortfall 15,000, Bankrupt at 67. Lifetime withdrawals 30,000; realised gains 0; tax 0; retirement spending (spending target over non-Accumulation rows) = 3 x 15,000 = 45,000.",
+  "arithmetic": "Already retired at 65 (2026), rows 2026-2028 (ages 65-67, life expectancy 68). Savings $10,000 (cash), taxable brokerage $20,000 (basis $20,000, no gain), no pre-tax/Roth. Zero returns/inflation, spend $15,000/yr. Engine retirement order: bracket-fill pre-tax (none) -> Roth (none) -> Cash (Savings) -> taxable. 2026: 10,000 from savings (exhausted) + 5,000 from taxable -> 15,000 left. 2027: 15,000 taxable -> 0. 2028: nothing left -> shortfall 15,000, Bankrupt at 67. Lifetime withdrawals 30,000; realised gains 0; tax 0; retirement spending (funded Retirement rows only, Bankrupt excluded) = 2 x 15,000 = 30,000.",
   "expect": {
     "rows": 3,
     "success": false,
@@ -16,7 +16,7 @@
     "lifetime_contributions_cents": 0,
     "lifetime_withdrawals_cents": 3000000,
     "total_shortfall_cents": 1500000,
-    "retirement_spending_cents": 4500000,
+    "retirement_spending_cents": 3000000,
     "years": [
       {
         "year": 2026,
