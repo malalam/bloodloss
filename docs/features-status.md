@@ -23,11 +23,12 @@ headless; 10 fixtures + US/CA rule oracles; D1–D5, D7 resolved; D6 info note; 
 wasm 1,615,885 B; perf 0.12 s single / 0.79 s 500 MC runs; headless WebGPU screenshot needs a
 real GPU window — recorded as a QA limitation).
 
-Last updated: commit `641d465` (UI: Report tab — FR-153; FR-164 focus/click labels; ACA family
-size 1–15) on `da2b019`; engine `98bb41a` (0.3.0). `blood check` ok; **`blood test` 335 picked →
-335 passed, 0 failed, 0 skipped**. QA verdict column is the `da2b019` snapshot (30 ✅ verified /
-64 ◐ partial / 26 ⬜ not started) — thing4 to refresh for `3968e1d` (PWA) and `641d465` (Report
-tab); QA's FR-165 row still says ⬜ while the PWA landed in `3968e1d`.
+Last updated: commit `f77bfc2` (QA snapshot `7b62fc3`: 338 passed, qa 75, ui 47) on engine
+`98bb41a` (0.3.0) + UI `641d465` (Report tab, FR-164 a11y, ACA family size 1–15). `blood check`
+ok; **`blood test` 340 picked → 340 passed, 0 failed, 0 skipped**. QA verdict column merged from
+[`docs/qa/feature-status.md`](qa/feature-status.md): **30 ✅ verified / 65 ◐ partial / 25 ⬜ not
+started / 0 ✖** (FR-165 PWA now ◐ partial per QA; FR-104 engine tests + oracles verified;
+MultiSummary region, limit_breaches groups, spousal/survivor SS streams covered).
 
 On `main` (commit `da2b019`, engine `98bb41a`, engine version **0.3.0**): `planner.core` (plan
 model incl. `Province`, Canada member fields `province` / `cpp_*` / `oas_*`, US `ss_*`,
@@ -52,11 +53,9 @@ templates, clone, session saved-plans; explainability dialog; checklist + warnin
 Stochastic / Monte Carlo modes with fan chart, bands table, all-simulations sort and trial
 drill-down; PWA shell), QA fixtures + oracles, `docs/qa/feature-status.md`.
 
-`blood check` ok; `blood test` 335 picked → 335 passed, 0 failed, 0 skipped (qa 70, cli 33, ui 41
-at QA's snapshot). QA's snapshot was taken before UI `3968e1d`: its FR-165 row still says
-"⬜ not started" while the PWA (manifest, icons, `sw.js` offline shell) landed in `3968e1d` —
-implementation ✅, QA verification pending. P0/P1 still not started per QA: FR-098, FR-125,
-FR-153, FR-164, FR-165 (last one pending the QA re-check as noted).
+`blood check` ok; `blood test` 340 picked → 340 passed, 0 failed, 0 skipped (QA snapshot `7b62fc3`: 338 passed,
+qa 75, cli 33, ui 47). FR-153 (Report tab) and FR-165 (PWA) are implemented and now ◐ partial in
+QA's record; P0/P1 not started per QA: FR-098, FR-125 (both deferred), FR-164 (partial).
 Not implemented yet: historical backtest (rejected — no licensed dataset), physical assets,
 `withdrawal_start_age` enforcement, multi-member households (spouse_65_plus always false;
 gross spousal/survivor benefits without offsets), LTC costs, IRMAA insight, worker
@@ -181,7 +180,7 @@ Rows without an override are **⬜ not started**. Owner column = package owner f
 | FR-162 | P0 (responsive) / P1 (polish) | Results presentation: tabs/category selector, collapsible regions, chart tooltips, responsive (st... | ui | Results tab: metric cards, 3 canvas charts (portfolio by account, income vs spending, taxes), year-by-year table (scrollable), responsive single-column below 900pt | ui_tests.blood | ◐ implemented; chart tooltips, collapsible regions, category tables not started | ◐ partial |
 | FR-163 | P1 | Theme: System / Light / Dark following OS live, applied before first paint and persisted; theme-c... | ui | Light/Dark toggle in the top bar (dark default; session only) | ui_tests.blood (both themes) | ◐ toggle works; no System/OS-follow, no persisted preference | ◐ partial |
 | FR-164 | P1 | Accessibility: focus-trapped modals with restore, keyboard operable controls, screen-reader value... | ui | explain dialog moves keyboard focus to its Close button; metric cards and section headers announce "Explain …" / "Expand/Collapse …" (click labels); Escape closes dialogs; tinted callouts, AA violet roles; not independently audited | — | ◐ accessibility improvements (dialog focus, click labels, Escape, contrast roles); no formal audit yet | ⬜ not started |
-| FR-165 | P1 | PWA / offline: installable manifest, service worker caching the app shell, network-first pages, s... | apps/web | PWA (`3968e1d`): manifest.webmanifest (BloodLoss, theme #8B5CF6, standalone, icons 192/512), sw.js offline shell caching (index.html, js/*, js/ui.wgsl, surface.wasm; network-first pages, stale-while-revalidate assets), registered in index.html (needs https or localhost); browser Save/Load + persistence still native-only/deferred | — | ✅ PWA install + offline shell implemented; browser persistence deferred by lead 2026-12-27 (stretch item) | ⬜ not started |
+| FR-165 | P1 | PWA / offline: installable manifest, service worker caching the app shell, network-first pages, s... | apps/web | PWA (`3968e1d`): manifest.webmanifest (BloodLoss, theme #8B5CF6, standalone, icons 192/512), sw.js offline shell caching (index.html, js/*, js/ui.wgsl, surface.wasm; network-first pages, stale-while-revalidate assets), registered in index.html (needs https or localhost); browser Save/Load + persistence still native-only/deferred | — | ✅ PWA install + offline shell implemented; browser persistence deferred by lead 2026-12-27 (stretch item) | ◐ partial |
 | FR-166 | P2 | Keyboard shortcuts (undo, leave drill-down), feedback drawer, help centre. | ui | — | — | ⬜ not started | ⬜ not started |
 | FR-167 | P0 (static) / P1 (Docker) | Deployment: static hosting (GitHub Pages / any host with base path) and/or Docker; optional self-... | apps/web + scripts | scripts/build-native.sh (./bloodloss-native), scripts/build-web.sh, scripts/serve-web.sh (http://localhost:8080); static hosting of apps/web | manual build | ◐ native + static web builds work; Docker not started | ◐ partial |
 | FR-170 | P2 | AI chat per plan: streamed markdown answers grounded in plan data, key metrics and (toggleable) f... | later (not core) | — | — | ⬜ not started | ⬜ not started |

@@ -184,11 +184,11 @@ browser (Wasm); light/dark theme.
 | Projection engine 0.2.0 — US + Canada, tax reserve pays the year's tax first, FixedAge + sticky SwrTarget trigger, withdrawal strategies, Roth employer sub-account, contribution end age, savings/withdrawal rates, scenarios, fixed/stochastic/Monte Carlo, RNG, settlement notes, metrics | **Works** — `engine_tests.blood` + `mc_tests.blood` (incl. Philox raw-word vectors, 8 Canada tests, withdrawal-strategy / employer sub-account / contribution-end-age tests); physical assets, withdrawal-start-age enforcement and multi-member not implemented |
 | CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`, `mc`) | **Works** — `packages/cli` tests; `mc` prints the Monte Carlo summary or `--json` |
 | UI: screens, native app, browser build | **On `main`** — Fixed / Stochastic / Monte Carlo modes, MC cards + fan chart + yearly bands table, tax settlement notes, Monte Carlo all-simulations table (sortable) + trial drill-down, Plan check, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
-| QA fixtures + invariants | **On `main`** — 17 plan fixtures (incl. 6 Canada acceptance fixtures) + rule-only US SS oracles (`ss-taxation`) and Canada rule oracles (`ca-tax`) + invariants (`docs/qa/feature-status.md` at `e1d7e94`: 28 ✅ / 66 ◐ / 26 ⬜; 311 passed / 0 failed) |
+| QA fixtures + invariants | **On `main`** — 17 plan fixtures + rule-only US SS / Canada oracles + invariants/oracles (`docs/qa/feature-status.md` at `7b62fc3`: 30 ✅ / 65 ◐ / 25 ⬜; 340 passed / 0 failed) |
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Works in `planner.ca` and in the engine** (`a20c746`: CA facts/settle, FR-072 order, RRIF/RRSP minimums, CPP/OAS, limits; `rules_id` `ca-2026.v1`); UI still offers US only |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`641d465`) | `blood check` ok; `blood test`: 335 picked, **335 passed, 0 failed, 0 skipped**; engine version 0.3.0 |
+| `blood check` / `blood test` (`f77bfc2`) | `blood check` ok; `blood test`: 340 picked, **340 passed, 0 failed, 0 skipped** (qa 75, ui 47 at QA's snapshot); engine version 0.3.0 |
 
 ## Known limitations
 
