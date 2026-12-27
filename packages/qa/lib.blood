@@ -15,6 +15,9 @@ pub fn fixture_names() -> Vec<str> {
     v.push("capital-gains-basis".clone())
     v.push("employer-match".clone())
     v.push("shortfall-bankruptcy".clone())
+    v.push("rmd-with-returns".clone())
+    v.push("cash-vs-taxable-order".clone())
+    v.push("unpaid-tax-residual".clone())
     v
 }
 
@@ -73,6 +76,27 @@ pub struct Expected {
 }
 
 // ───────────────────────────── small helpers ─────────────────────────────
+
+/// Phase name as fixtures write it (Accumulation / Retirement / Bankrupt).
+pub fn phase_label(p: planner.core.Phase) -> str {
+    match p {
+        .Accumulation => "Accumulation",
+        .Retirement => "Retirement",
+        .Bankrupt => "Bankrupt",
+    }
+}
+
+/// The schema-version gate plus every `planner.core.validate` issue (what the CLI's `validate`
+/// and the import path check; kept here so QA does not depend on the CLI package).
+pub fn plan_issues(plan: planner.core.Plan) -> Vec<planner.core.Issue> {
+    let issues: Vec<planner.core.Issue> = []
+    if plan.schema_version != 1 {
+        issues.push(planner.core.Issue { field: "schema_version", message: "schema version ${plan.schema_version} is not supported (this build reads version 1)" })
+    }
+    for i in planner.core.validate(plan) { issues.push(i.clone()) }
+    issues
+}
+
 
 priv fn abs64(x: i64) -> i64 { if x < 0 { 0 - x } else { x } }
 
@@ -179,9 +203,9 @@ pub fn row_count_failures(proj: planner.core.Projection) -> Vec<str> {
 
 /// Metrics must follow from the rows: final balance is the last row's balance, lifetime taxes
 /// is the sum of rows' totals, and success is "no Bankrupt row and no shortfall".
-pub fn metrics_consistency_failures(proj: planner.core.Projection) -> Vec<str> {
+pub fn metrics_consistency_failures(plan: planner.core.Plan, proj: planner.core.Projection) -> Vec<str> {
     let fails: Vec<str> = []
-    let m = planner.cli.metrics_of(proj)
+    let m = planner.engine.analyze(plan, proj)
     let n = proj.rows.len()
     if n == 0 {
         if m.final_balance_cents != 0 { fails.push("empty projection has a final balance") }
@@ -205,11 +229,11 @@ pub fn metrics_consistency_failures(proj: planner.core.Projection) -> Vec<str> {
 // ───────────────────────────── fixture comparison ─────────────────────────────
 
 /// Compare a projection against a fixture's hand-computed expectations.
-pub fn check_projection(proj: planner.core.Projection, expected: Expected) -> Vec<str> {
+pub fn check_projection(plan: planner.core.Plan, proj: planner.core.Projection, expected: Expected) -> Vec<str> {
     let fails: Vec<str> = []
     let e = expected.expect
     let tol = expected.tolerance_cents
-    let m = planner.cli.metrics_of(proj)
+    let m = planner.engine.analyze(plan, proj)
     let ctx = proj.context
 
     if e.rows is .Some(want) { check_eq(mut fails, "rows", proj.rows.len().to_i64(), want.to_i64(), 0) }
@@ -244,7 +268,7 @@ pub fn check_projection(proj: planner.core.Projection, expected: Expected) -> Ve
             let r = proj.rows[idx]
             let yl = "${ye.year}"
             if ye.age is .Some(want) { check_eq(mut fails, "${yl} age", r.age.to_i64(), want.to_i64(), 0) }
-            if ye.phase is .Some(want) { check_str(mut fails, "${yl} phase", planner.cli.phase_label(r.phase), want) }
+            if ye.phase is .Some(want) { check_str(mut fails, "${yl} phase", phase_label(r.phase), want) }
             if ye.total_balance_cents is .Some(want) { check_eq(mut fails, "${yl} total_balance_cents", r.total_balance_cents, want, tol) }
             if ye.total_balance_min_cents is .Some(lo) && ye.total_balance_max_cents is .Some(hi) {
                 check_range(mut fails, "${yl} total_balance_cents", r.total_balance_cents, lo, hi)
@@ -301,10 +325,10 @@ pub fn check_projection(proj: planner.core.Projection, expected: Expected) -> Ve
 /// conservation (1 cent per account of rounding slack) and row-count / metrics consistency.
 pub fn check_fixture_projection(plan: planner.core.Plan, proj: planner.core.Projection, expected: Expected) -> Vec<str> {
     let fails: Vec<str> = []
-    for f in check_projection(proj, expected) { fails.push(f.clone()) }
+    for f in check_projection(plan, proj, expected) { fails.push(f.clone()) }
     for f in row_invariants(proj) { fails.push(f.clone()) }
     for f in conservation_failures(plan, proj, 1) { fails.push(f.clone()) }
     for f in row_count_failures(proj) { fails.push(f.clone()) }
-    for f in metrics_consistency_failures(proj) { fails.push(f.clone()) }
+    for f in metrics_consistency_failures(plan, proj) { fails.push(f.clone()) }
     fails
 }

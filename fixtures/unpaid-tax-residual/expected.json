@@ -1,0 +1,47 @@
+{
+  "fixture": "unpaid-tax-residual",
+  "status": "pending-engine",
+  "tolerance_cents": 12,
+  "arithmetic": "No accounts at all; a fixed $100,000/yr pension (OtherIncome, ordinary) from Start, lifelong; leftover Spend so every month's cash is spent and nothing is saved for the year-end tax bill. 2026 single: AGI = 100,000 - 0 (no deferral) ; standard deduction 16,100 -> taxable 83,900 -> 10% x 12,400 = 1,240 + 12% x 38,000 = 4,560 + 22% x 33,500 = 7,370 = $13,170 tax (annual 1,317,000c). At settlement the engine cannot raise $13,170 from any account: the liability is still recorded in taxes.total_tax_cents and the unpaid amount is added to shortfall; the plan is Bankrupt from 2026 (balance 0 + shortfall). Repeat 2027, 2028: lifetime taxes and shortfall both 3 x 13,170 = $39,510 = 3,951,000c. income 10,000,000c/yr and expenses 10,000,000c/yr (the pension spent as leftover). Retirement spending target is 0. Tolerance 12c: monthly rounding of 100,000/12.",
+  "expect": {
+    "rows": 3,
+    "success": false,
+    "retirement_age": 65,
+    "years_to_retirement": 0,
+    "bankruptcy_age": 65,
+    "final_balance_cents": 0,
+    "lifetime_taxes_cents": 3951000,
+    "lifetime_penalties_cents": 0,
+    "lifetime_growth_cents": 0,
+    "lifetime_contributions_cents": 0,
+    "lifetime_withdrawals_cents": 0,
+    "total_shortfall_cents": 3951000,
+    "retirement_spending_cents": 0,
+    "years": [
+      {
+        "year": 2026,
+        "age": 65,
+        "phase": "Bankrupt",
+        "income_cents": 10000000,
+        "expenses_cents": 10000000,
+        "total_tax_cents": 1317000,
+        "shortfall_cents": 1317000,
+        "total_balance_cents": 0
+      },
+      {
+        "year": 2027,
+        "age": 66,
+        "phase": "Bankrupt",
+        "shortfall_cents": 1317000,
+        "total_tax_cents": 1317000
+      },
+      {
+        "year": 2028,
+        "age": 67,
+        "phase": "Bankrupt",
+        "shortfall_cents": 1317000,
+        "total_tax_cents": 1317000
+      }
+    ]
+  }
+}

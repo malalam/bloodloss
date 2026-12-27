@@ -14,7 +14,7 @@ test "fixtures: every fixture has a valid plan.json and a parseable expected.jso
                 assert false
                 return
             } }
-            let issues = planner.cli.collect_issues(plan)
+            let issues = planner.qa.plan_issues(plan)
             if issues.len() > 0 {
                 for i in issues {
                     dbg("${name}: plan.json is invalid: ${i.field}: ${i.message}")
@@ -167,9 +167,8 @@ test "oracle: early-withdrawal penalty rates and RMD table spot checks" {
     assert planner.us.rmd_cents(20_000_000, 75) == 813_008
 }
 
-// ───────────────────────────── engine acceptance fixtures (skipped until engine lands) ─────────────────────────────
-// Remove the @skip lines below as soon as planner.engine.project_fixed returns real rows
-// (owner: thing1). Every fixture is described in fixtures/<name>/expected.json.
+// ───────────────────────────── engine acceptance fixtures ─────────────────────────────
+// Every fixture is described in fixtures/<name>/expected.json (plan + hand arithmetic).
 
 priv fn fixture_failures(name: str) -> Vec<str> needs { std.sys.Host } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let plan_text = std.sys.Fs.read_text("fixtures/${name}/plan.json")?
@@ -216,7 +215,19 @@ test "fixture: shortfall-bankruptcy" {
     provide { std.sys.Host } { assert_fixture("shortfall-bankruptcy")? }
 }
 
-// ───────────────────────────── invariants over every fixture (skipped until engine lands) ─────────────────────────────
+test "fixture: rmd-with-returns" {
+    provide { std.sys.Host } { assert_fixture("rmd-with-returns")? }
+}
+
+test "fixture: cash-vs-taxable-order" {
+    provide { std.sys.Host } { assert_fixture("cash-vs-taxable-order")? }
+}
+
+test "fixture: unpaid-tax-residual" {
+    provide { std.sys.Host } { assert_fixture("unpaid-tax-residual")? }
+}
+
+// ───────────────────────────── invariants over every fixture ─────────────────────────────
 
 test "invariant: project_fixed is deterministic (same plan twice, identical JSON)" {
     provide { std.sys.Host } {
@@ -262,15 +273,98 @@ test "invariant: rows cover every age to life expectancy; metrics agree with row
         for name in planner.qa.fixture_names() {
             let plan_text = std.sys.Fs.read_text("fixtures/${name}/plan.json")?
             let plan = std.json.decode<planner.core.Plan>(plan_text)?
-            let proj = planner.engine.project_fixed(plan)
+            let proj = planner.engine.project_fixed(plan.clone())
             let count_fails = planner.qa.row_count_failures(proj)
             for f in count_fails { dbg("${name}: ${f}") }
             assert count_fails.is_empty()
-            let metric_fails = planner.qa.metrics_consistency_failures(proj)
+            let metric_fails = planner.qa.metrics_consistency_failures(plan, proj)
             for f in metric_fails { dbg("${name}: ${f}") }
             assert metric_fails.is_empty()
         }
     }
+}
+
+
+// ───────────────────────────── extra QA oracles (architect's list) ─────────────────────────────
+
+/// Dividend character (IRC 1(h)): qualified dividends are taxed at long-term capital gains
+/// rates (0/15/20%, stacked on ordinary taxable income) while interest / non-qualified
+/// dividends are ordinary. Single 2026, Rev. Proc. 2025-32: standard deduction $16,100;
+/// 0% LTCG band up to $49,450 of taxable income; 10% ordinary bracket to $12,400, 12% to $50,400.
+///   Case A: $25,000 other ordinary + $10,000 qualified dividends
+///     AGI 35,000 -> taxable 18,900 -> qualified 10,000 at 0% (ordinary 8,900 < 49,450) + ordinary
+///     8,900 taxed in the 10% bracket = $890. Tax $890.
+///   Case B: $25,000 other ordinary + $10,000 interest (non-qualified)
+///     taxable 18,900 all ordinary -> 10% x 12,400 = 1,240 + 12% x 6,500 = 780 -> $2,020.
+test "oracle: qualified dividends use preferential rates, interest is ordinary" {
+    let a = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 2_500_000, qualified_dividends_cents: 1_000_000, inflation_index: 1.0 })
+    assert a.agi_cents == 3_500_000
+    assert a.taxable_income_cents == 1_890_000
+    assert a.ordinary_taxable_income_cents == 890_000
+    assert a.preferential_taxable_income_cents == 1_000_000
+    assert a.federal_income_tax_cents == 89_000
+    assert a.capital_gains_tax_cents == 0
+    assert a.total_tax_cents == 89_000
+    assert a.marginal_rate == 0.10
+    let b = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 2_500_000, interest_and_nonqualified_dividends_cents: 1_000_000, inflation_index: 1.0 })
+    assert b.taxable_income_cents == 1_890_000
+    assert b.ordinary_taxable_income_cents == 1_890_000
+    assert b.preferential_taxable_income_cents == 0
+    assert b.federal_income_tax_cents == 202_000
+    assert b.total_tax_cents == 202_000
+    assert b.marginal_rate == 0.12
+}
+
+/// Short return path: the SAME plan over two hand-made monthly return paths.
+///   plan: already retired at 65 (2026), life expectancy 72 (7 rows 2026-2032), Savings $10,000,
+///   spend $1,200/yr, inflation 0, no tax.
+///   healthy path: cash return +10% every month -> 10,000 x 1.1 - 1,200 = 9,800 in 2026 and the
+///     balance stays above $8,000 through 2032; success (final > 0, no shortfall).
+///   crash path: cash return -40% for the 12 months of 2026, then +10% every month -> 2026 ends
+///     at about 10,000 x 0.6 - 1,200 = 4,800; then 4,080 / 3,288 / 2,417 / 1,459 / 405 and 2032
+///     (age 71) runs out -> explicit shortfall, Bankrupt, success false, final balance 0.
+test "short return path fails explicitly; the same plan on a healthy path succeeds" {
+    let plan = planner.core.Plan {
+        name: "Short path probe"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 72 }]
+        strategy: .FixedAge { age: 65 }
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 1_000_000 }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 120_000 }
+        leftover: .Spend
+    }
+    let n = planner.engine.plan_months(plan.clone())
+    assert n == 84
+    let healthy: Vec<planner.engine.MonthReturns> = Vec.with_capacity(n)
+    let crash: Vec<planner.engine.MonthReturns> = Vec.with_capacity(n)
+    for t in 0..n {
+        let ok = planner.engine.MonthReturns { stock_return: 0.10, stock_yield: 0.0, bond_return: 0.10, bond_yield: 0.0, cash_return: 0.10, inflation: 0.0 }
+        healthy.push(ok)
+        let down = planner.engine.MonthReturns { stock_return: 0.10, stock_yield: 0.0, bond_return: 0.10, bond_yield: 0.0, cash_return: if t < 12 { -0.40 } else { 0.10 }, inflation: 0.0 }
+        crash.push(down)
+    }
+    let good = planner.engine.project_with_rates(plan.clone(), healthy)
+    let good_m = planner.engine.analyze(plan.clone(), good)
+    assert good.rows.len() == 7
+    assert good_m.success
+    assert good_m.total_shortfall_cents == 0
+    assert good_m.bankruptcy_age == 0
+    assert good_m.final_balance_cents > 0
+
+    let bad = planner.engine.project_with_rates(plan.clone(), crash)
+    let bad_m = planner.engine.analyze(plan.clone(), bad)
+    assert bad.rows.len() == 7
+    assert !bad_m.success
+    assert bad_m.total_shortfall_cents > 0
+    assert bad_m.bankruptcy_age == 71
+    assert bad_m.final_balance_cents == 0
+    let inv = planner.qa.row_invariants(bad)
+    for f in inv { dbg(f.clone()) }
+    assert inv.is_empty()
+    // the failure is reported from the first year the portfolio is empty — the plan is never silent
+    let saw_bankrupt = false
+    for r in bad.rows { if r.phase == .Bankrupt { saw_bankrupt = true } }
+    assert saw_bankrupt
 }
 
 @skip("engine has no multi-run entry point yet (owner: thing1)")

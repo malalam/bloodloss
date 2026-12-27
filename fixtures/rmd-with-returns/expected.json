@@ -1,0 +1,53 @@
+{
+  "fixture": "rmd-with-returns",
+  "status": "pending-engine",
+  "tolerance_cents": 12,
+  "arithmetic": "IRA $200,000 (100% stock) at 10%/yr nominal, zero inflation, no spending, born 1951, life expectancy 78 -> rows 2026-2028 (ages 75-77). The RMD is taken in January BEFORE that month's return, from the prior Dec-31 balance: 2026 RMD = round(200,000/24.6) = 8,130.08 (813,008c) - NOT 200,000 x 1.09/24.6. IRA after RMD 191,869.92, then 12 months of r_m = 1.10^(1/12)-1 = 0.00797414 with per-month cent rounding -> 211,056.92. 2027 RMD = round(211,056.92/23.7) = 8,905.36 (890,536c) -> 202,151.56 -> x1.10 = 222,366.72. 2028 RMD = round(222,366.72/22.9) = 9,710.34 (971,034c) -> 212,656.38 -> x1.10 = 233,922.01. The RMD cash is unspent so the leftover rule puts it in the auto savings bucket (cash 0%): 813,008 / 1,703,544 / 2,674,578. Total balance = IRA + bucket: 21,918,700 / 23,940,216 / 26,066,779. Each RMD is below the $16,100 standard deduction -> tax 0. Tolerance 12c: monthly f64 growth rounding.",
+  "expect": {
+    "rows": 3,
+    "success": true,
+    "retirement_age": 75,
+    "years_to_retirement": 0,
+    "bankruptcy_age": 0,
+    "final_balance_cents": 26066779,
+    "lifetime_taxes_cents": 0,
+    "lifetime_penalties_cents": 0,
+    "lifetime_contributions_cents": 2674578,
+    "lifetime_withdrawals_cents": 2674578,
+    "total_shortfall_cents": 0,
+    "retirement_spending_cents": 0,
+    "years": [
+      {
+        "year": 2026,
+        "age": 75,
+        "phase": "Retirement",
+        "total_balance_cents": 21918700,
+        "withdrawals_cents": 813008,
+        "account_balances_cents": [
+          21105692,
+          813008
+        ]
+      },
+      {
+        "year": 2027,
+        "age": 76,
+        "total_balance_cents": 23940216,
+        "withdrawals_cents": 890536,
+        "account_balances_cents": [
+          22236672,
+          1703544
+        ]
+      },
+      {
+        "year": 2028,
+        "age": 77,
+        "total_balance_cents": 26066779,
+        "withdrawals_cents": 971034,
+        "account_balances_cents": [
+          23392201,
+          2674578
+        ]
+      }
+    ]
+  }
+}
