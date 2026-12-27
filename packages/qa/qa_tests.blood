@@ -608,21 +608,21 @@ test "FR-048: savings_rate and withdrawal_rate per row" {
 /// leave inflation alone, and never modify the caller's plan.
 test "FR-124: return scenarios shift returns with a -99% floor and yield cap" {
     let plan = planner.core.Plan { name: "Scenario probe" }   // default market: 7%/4%/3%, yields 1.5%/3.5%, inflation 2.5%
-    let cons = planner.engine.with_return_scenario(plan.clone(), .Conservative, planner.engine.DEFAULT_SCENARIO_SPREAD)
+    let cons = planner.engine.with_return_scenario(plan.clone(), .Conservative, planner.engine.DEFAULT_SCENARIO_SPREAD, planner.engine.DEFAULT_SCENARIO_SPREAD)
     assert cons.market.stock_return > 0.04999 && cons.market.stock_return < 0.05001
     assert cons.market.stock_yield > 0.01499 && cons.market.stock_yield < 0.01501
     assert cons.market.bond_return > 0.01999 && cons.market.bond_return < 0.02001
     assert cons.market.bond_yield > 0.01999 && cons.market.bond_yield < 0.02001   // capped at the shifted 2% return
     assert cons.market.cash_return > 0.00999 && cons.market.cash_return < 0.01001
     assert cons.market.inflation > 0.02499 && cons.market.inflation < 0.02501
-    let opt = planner.engine.with_return_scenario(plan.clone(), .Optimistic, 0.02)
+    let opt = planner.engine.with_return_scenario(plan.clone(), .Optimistic, 0.02, 0.02)
     assert opt.market.stock_return > 0.08999 && opt.market.stock_return < 0.09001
     assert opt.market.bond_yield > 0.03499 && opt.market.bond_yield < 0.03501
     assert opt.market.cash_return > 0.04999 && opt.market.cash_return < 0.05001
-    let exp = planner.engine.with_return_scenario(plan.clone(), .Expected, 0.02)
+    let exp = planner.engine.with_return_scenario(plan.clone(), .Expected, 0.02, 0.02)
     assert exp.market.stock_return > 0.06999 && exp.market.stock_return < 0.07001
     // extreme conservative spread: returns floor at -99%, yields fall to 0
-    let floor = planner.engine.with_return_scenario(plan.clone(), .Conservative, 2.0)
+    let floor = planner.engine.with_return_scenario(plan.clone(), .Conservative, 2.0, 0.02)
     assert floor.market.stock_return > -0.99001 && floor.market.stock_return < -0.98999
     assert floor.market.bond_return > -0.99001 && floor.market.bond_return < -0.98999
     assert floor.market.cash_return > -0.99001 && floor.market.cash_return < -0.98999
@@ -632,9 +632,30 @@ test "FR-124: return scenarios shift returns with a -99% floor and yield cap" {
     assert planner.engine.scenario_label(.Conservative) == "Conservative"
     assert planner.engine.scenario_label(.Expected) == "Expected"
     assert planner.engine.scenario_label(.Optimistic) == "Optimistic"
-    assert planner.engine.scenario_shift(.Conservative, 0.02) == -0.02
-    assert planner.engine.scenario_shift(.Expected, 0.02) == 0.0
-    assert planner.engine.scenario_shift(.Optimistic, 0.02) == 0.02
+    assert planner.engine.scenario_shift(.Conservative, 0.02, 0.02) == -0.02
+    assert planner.engine.scenario_shift(.Expected, 0.02, 0.02) == 0.0
+    assert planner.engine.scenario_shift(.Optimistic, 0.02, 0.02) == 0.02
+    // separate conservative / optimistic spreads, and the defaults helper (2 points each way)
+    let asym = planner.engine.with_return_scenario(plan.clone(), .Optimistic, 0.04, 0.01)
+    assert asym.market.stock_return > 0.07999 && asym.market.stock_return < 0.08001
+    let def_cons = planner.engine.with_default_scenario(plan.clone(), .Conservative)
+    assert def_cons.market.stock_return > 0.04999 && def_cons.market.stock_return < 0.05001
+    // project_scenario(.Expected) is the plan's own projection; Conservative <= Expected <= Optimistic
+    let growth = planner.core.Plan {
+        name: "Scenario order"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 68 }]
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .TaxableBrokerage, balance_cents: 10_000_000, cost_basis_cents: .Some(10_000_000) }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+    }
+    let pe = planner.engine.project_scenario(growth.clone(), .Expected)
+    let ps = planner.engine.project_single(growth.clone())
+    assert std.json.encode(pe.clone()) == std.json.encode(ps)
+    let pc = planner.engine.project_scenario(growth.clone(), .Conservative)
+    let po = planner.engine.project_scenario(growth.clone(), .Optimistic)
+    let n = pe.rows.len()
+    assert pc.rows[n - 1].total_balance_cents <= pe.rows[n - 1].total_balance_cents
+    assert pe.rows[n - 1].total_balance_cents <= po.rows[n - 1].total_balance_cents
     // a scenario changes the projected outcome (optimistic grows faster than conservative)
     let sp = planner.core.Plan {
         name: "Scenario outcome"
@@ -643,10 +664,342 @@ test "FR-124: return scenarios shift returns with a -99% floor and yield cap" {
         accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }]
         spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
     }
-    let lo = planner.engine.project_fixed(planner.engine.with_return_scenario(sp.clone(), .Conservative, 0.02))
-    let hi = planner.engine.project_fixed(planner.engine.with_return_scenario(sp.clone(), .Optimistic, 0.02))
+    let lo = planner.engine.project_fixed(planner.engine.with_return_scenario(sp.clone(), .Conservative, 0.02, 0.02))
+    let hi = planner.engine.project_fixed(planner.engine.with_return_scenario(sp.clone(), .Optimistic, 0.02, 0.02))
     assert hi.rows[2].total_balance_cents > lo.rows[2].total_balance_cents
     assert lo.rows[2].total_balance_cents > 10_000_000
+}
+
+// ───────────────────────────── age-65+ oracles (thing2, 8a0e2a2) ─────────────────────────────
+// US: IRC 63(f) additional standard deduction via Rev. Proc. 2025-32 sec. 4.14(3):
+// $1,650 married per person / $2,050 unmarried, indexed from 2026.
+// CA: age amount = max ($9,208 federal; provincial per the 2026 TD1 forms), reduced by 15% of
+// net income over the threshold, floored at 0; credit at the lowest rate (federal 14%).
+
+test "age-65+ US review: additional standard deduction amounts and indexing" {
+    assert planner.us.additional_standard_deduction(.Single, true, false, 1.0) == 205_000
+    assert planner.us.additional_standard_deduction(.Single, true, true, 1.0) == 205_000     // spouse flag ignored
+    assert planner.us.additional_standard_deduction(.HeadOfHousehold, true, false, 1.0) == 205_000
+    assert planner.us.additional_standard_deduction(.MarriedFilingJointly, true, false, 1.0) == 165_000
+    assert planner.us.additional_standard_deduction(.MarriedFilingJointly, true, true, 1.0) == 330_000
+    assert planner.us.additional_standard_deduction(.Single, false, false, 1.0) == 0
+    assert planner.us.additional_standard_deduction(.MarriedFilingJointly, false, false, 1.0) == 0
+    // indexed 1.25: 2,050 x 1.25 = 2,562.50 -> 2,563 whole dollars
+    assert planner.us.additional_standard_deduction(.Single, true, false, 1.25) == 256_300
+}
+
+test "age-65+ US review: settle with the additional deduction (Single and MFJ)" {
+    // Single, other ordinary 20,000, 65+: standard 16,100 + 2,050 = 18,150; taxable 1,850; 10% = 185
+    let s1 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 2_000_000, filer_65_plus: true, inflation_index: 1.0 })
+    assert s1.additional_standard_deduction_cents == 205_000
+    assert s1.standard_deduction_cents == 1_815_000
+    assert s1.taxable_income_cents == 185_000
+    assert s1.federal_income_tax_cents == 18_500
+    // MFJ, other ordinary 40,000, both 65+: standard 32,200 + 3,300 = 35,500; taxable 4,500; 10% = 450
+    let m2 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .MarriedFilingJointly, other_ordinary_income_cents: 4_000_000, filer_65_plus: true, spouse_65_plus: true, inflation_index: 1.0 })
+    assert m2.additional_standard_deduction_cents == 330_000
+    assert m2.standard_deduction_cents == 3_550_000
+    assert m2.taxable_income_cents == 450_000
+    assert m2.federal_income_tax_cents == 45_000
+    assert m2.marginal_rate == 0.10
+    // MFJ, only the filer 65+: standard 32,200 + 1,650 = 33,850; taxable 6,150
+    let m1 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .MarriedFilingJointly, other_ordinary_income_cents: 4_000_000, filer_65_plus: true, inflation_index: 1.0 })
+    assert m1.additional_standard_deduction_cents == 165_000
+    assert m1.standard_deduction_cents == 3_385_000
+    assert m1.taxable_income_cents == 615_000
+    // defaults unchanged (not 65+)
+    let d = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 2_000_000, inflation_index: 1.0 })
+    assert d.additional_standard_deduction_cents == 0
+    assert d.standard_deduction_cents == 1_610_000
+}
+
+test "age-65+ CA review: federal age amount (15% phase-out) and credit" {
+    // 9,208 - 15% of (net income - 46,432), floored at 0
+    assert planner.ca.federal_age_amount_cents(5_000_000, 1.0) == 867_280        // 920,800 - 15% x 356,800
+    assert planner.ca.federal_age_amount_cents(4_643_200, 1.0) == 920_800        // at the threshold: no reduction
+    assert planner.ca.federal_age_amount_cents(6_000_000, 1.0) == 717_280
+    assert planner.ca.federal_age_amount_cents(10_781_800, 1.0) == 10
+    assert planner.ca.federal_age_amount_cents(10_781_900, 1.0) == 0
+    assert planner.ca.federal_age_credit_cents(5_000_000, 1.0) == 121_419        // 14% x 867,280 = 121,419.2
+}
+
+test "age-65+ CA review: provincial age amounts and credits at $50,000 net income" {
+    assert planner.ca.provincial_age_amount_cents(.Alberta, 5_000_000, 1.0) == 593_010
+    assert planner.ca.provincial_age_amount_cents(.BritishColumbia, 5_000_000, 1.0) == 504_485
+    assert planner.ca.provincial_age_amount_cents(.Manitoba, 5_000_000, 1.0) == 39_035
+    assert planner.ca.provincial_age_amount_cents(.NewBrunswick, 5_000_000, 1.0) == 553_460
+    assert planner.ca.provincial_age_amount_cents(.NewfoundlandAndLabrador, 5_000_000, 1.0) == 551_270
+    assert planner.ca.provincial_age_amount_cents(.NorthwestTerritories, 5_000_000, 1.0) == 836_680
+    assert planner.ca.provincial_age_amount_cents(.NovaScotia, 5_000_000, 1.0) == 295_020
+    assert planner.ca.provincial_age_amount_cents(.Nunavut, 5_000_000, 1.0) == 1_201_480
+    assert planner.ca.provincial_age_amount_cents(.Ontario, 5_000_000, 1.0) == 592_350
+    assert planner.ca.provincial_age_amount_cents(.PrinceEdwardIsland, 5_000_000, 1.0) == 450_000
+    assert planner.ca.provincial_age_amount_cents(.Quebec, 5_000_000, 1.0) == 292_925
+    assert planner.ca.provincial_age_amount_cents(.Saskatchewan, 5_000_000, 1.0) == 499_005
+    assert planner.ca.provincial_age_amount_cents(.Yukon, 5_000_000, 1.0) == 867_280
+    assert planner.ca.provincial_age_credit_cents(.Alberta, 5_000_000, 1.0) == 47_441        // 8% x 593,010
+    assert planner.ca.provincial_age_credit_cents(.Ontario, 5_000_000, 1.0) == 29_914        // 5.05% x 592,350
+    assert planner.ca.provincial_age_credit_cents(.Nunavut, 5_000_000, 1.0) == 48_059        // 4% x 1,201,480
+    // all provinces: fully phased out at $200,000 net income
+    assert planner.ca.provincial_age_amount_cents(.Alberta, 20_000_000, 1.0) == 0
+    assert planner.ca.provincial_age_amount_cents(.Ontario, 20_000_000, 1.0) == 0
+    assert planner.ca.provincial_age_amount_cents(.Quebec, 20_000_000, 1.0) == 0
+    assert planner.ca.provincial_age_amount_cents(.Nunavut, 20_000_000, 1.0) == 0
+}
+
+test "age-65+ CA review: Ontario settle with the age credit, floor at zero income, couple split" {
+    // other 50,000, senior: federal 14% x 50,000 = 700,000 - BPA 230,328 - age 121,419 = 348,253
+    // Ontario: basic 252,500 - BPA 65,594 - age 29,914 = 156,992 + health premium 60,000 = 216,992
+    let a = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, other_ordinary_income_cents: 5_000_000, filer_65_plus: true, inflation_index: 1.0 })
+    assert a.federal_age_credit_cents == 121_419
+    assert a.federal_tax_cents == 348_253
+    assert a.provincial_bpa_credit_cents == 65_594
+    assert a.provincial_age_credit_cents == 29_914
+    assert a.provincial_tax_cents == 216_992
+    assert a.total_tax_cents == 565_245
+    assert a.marginal_rate > 0.19049 && a.marginal_rate < 0.19051     // 14% + 5.05%
+    // other 60,000: crosses into the 20.5% federal bracket; age credit 100,419 / 22,339
+    let b = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, other_ordinary_income_cents: 6_000_000, filer_65_plus: true, inflation_index: 1.0 })
+    assert b.federal_age_credit_cents == 100_419
+    assert b.federal_tax_cents == 518_854
+    assert b.provincial_age_credit_cents == 22_339
+    assert b.provincial_tax_cents == 300_114
+    assert b.total_tax_cents == 818_968
+    // non-refundable floor: other 5,000 -> tax 0 on both levels, credits still reported
+    let c = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, other_ordinary_income_cents: 500_000, filer_65_plus: true, inflation_index: 1.0 })
+    assert c.federal_tax_cents == 0
+    assert c.provincial_tax_cents == 0
+    assert c.total_tax_cents == 0
+    assert c.federal_age_credit_cents == 128_912
+    assert c.provincial_age_credit_cents == 32_028
+    // couple even-split, household 150,000: both 65+ / one 65+ / none
+    let both = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, couple_split: true, other_ordinary_income_cents: 15_000_000, filer_65_plus: true, spouse_65_plus: true, inflation_index: 1.0 })
+    assert both.total_tax_cents == 2_643_160
+    assert both.federal_age_credit_cents == 137_838
+    assert both.provincial_age_credit_cents == 21_954
+    let one = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, couple_split: true, other_ordinary_income_cents: 15_000_000, filer_65_plus: true, inflation_index: 1.0 })
+    assert one.total_tax_cents == 2_723_056
+    let none = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, couple_split: true, other_ordinary_income_cents: 15_000_000, inflation_index: 1.0 })
+    assert none.total_tax_cents == 2_802_952
+    // single 75,000 senior vs non-senior
+    let sr = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, other_ordinary_income_cents: 7_500_000, filer_65_plus: true, inflation_index: 1.0 })
+    assert sr.federal_tax_cents == 857_854
+    assert sr.provincial_tax_cents == 463_726
+    assert sr.federal_age_credit_cents == 68_919
+    assert sr.provincial_age_credit_cents == 10_977
+    assert sr.total_tax_cents == 1_321_580
+    let ns = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, other_ordinary_income_cents: 7_500_000, inflation_index: 1.0 })
+    assert ns.total_tax_cents == 1_401_476
+}
+
+// ───────────────────────────── FR-073, FR-013, FR-026, prior-year clawback (engine 6f26f86) ─────────────────────────────
+
+priv fn acct_balance_cents(r: planner.core.YearRow, idx: u32) -> i64 {
+    for a in r.accounts { if a.account == idx { return a.balance_cents } }
+    -1
+}
+
+priv fn acct_employer_cents(r: planner.core.YearRow, idx: u32) -> i64 {
+    for a in r.accounts { if a.account == idx { return a.employer_cents } }
+    -1
+}
+
+priv fn acct_contributions_cents(r: planner.core.YearRow, idx: u32) -> i64 {
+    for a in r.accounts { if a.account == idx { return a.contributions_cents } }
+    -1
+}
+
+priv fn absdiff(a: i64, b: i64) -> i64 {
+    let d = a - b
+    if d < 0 { 0 - d } else { d }
+}
+
+/// FR-073 drawdown strategies. Already retired at 65 (2026), one row; cash $10,000, taxable
+/// $20,000 (basis $20,000), 401(k) $30,000, Roth IRA $40,000; spend $10,000/yr; zero market.
+/// Withdrawals of $10,000 stay below the standard deduction (401(k)) and inside the Roth basis,
+/// so tax is 0 for every strategy and only the order is being observed.
+///   TaxableFirst:  cash 10,000 -> cash 0, taxable 20,000
+///   TaxDeferredFirst: 401(k) 10,000 -> 401(k) 20,000, cash 10,000
+///   RothFirst:     Roth 10,000 -> Roth 30,000
+///   Proportional:  share by balance (1/2/3/4 of 10,000): 1,000 / 2,000 / 3,000 / 4,000 ->
+///                  balances 9,000 / 18,000 / 27,000 / 36,000
+///   Custom [roth, pretax]: Roth 10,000 -> Roth 30,000, 401(k) 30,000
+///   Custom with an unknown id first: unknown ids are ignored -> pretax 20,000
+priv fn strategy_plan(strategy: planner.core.WithdrawalStrategy) -> planner.core.Plan {
+    planner.core.Plan {
+        name: "Strategy probe"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 66 }]
+        accounts: [
+            planner.core.Account { id: "cash", name: "Savings", kind: .Savings, balance_cents: 1_000_000 }
+            planner.core.Account { id: "taxable", name: "Brokerage", kind: .TaxableBrokerage, balance_cents: 2_000_000, cost_basis_cents: .Some(2_000_000) }
+            planner.core.Account { id: "pretax", name: "401(k)", kind: .Traditional401k, balance_cents: 3_000_000 }
+            planner.core.Account { id: "roth", name: "Roth IRA", kind: .RothIra, balance_cents: 4_000_000, contribution_basis_cents: .Some(4_000_000) }
+        ]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 1_000_000 }
+        market: zero_market()
+        withdrawal_strategy: strategy.clone()
+    }
+}
+
+test "FR-073: configurable drawdown strategies (TaxableFirst, TaxDeferredFirst, RothFirst, Proportional, Custom)" {
+    let tf = planner.engine.project_fixed(strategy_plan(.TaxableFirst))
+    assert tf.rows.len() == 1
+    assert acct_balance_cents(tf.rows[0], 0) == 0              // cash used first
+    assert acct_balance_cents(tf.rows[0], 1) == 2_000_000      // taxable untouched
+    assert acct_balance_cents(tf.rows[0], 2) == 3_000_000
+    assert acct_balance_cents(tf.rows[0], 3) == 4_000_000
+    assert tf.rows[0].withdrawals_cents == 1_000_000 && tf.rows[0].taxes.total_tax_cents == 0
+
+    let tdf = planner.engine.project_fixed(strategy_plan(.TaxDeferredFirst))
+    assert acct_balance_cents(tdf.rows[0], 2) == 2_000_000     // 401(k) 10,000
+    assert acct_balance_cents(tdf.rows[0], 0) == 1_000_000
+    assert acct_balance_cents(tdf.rows[0], 3) == 4_000_000
+    assert tdf.rows[0].taxes.total_tax_cents == 0
+
+    let rf = planner.engine.project_fixed(strategy_plan(.RothFirst))
+    assert acct_balance_cents(rf.rows[0], 3) == 3_000_000      // Roth 10,000
+    assert acct_balance_cents(rf.rows[0], 2) == 3_000_000
+    assert rf.rows[0].taxes.total_tax_cents == 0
+
+    let prop = planner.engine.project_fixed(strategy_plan(.Proportional))
+    // pro-rata shares 1/2/3/4 of the 10,000 need; monthly rounding may drift by a few cents
+    assert absdiff(acct_balance_cents(prop.rows[0], 0), 900_000) <= 60
+    assert absdiff(acct_balance_cents(prop.rows[0], 1), 1_800_000) <= 60
+    assert absdiff(acct_balance_cents(prop.rows[0], 2), 2_700_000) <= 60
+    assert absdiff(acct_balance_cents(prop.rows[0], 3), 3_600_000) <= 60
+    assert absdiff(prop.rows[0].withdrawals_cents, 1_000_000) <= 10
+    assert prop.rows[0].taxes.total_tax_cents == 0
+
+    let custom: Vec<str> = []
+    custom.push("roth".clone())
+    custom.push("pretax".clone())
+    let cu = planner.engine.project_fixed(strategy_plan(.Custom { order: custom }))
+    assert acct_balance_cents(cu.rows[0], 3) == 3_000_000
+    assert acct_balance_cents(cu.rows[0], 2) == 3_000_000
+
+    let unknown: Vec<str> = []
+    unknown.push("does-not-exist".clone())
+    unknown.push("pretax".clone())
+    let un = planner.engine.project_fixed(strategy_plan(.Custom { order: unknown }))
+    assert acct_balance_cents(un.rows[0], 2) == 2_000_000       // unknown id ignored -> pretax first
+}
+
+/// FR-013: Account.contribution_end_age stops employee + employer contributions to that account
+/// once the primary's age reaches it. Born 1991-01 (35 in 2026), retirement 49, life expectancy
+/// 50 -> 15 rows 2026-2040 (ages 35..49); 401(k) DollarAmount $12,000/yr with
+/// contribution_end_age 37; salary $80,000 (zero market). Employee contributions to the 401(k):
+/// 1,200,000 in 2026 (age 35) and 2027 (age 36); 0 from 2028 (age 37) on. (Row-level
+/// contributions also include the leftover saved in the auto bucket.)
+test "FR-013: contribution_end_age stops contributions at the age" {
+    let plan = planner.core.Plan {
+        name: "Contribution end age"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1991, birth_month: 1, retirement_age: 49, life_expectancy: 50, salary_cents: 8_000_000 }]
+        accounts: [planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 0, contribution_end_age: .Some(37) }]
+        contribution_rules: [planner.core.ContributionRule { id: "r", account_id: "k", rank: 0, amount: .DollarAmount { cents: 1_200_000 } }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    assert planner.qa.plan_issues(plan.clone()).len() == 0
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 15
+    assert proj.rows[0].age == 35 && acct_contributions_cents(proj.rows[0], 0) == 1_200_000
+    assert proj.rows[1].age == 36 && acct_contributions_cents(proj.rows[1], 0) == 1_200_000
+    assert proj.rows[2].age == 37 && acct_contributions_cents(proj.rows[2], 0) == 0
+    assert proj.rows[3].age == 38 && acct_contributions_cents(proj.rows[3], 0) == 0
+    assert proj.rows[14].age == 49 && acct_contributions_cents(proj.rows[14], 0) == 0
+    assert acct_balance_cents(proj.rows[1], 0) == 2_400_000
+    assert acct_balance_cents(proj.rows[14], 0) == 2_400_000
+    // an out-of-range contribution_end_age is flagged by validate
+    let bad = planner.core.Plan {
+        name: "Bad end age"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1991, birth_month: 1, retirement_age: 65, life_expectancy: 90 }]
+        accounts: [planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 0, contribution_end_age: .Some(5) }]
+    }
+    assert planner.qa.plan_issues(bad).len() > 0
+}
+
+/// FR-026: a Roth 401(k)'s employer money goes to a generated pre-tax sub-account by default
+/// (id '<id>~employer', kind Traditional401k) at derived account index n + k (n = plan accounts,
+/// then sub-accounts, then the extra-savings bucket); with employer_contributions_roth it stays
+/// Roth in the account. Salary $100,000, employee Roth 401(k) $10,000/yr, employer flat 3%
+/// ($3,000) + 100% of the first 3% ($3,000) + 50% of the next 2% ($1,000) = $7,000/yr (monthly
+/// rounding: 699,996c in the engine); after-tax Roth deferral -> taxable wages $100,000: federal
+/// $13,170 + FICA $7,650 = $20,820; leftover to the bucket $69,180. 2026 balances: Roth 401(k)
+/// 10,000 (17,000 with employer_contributions_roth), sub-account 7,000, bucket 69,180.
+test "FR-026: Roth 401(k) employer money goes to a generated pre-tax sub-account (or stays Roth)" {
+    let base = planner.core.Plan {
+        name: "Roth employer probe"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1991, birth_month: 1, retirement_age: 65, life_expectancy: 50, salary_cents: 10_000_000 }]
+        accounts: [planner.core.Account { id: "rk", name: "Roth 401(k)", kind: .Roth401k, balance_cents: 0 }]
+        contribution_rules: [planner.core.ContributionRule {
+            id: "r", account_id: "rk", rank: 0, amount: .DollarAmount { cents: 1_000_000 }
+            employer: .Some(planner.core.EmployerFormula { flat_salary_percent: 3.0, match_tiers: [planner.core.MatchTier { rate: 1.0, up_to_salary_percent: 3.0 }, planner.core.MatchTier { rate: 0.5, up_to_salary_percent: 5.0 }] })
+        }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    let pre = planner.engine.project_fixed(base.clone())
+    let r = pre.rows[0]
+    assert r.accounts.len() == 3
+    assert acct_balance_cents(r, 0) == 1_000_000                    // Roth 401(k): employee only
+    assert acct_employer_cents(r, 0) == 0
+    assert acct_balance_cents(r, 1) == 699_996                      // generated pre-tax sub-account
+    assert acct_employer_cents(r, 1) == 699_996
+    assert acct_contributions_cents(r, 1) == 0
+    assert acct_balance_cents(r, 2) == 6_918_000                    // extra-savings bucket (leftover)
+    assert r.taxes.total_tax_cents == 2_082_000                     // 13,170 federal + 7,650 FICA
+    assert r.taxes.federal_tax_cents == 1_317_000
+    assert r.taxes.payroll_tax_cents == 765_000
+    assert r.contributions_cents == 8_617_996                       // 1,000,000 + 699,996 + 6,918,000
+
+    let with_roth = planner.core.Plan {
+        accounts: [planner.core.Account { id: "rk", name: "Roth 401(k)", kind: .Roth401k, balance_cents: 0, employer_contributions_roth: true }]
+        ..base.clone()
+    }
+    let post = planner.engine.project_fixed(with_roth)
+    let r2 = post.rows[0]
+    assert r2.accounts.len() == 2
+    assert acct_balance_cents(r2, 0) == 1_699_996                   // employer money stays Roth
+    assert acct_employer_cents(r2, 0) == 699_996
+    assert acct_balance_cents(r2, 1) == 6_918_000
+}
+
+/// TaxSettings.prior_year_income_cents feeds the CA OAS recovery tax in the first simulated
+/// year (later years use the previous settled net income). Ontario, born 1954-01 (72 in 2026),
+/// life expectancy 75 -> 2026-2028; OAS $9,150/yr at 65 + pension $20,000/yr (OtherIncome);
+/// prior_year_income $100,000 -> 2026 clawback 15% x (100,000 - 93,454) = $981.90 = 98,190c.
+/// 2026 income 29,150: federal 14% x 29,150 = 4,081 - 2,303.28 = 1,777.72 = 177,772c;
+/// Ontario basic 5.05% x 29,150 = 1,472.08 = 147,208 - 65,594 = 81,614; health premium 6% x
+/// 9,150 = 549.00 = 54,900 capped at 30,000 -> 30,000; reduction 0 -> provincial 111,614c;
+/// total 177,772 + 111,614 + 98,190 = 387,576c. 2027/2028: prior-year income 29,150 -> no
+/// clawback -> 289,386c. Leftover to the bucket: 2,915,000 - tax: 2,527,424 / 5,153,038 /
+/// 7,778,652.
+test "CA prior-year income: OAS clawback in year 1 from TaxSettings.prior_year_income_cents" {
+    let plan = planner.core.Plan {
+        name: "Prior-year income probe"
+        country: .Ca
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1954, birth_month: 1, retirement_age: 70, life_expectancy: 75, province: .Ontario, oas_amount_at_65_cents: 915_000, oas_start_age: 65 }]
+        incomes: [planner.core.IncomeStream { id: "pension", name: "Pension", kind: .OtherIncome, amount_cents: 2_000_000, frequency: .Yearly, start: .Start, end: .None, inflation_adjusted: false }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+        tax: planner.core.TaxSettings { filing_status: .Single, state_tax_rate: 0.0, prior_year_income_cents: .Some(10_000_000) }
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 3
+    assert proj.rows[0].income_cents == 2_915_000
+    assert proj.rows[0].taxes.federal_tax_cents == 177_772
+    assert proj.rows[0].taxes.state_tax_cents == 111_614
+    assert proj.rows[0].taxes.total_tax_cents == 387_576       // incl. the 98,190 clawback
+    assert proj.rows[0].total_balance_cents == 2_527_424
+    assert proj.rows[1].taxes.total_tax_cents == 289_386       // no clawback in year 2
+    assert proj.rows[1].total_balance_cents == 5_153_038
+    assert proj.rows[2].taxes.total_tax_cents == 289_386
+    assert proj.rows[2].total_balance_cents == 7_778_652
 }
 
 // ───────────────────────────── engine acceptance fixtures ─────────────────────────────
