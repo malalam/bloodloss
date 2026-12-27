@@ -46,8 +46,9 @@ Status key: **Confirmed** reflects the project brief; **Open** requires an expli
 
 ## D-008 — Local-first persistence
 
-- **Status:** Confirmed — local-only by default; no account/backend/telemetry required for the core workflow.
-- **Decision:** JSON Plan is the portable saved document. Native and browser adapters implement the same PlanStore behavior with local storage, schema-version migrations, validated preview import and atomic writes. No plan/result leaves the device unless the user explicitly invokes a future optional integration. If app sync is considered, add a separate privacy/security decision first.
+- **Status:** Confirmed — no account/backend/telemetry; native local PlanStore is in M0. Browser persistence is deferred in the current implementation scope (browser state is in-memory), per the UI owner's update.
+- **Decision:** JSON Plan is the portable saved document. Native uses a local file PlanStore with atomic writes, schema checks, migration warnings and import preview. The browser remains static/local with no network transfer, but does not yet persist across reloads. No plan/result leaves the device unless the user explicitly invokes a future optional integration. If app sync is considered, add a separate privacy/security decision first.
+- **Requirements reconciliation still needed:** docs/features.md FR-150 and UC-15/UC-16 describe local save/load/offline use without a native-only exception. Either update those acceptance statements to say browser persistence is deferred, or add a browser-local PlanStore before claiming that cross-platform M0 requirement done. In-memory-only browser state is private/local but not durable persistence.
 
 ## D-009 — Boldin commercial benchmark
 
