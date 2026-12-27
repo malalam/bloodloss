@@ -1,5 +1,14 @@
 # Changelog
 
+> **Release note (architect sign-off, v0.3.0):** BloodLoss v0.3.0 is a local-first retirement planner
+> written in Blood, with a deterministic monthly projection engine and annual tax settlement, US
+> federal and Canadian federal/provincial estimates, seeded stochastic/Monte Carlo analysis, a shared
+> native and browser/Wasm UI, CLI, chart/table drill-down and printable report. Native plans save
+> locally; the browser is in-memory only by decision. All 352 workspace tests pass. Estimates are
+> educational, not tax/legal/investment advice. Full multi-member couple planning, historical
+> backtests pending licensed data, 50-state taxes, advanced pension/health/budgeting features, true
+> scenario comparison and parallel Monte Carlo are deferred.
+
 ## v0.3.0 — first complete P1 build (2026-12-27)
 
 BloodLoss is a local-first retirement planner written entirely in [Blood](https://github.com/anomalyco/blood):
