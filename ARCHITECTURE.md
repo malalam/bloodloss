@@ -145,7 +145,7 @@ planner.cli is a thin Blood adapter: read a JSON plan, validate/migrate, call th
 - Results/reporting: chart/table extractors, real-dollar headline conversion, success definition, annual tax breakdown and each derivation reference are tested against projection rows.
 - Storage/import: JSON roundtrip, old schema migration, unknown/new schema, bad country account types, duplicate IDs, size limit, atomic rollback and cross-tab conflict tests.
 - UI: same messages produce the same state/results in headless/native/web. Native app and Wasm build smoke tests use their designated entries. Offline web smoke test covers edit → run → results with network disabled; test browser save/reload only if D-008/FR-150 is expanded to require durable browser persistence.
-- Blood pre-alpha inner loop: run targeted blood test often; completion gate is blood check + blood lint and blood build for native plus the web target. At the latest reviewed snapshot 3968e1d, blood check and blood test pass (323 tests, no failures or skips); see docs/design-review-002.md for remaining CA output-label and scope checks.
+- Blood pre-alpha inner loop: run targeted blood test often; completion gate is blood check + blood lint and blood build for native plus the web target. At the latest reviewed snapshot 44a0a1f, blood check and blood test pass (343 tests, no failures or skips); see docs/design-review-002.md for remaining CA output-label and scope checks.
 
 ### Slice 0 — design/scaffold gate
 

@@ -1,7 +1,7 @@
 # Design review 002 — Canada integration, couple scope and UI chrome
 
 Date: 2026-12-27
-Reviewed code snapshot: 3968e1d (Blood 0.0.25)
+Reviewed code snapshot: 44a0a1f (Blood 0.0.25)
 Scope: review requested by lead. Recommendations are design findings; implementation remains with the owning agents.
 
 ## Executive recommendation
@@ -74,4 +74,4 @@ The shared planner.ui draw/update architecture is correct. The UI uses a central
 
 ## Verification
 
-On snapshot 3968e1d, blood check and blood test pass (323/323, no failures or skips). Re-run after later engine/UI changes; the earlier 6f26 CA-only stale test failure is no longer present.
+On snapshot 44a0a1f, blood check and blood test pass (343/343, no failures or skips). Re-run after later engine/UI changes; the earlier 6f26 CA-only stale test failure is no longer present.
