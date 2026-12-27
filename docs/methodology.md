@@ -300,6 +300,23 @@ same `(plan, seed, trial)`: tested ("determinism", "stochastic projection determ
 differs across seeds"). The generator is counter-based and versioned (§12.1); path identity does
 not depend on scheduling order.
 
+**Return scenarios — Conservative / Expected / Optimistic (FR-124) [implemented, commit
+`998f328`]** (`packages/engine/returns.blood`): a **view-only** shift of the plan's return
+assumptions — nothing is stored in the plan; the caller applies it to a copy before projecting
+(fixed, stochastic and Monte Carlo alike; not yet a UI switch).
+
+- `ReturnScenario { Conservative, Expected, Optimistic }`; `DEFAULT_SCENARIO_SPREAD = 0.02`
+  (2 percentage points).
+- `scenario_shift(scenario, conservative_spread, optimistic_spread)` = `−conservative_spread` /
+  `0` / `+optimistic_spread` (separate spreads for the two directions, both defaulting to 2 pts).
+- `with_return_scenario(plan, scenario, conservative_spread, optimistic_spread) -> Plan` (a
+  copy): `stock_return`, `bond_return`, `cash_return` each move by the shift, **floored at
+  −99%**; `stock_yield` / `bond_yield` are capped at `max(shifted return, 0)` and floored at 0
+  (a yield stays a share of the total return); `inflation` is unchanged.
+- `with_default_scenario(plan, scenario)` uses the default spreads; `project_scenario(plan,
+  scenario)` = `project_single(with_default_scenario(plan, scenario))`; `scenario_label(scenario)`
+  gives the label for exports/provenance ("Conservative" / "Expected" / "Optimistic").
+
 ---
 
 ## 4. Inflation and real dollars
@@ -1081,6 +1098,9 @@ final-balance median/mean/P10..P90, mean portfolio at retirement, mean lifetime 
 mean total shortfall, bankruptcy age, runs with tax residual, yearly P10/P50/P90 balance table)
 or the `MultiSummary` as JSON.
 
+**Return scenarios** (FR-124) are applied by the caller (§3): `project_scenario(plan, scenario)`
+or `with_default_scenario(plan, scenario)`; view-only.
+
 **Performance (QA, 2026-12-27)**: 500 runs of the demo plan take 0.79 s wall time including
 process start; a single fixed projection of a 56-year plan takes 0.12 s. `project_many` is
 sequential (no worker pool, progress or cancellation — FR-125).
@@ -1138,22 +1158,18 @@ Verification (FR-183, QA-owned): independent hand-checked fixtures in `fixtures/
 (`plan.json` + `expected.json` with the hand arithmetic: zero-return-savings-drawdown,
 single-401k-contribution-growth, retirement-spend-down-order, rmd, rmd-with-returns,
 capital-gains-basis, employer-match, shortfall-bankruptcy, cash-vs-taxable-order,
-unpaid-tax-residual, plus ss-taxation US Social Security cases and ca-tax Canada rule oracles) and row-level invariants in
+unpaid-tax-residual, the five Canada acceptance fixtures ca-savings-drawdown, ca-rrif-minimums,
+ca-cpp-oas, ca-tfsa-order, ca-contribution-limits, plus the rule-only cases `ss-taxation` (US)
+and `ca-tax` (Canada)) and row-level invariants in
 `packages/qa/qa_tests.blood` (no negative balances, conservation, determinism, seeded Monte
 Carlo repeatability, settlement convergence, dividend-character and short-return-path oracles).
 QA's own verification record is [`docs/qa/feature-status.md`](qa/feature-status.md) (owner:
 thing4) — it says whether a requirement was independently verified; this page says how the
-calculation works. QA verification snapshot (`docs/qa/feature-status.md`, refreshed at `358ebce`): 201 passed at that
-snapshot (cli 33, qa 33, ui 28 headless), including QA's Canada rule oracles
-(`fixtures/ca-tax/cases.json`). **After engine `a20c746` (Canada wired in)**: `blood check` ok,
-`blood test` → 209 picked: 205 passed, **4 failed** (tests still expecting Canada to be rejected:
-CLI "mc rejects an invalid plan and out-of-range settings", CLI "run reports rejected projections
-(Canada, Monte Carlo mode)", QA "explicit failures: short rate path, unsupported mode and
-country", UI "a rejected plan shows the blocked message" — owners updating); 10 fixtures all green; no open code defects (D1–D5, D7 resolved; D6 info note:
-`withdrawal_start_age` not enforced). Native build `bloodloss-native` 2,333,709 bytes launches;
-web build `apps/web/surface.wasm` 1,615,885 bytes serves and loads in headless Chrome with no JS
-error (a headless WebGPU screenshot is not verifiable — needs a real GPU browser window). Performance measured by QA: one fixed projection of the
-56-year demo plan 0.12 s wall; 500 Monte Carlo runs 0.79 s wall (both incl. process start;
-Monte Carlo is sequential — no worker pool/cancellation, FR-125). `docs/qa/feature-status.md` is
-the authoritative verification record.
-See `docs/features-status.md` for the FR-by-FR status.
+calculation works. QA verification snapshot (`docs/qa/feature-status.md`, refreshed at `d7a3005` / snapshot `910d06a`
+with the 5 Canada engine fixtures; FR-072/075/110/113/114/115 verified in the engine): 24 ✅
+verified / 53 ◐ partial / 43 ⬜ not started across the 120 FRs QA covers. After the latest engine
+and UI commits (scenarios `998f328`, UI visual pass `44827be`) `blood check` ok; `blood test` →
+229 picked: **228 passed, 1 failed**, 0 skipped — the failure is the UI headless test "a rejected
+plan shows the blocked message instead of a results table" (still using a Canada plan as its
+"rejected" example; Canada now runs — thing3 updating). See `docs/features-status.md` for the
+FR-by-FR status.
