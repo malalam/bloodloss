@@ -32,18 +32,22 @@ blood run planner.cli.main -- example > /tmp/demo.json && blood run planner.cli.
 
 ## Verification snapshot
 
-Run on top of `dacb6c9` with engine 0.2.0 (monthly-slice fix, `EngineError`, settlement notes) and
-core `43f0ec6`, on Blood 0.0.25, 2026-12-27:
+Run on top of `fe86e63` (engine 0.3.x, core `43f0ec6`, UI `fe86e63`) with Blood 0.0.25, 2026-12-27:
 
 | Suite | Result |
 |---|---|
 | `blood check` (workspace) | ok |
-| `blood test` (whole workspace) | 176 picked · **176 passed · 0 failed** · 1 skipped |
-| `blood test packages/cli` | 30 passed, 0 failed |
-| `blood test packages/qa` | 24 passed, 0 failed, 1 skipped (25 tests) |
+| `blood test` (whole workspace) | 186 picked · **186 passed · 0 failed · 0 skipped** |
+| `blood test packages/cli` | 33 passed, 0 failed |
+| `blood test packages/qa` | 25 passed, 0 failed, 0 skipped |
+| `blood test packages/ui` (headless UI, thing3) | 25 passed |
 | `blood run planner.cli.main -- run fixtures/zero-return-savings-drawdown/plan.json` | exact: 5 rows, $20,000/yr, balances 80k/60k/40k/20k/0, success yes |
 | `blood run planner.cli.main -- example` / `validate` / `--json` / `--csv` / `export-csv` | works (manual) |
-| `blood run planner.cli.main -- mc fixtures/rmd/plan.json` | exits 3 with an explicit "not available yet" message (as designed) |
+| `blood run planner.cli.main -- mc example --sims 500 --seed 9521` | works: 59.0% (295/500), chance of bankruptcy 36.0%, median final $3,081,278, P10..P90 $0..$25,004,908; 0.79 s wall incl. process start |
+| single fixed projection of the 56-year demo plan (`run --json`) | 0.12 s wall incl. process start |
+| native build (`scripts/build-native.sh`) | ok: `bloodloss-native`, Mach-O 64-bit arm64, 2.3 MB; launches and stays running (window opens) |
+| web build (`scripts/build-web.sh` + `serve-web.sh`) | ok: `apps/web/surface.wasm` 1.57 MB; index.html, js/host.js and the wasm all HTTP 200; page loads in headless Chrome with no JS error |
+| headless screenshot of the web UI | **not verifiable here**: headless Chrome has no usable WebGPU adapter ("GPU state invalid"), canvas stays blank; needs a real GPU browser window |
 
 QA tests that pass today:
 
@@ -55,17 +59,25 @@ QA tests that pass today:
   `total_tax_cents`; per-account conservation (`open + contributions + employer + growth −
   withdrawals = close` within 1 cent); years consecutive; rows = ages `start_age ..=
   life_expectancy − 1`; metrics agree with the rows.
-- **Dividend character oracle (pass):** $25,000 ordinary + $10,000 qualified dividends -> $890
-  tax (qualified in the 0% band, ordinary 8,900 at 10%) vs the same as interest -> $2,020.
-- **Short return path + explicit failures (pass):** the same plan over two hand-made monthly
-  paths — +10%/yr every month succeeds; a -40% first year then +10% runs out in 2032 (age 71)
-  with explicit shortfall, Bankrupt phase, success false and no negative balance. A short monthly
-  rate path fails with `EngineError.ShortRatePath{need:60, got:10}`; a historical-backtest plan
-  is rejected with `rules_id "unsupported-simulation-mode"`; a Canadian plan with
-  `"unsupported-country:ca"` (0 rows, never a silent empty run).
 - **Settlement convergence (pass over all 10 fixtures):** `project_fixed_detailed` notes: every
   year settles in ≤ 10 passes with residual 0, except `unpaid-tax-residual` where residual =
   1,317,000c = the year's unpaid tax shortfall.
+- **Explicit failures (pass):** short monthly rate path -> `EngineError.ShortRatePath{need:60,
+  got:10}`; historical mode -> `project_fixed` returns 0 rows + `rules_id
+  "unsupported-simulation-mode:historical"`; Monte Carlo plan through `project_fixed` ->
+  `"mode-mismatch:use-stochastic-entry"`; through `project_single` -> `"mode-mismatch:use-project-many"`;
+  Canadian plan -> `"unsupported-country:ca"`. CLI `run` turns a rejected projection into exit 1
+  with the reason (never an empty table); `mc` handles Monte Carlo plans.
+- **Monte Carlo (pass):** `project_many(plan, 24, 12345)` twice -> byte-identical summary;
+  different seed -> different; `project_many` denominator/`probability = successes/runs` arithmetic;
+  chance of retiring 1.0; per-year P10 ≤ P25 ≤ P50 ≤ P75 ≤ P90; `project_stochastic` repeats per
+  (seed, trial) and differs across trials; `project_single` on a StochasticReturns plan equals
+  `project_stochastic(plan, seed, 0)`.
+- **Dividend character oracle (pass):** $25,000 ordinary + $10,000 qualified dividends -> $890
+  tax (qualified in the 0% band, ordinary 8,900 at 10%) vs the same as interest -> $2,020.
+- **Short return path (pass):** the same plan over two hand-made monthly paths — +10%/yr every
+  month succeeds; a -40% first year then +10% runs out in 2032 (age 71) with explicit shortfall,
+  Bankrupt phase, success false and no negative balance.
 - **US tax oracles (pass):** SS provisional-income tiers (8 cases, Single + MFJ, exact base
   amounts); full `settle` case ($20,000 ordinary + $30,000 SS -> $535 taxable SS, AGI $25,350,
   taxable $9,250, tax $925, marginal 10%); standard deduction 2026 (16,100 / 32,200 / 24,150);
@@ -75,12 +87,26 @@ QA tests that pass today:
   75) = 813,008`.
 - **Fixture integrity (pass):** every `plan.json` decodes and passes `planner.core.validate`;
   every `expected.json` parses and agrees with the plan's timeline.
-- **CLI (30 tests pass):** argv parsing for all subcommands and errors; money/rate formatting;
+- **CLI (33 tests pass):** argv parsing for all subcommands and errors; money/rate formatting;
   padding; real deflation; `metrics_of` against a hand-worked 4-row projection; exact
   `render_table` header and rows; `projection_csv` BOM/CRLF/header/row/metadata; CSV quoting and
   formula neutralisation (via Blood's `csv` package); `example` plan valid and 35 years old;
   validate errors incl. >1 MB document rejection (FR-151) and country/account-kind mismatch (US
-  plan with RRSP, CA plan with 401(k)); run text/json/csv; mc exits 3.
+  plan with RRSP, CA plan with 401(k)); run text/json/csv + rejected plans reported (exit 1);
+  mc summary text + `--json` repeatable for a seed, different seed differs, out-of-range settings
+  exit 2; help lists every command.
+
+## UI / native / web smoke (thing3's apps, run by QA)
+
+| Check | Result |
+|---|---|
+| `blood test packages/ui` (headless UI tests) | 25 passed, 0 failed |
+| `scripts/build-native.sh` | ok — `bloodloss-native` (Mach-O arm64, 2.3 MB) |
+| native launch | window opens and the process stays alive; interactive flows (typing, save/load, tabs) not automatable here — reported to thing3 as untested by QA |
+| `scripts/build-web.sh` | ok — `apps/web/surface.wasm` 1.57 MB compiled to wasm32-unknown-unknown |
+| `scripts/serve-web.sh` + HTTP fetch | index.html 200 (1,734 B), surface.wasm 200 (1,565,088 B), js/host.js 200 |
+| headless Chrome load of `index.html` | no JS error (the `#error` box stays hidden), `start()` resolves |
+| headless screenshot | blank canvas: headless Chrome reports "GPU state invalid" and exposes no WebGPU adapter — **visual rendering must be checked in a real GPU browser window** (documented limitation of the smoke environment, not a verdict on the UI) |
 
 ## Defect register
 
@@ -161,7 +187,7 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-011 | P1 | Retirement trigger: (a) fixed retirement age; (b) SWR target — retire when portfolio × SWR covers annual … | ◐ partial | FixedAge verified in all fixtures (retirement transition at age); SwrTarget falls back to FixedAge (not implemented). |
 | FR-012 | P0 | Already-retired plans work: withdrawals start today, labels read "Portfolio today / this year"; ages have no … | ✅ verified | already-retired plans verified by fixtures zero-return-savings-drawdown, retirement-spend-down-order, rmd, rmd-with-returns, capital-gains-basis, cash-vs-taxable-order, unpaid-tax-residual, shortfall-bankruptcy (retirement_age == start age) and the $0-balance path by unpaid-tax-residual; `validate` allows retirement_age < current age after core 43f0ec6. UI labels pending. |
 | FR-013 | P1 | Per-member contribution end age and retirement date support (spouse retires first; accounts stop contributing … | ⬜ not started | no per-member contribution end age / second earner. |
-| FR-014 | P1 | Timeline visualisation: one line marking today, retirement, plan end, saving/retired spans, income-stream … | ⬜ not started | UI timeline not built at verification time. |
+| FR-014 | P1 | Timeline visualisation: one line marking today, retirement, plan end, saving/retired spans, income-stream … | ◐ partial | UI (thing3) builds and loads; timeline visuals not QA-verified beyond the headless UI tests. |
 | FR-020 | P0 | US account types: 401(k), Roth 401(k), 403(b), Roth 403(b), Traditional IRA, Roth IRA, Taxable brokerage, … | ✅ verified | US kinds and tax treatments: 401(k), Traditional IRA, Roth IRA, taxable brokerage, savings exercised in fixtures; classification covered by core tests. |
 | FR-021 | P0 | Common account fields: name, type, balance, owner (self/spouse), withdrawal start age, expected return … | ◐ partial | verified: balance, cost_basis (capital-gains-basis), contribution_basis (spend-down order), percent_bonds/100%-stock return (single-401k growth); `withdrawal_start_age` is NOT enforced (D-note, see FR-076); `expected_return` override not QA-checked. |
 | FR-022 | P1 | Canadian account types: RRSP, Employer RRSP, TFSA, RRIF, LIRA, LIF, FHSA, Non-registered. | ◐ partial | enum values + `tax_treatment` pass core tests; no Canadian engine/rules. |
@@ -234,16 +260,16 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-116 | P1 | Couple/splitting: "taxed as a couple" = twice the tax on half the household income; double bracket-fill … | ⬜ not started | Canada not started. |
 | FR-117 | P1 | Tax-table indexation from the tables' own year; fixed (unindexed) thresholds exactly as law. | ⬜ not started | Canada not started. |
 | FR-120 | P0 | Market assumptions: nominal stock return & dividend yield, bond return & yield, cash return, inflation rate; … | ◐ partial | stock return 5% verified (single-401k-contribution-growth bounds), cash return 0 and zero inflation verified; yields/dividends and validation rules only partially exercise. |
-| FR-121 | P0 (fixed) / P1 (MC + historical) | Return providers (pluggable): (a) fixed/deterministic; (b) stochastic seeded — per-asset volatilities, … | ◐ partial | fixed deterministic path verified (project_fixed fixtures + determinism invariant) and any prepared monthly path via project_with_rates (short-return-path test: healthy vs crash path on the same plan; short path -> EngineError.ShortRatePath; historical plan -> rejected); stochastic/historical providers not started. |
-| FR-122 | P1 | Simulation modes: fixed returns · single stochastic · single historical · Monte Carlo stochastic · Monte … | ⬜ not started | no simulation modes / MC. |
-| FR-123 | P1 | Deterministic RNG contract: engine-independent, seeded, versioned generator; path identity independent of … | ⬜ not started | no RNG. |
+| FR-121 | P0 (fixed) / P1 (MC + historical) | Return providers (pluggable): (a) fixed/deterministic; (b) stochastic seeded — per-asset volatilities, … | ✅ verified | (a) fixed/deterministic verified by fixtures + determinism invariant; (b) seeded stochastic verified (project_stochastic repeats per seed/trial, differs across trials, Philox raw-word vectors in engine tests); (c) historical backtest rejected visibly (no licensed dataset in this build) — as scoped. |
+| FR-122 | P1 | Simulation modes: fixed returns · single stochastic · single historical · Monte Carlo stochastic · Monte … | ✅ verified | mode dispatch verified: FixedReturns -> project_fixed; StochasticReturns -> project_single / project_stochastic trial 0; MonteCarloStochastic -> project_many (25 QA/CLI checks); mismatched entry points rejected with tags; historical modes rejected (data pending). |
+| FR-123 | P1 | Deterministic RNG contract: engine-independent, seeded, versioned generator; path identity independent of … | ◐ partial | Philox4x32-10 contract + raw-word vectors live in packages/engine/rng.blood / mc_tests; QA verifies the observable consequence (same seed -> byte-identical MultiSummary, different seed -> different, same (seed, trial) -> identical projection); raw-word parity re-check by QA pending. |
 | FR-124 | P1 | Return scenarios (Conservative / Expected / Optimistic): shift every return by configurable spreads (default … | ⬜ not started | no scenarios. |
 | FR-125 | P1 | Parallel execution: run Monte Carlo chunks in a worker pool (cores − 1), merge in a worker, progress count, … | ⬜ not started | no parallel MC. |
 | FR-126 | P2 | Editable volatility/correlation assumptions (the references hard-code them). | ⬜ not started | P2. |
 | FR-130 | P0 | Single-run key metrics: success, retirement age, years to retirement, portfolio at retirement, final … | ◐ partial | planner.cli.metrics_of delegates to planner.engine.analyze and is verified against the hand-worked sample and pinned by all 10 fixtures (retirement age, years to retirement, portfolio at retirement, final balance, bankruptcy age, lifetime taxes/penalties/growth/contributions/withdrawals, shortfall, retirement spending); required portfolio / sustainable withdrawal not started. |
-| FR-131 | P1 | Multi-run metrics: probability of success (success definition stated, denominator stated), means, chance of … | ⬜ not started | no multi-run metrics. |
-| FR-132 | P0 (core 3–4 charts) / P1 (rest) | Charts (selectable views, time range 10/20/30/full, reference lines): net worth/portfolio over time (stacked … | ⬜ not started | no charts (UI not built at verification time). |
-| FR-133 | P0 (single-run yearly) / P1 (rest) | Tables: single-run year-by-year tables by category (net worth, cash flow, taxes, returns, contributions, … | ◐ partial | single-run yearly table verified (planner.cli.render_table exact columns/rows in tests), CSV year rows verified; UI category tables and footers pending. |
+| FR-131 | P1 | Multi-run metrics: probability of success (success definition stated, denominator stated), means, chance of … | ◐ partial | MultiSummary verified: runs denominator, probability_of_success = successes/runs, chance_of_retiring/bankruptcy in [0,1], median/P10/P90 final balance, per-year P10<=P25<=P50<=P75<=P90 bands, bankruptcy-age stats, tax-residual runs; printed by planner.cli mc (500 runs in 0.79 s including process start). Absolute values not hand-checked against an independent distribution oracle. |
+| FR-132 | P0 (core 3–4 charts) / P1 (rest) | Charts (selectable views, time range 10/20/30/full, reference lines): net worth/portfolio over time (stacked … | ◐ partial | UI has portfolio / income-vs-spending / tax charts + MC fan chart (25 headless UI tests); rendering not visually verified by QA (headless has no WebGPU adapter). |
+| FR-133 | P0 (single-run yearly) / P1 (rest) | Tables: single-run year-by-year tables by category (net worth, cash flow, taxes, returns, contributions, … | ◐ partial | CLI yearly table + CSV verified exactly; UI year-by-year table + MC band table exist (headless UI tests), category tabs/footers not QA-verified. |
 | FR-134 | P1 | Monte Carlo exploration: sort runs by final value / retirement age / bankruptcy age / mean stock return / … | ⬜ not started | no Monte Carlo exploration. |
 | FR-135 | P0 (headline "today's dollars") / P1 (full) | Real vs nominal: every figure produced in nominal dollars; real ("today's dollars") equivalent for headline … | ◐ partial | today's-dollars lines in the CLI report and Real + Inflation Factor CSV columns verified; UI real columns pending. |
 | FR-136 | P1 | Explainability: click a key figure/headline → formula + step-by-step derivation + context; methodology tab … | ⬜ not started | no explainability UI. |
@@ -252,18 +278,18 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-140 | P1 (clone plan) / P2 (true compare) | Scenarios: create scenario variants of a plan (override facts like retirement date, spending, allocation, … | ⬜ not started | no scenarios. |
 | FR-141 | P2 | Undo history: full-plan snapshot before each mutation (max ~10), undo with ⌘Z/Ctrl+Z, restore newest. | ⬜ not started | P2. |
 | FR-142 | P2 | Onboarding: first-run tour explaining dashboard / simulator / insights / resources; demo plan shortcut; Help … | ⬜ not started | P2. |
-| FR-150 | P0 | Local persistence with autosave on change, schema version + migrations, all-or-nothing multi-key writes with … | ⬜ not started | no local persistence (UI). |
+| FR-150 | P0 | Local persistence with autosave on change, schema version + migrations, all-or-nothing multi-key writes with … | ◐ partial | native Save/Load (PlanStore, atomic write to ~/bloodloss-plan.json) implemented with headless UI tests; QA smoke could not exercise interactive save/load; browser persistence is status-message only by design. |
 | FR-151 | P0 | JSON save/load: dated pretty-printed file of the whole plan + schema version + timestamp; load validates … | ◐ partial | JSON decode/encode + validation verified (CLI `validate`, 10 fixture plans, `example` roundtrip); documents over 1 MB rejected (cli test), schema_version != 1 rejected, country-incompatible account kinds rejected both ways; UI file save/load + preview pending. |
 | FR-152 | P1 | CSV export of the active table view: RFC 4180, UTF‑8 BOM, CRLF, header first, raw numbers (currency to cents, … | ◐ partial | planner.cli export-csv verified by tests: UTF-8 BOM, CRLF only, RFC 4180 quoting through Blood's csv package, formula neutralisation, raw cents + 10-dp rates, real balance + inflation factor columns, metadata block after blank line, deterministic metadata; UI active-view export + file naming pending. |
 | FR-153 | P1 | Print / Save-as-PDF report: cover, plan inputs, summary with charts, accumulation, retirement, taxes, … | ⬜ not started | no PDF report. |
 | FR-154 | P3 | Sync / sharing (not local-first): accounts, multi-device sync, view-only plan sharing with spouse/advisor, … | ⬜ not started | P3. |
-| FR-161 | P0 | Input editing: accordion sections with summary readouts (accounts, profile, income streams, assumptions), … | ◐ partial | formatting/parsing helpers verified (core tests); no UI. |
-| FR-162 | P0 (responsive) / P1 (polish) | Results presentation: tabs/category selector, collapsible regions, chart tooltips, responsive (stacked single … | ⬜ not started | no UI. |
-| FR-163 | P1 | Theme: System / Light / Dark following OS live, applied before first paint and persisted; theme-color meta. | ⬜ not started | no UI. |
-| FR-164 | P1 | Accessibility: focus-trapped modals with restore, keyboard operable controls, screen-reader values for key … | ⬜ not started | no UI. |
-| FR-165 | P1 | PWA / offline: installable manifest, service worker caching the app shell, network-first pages, … | ⬜ not started | no UI. |
+| FR-161 | P0 | Input editing: accordion sections with summary readouts (accounts, profile, income streams, assumptions), … | ◐ partial | formatting/parsing helpers verified (core + cli tests); UI forms with validation exist (25 headless UI tests); interactive editing not QA-verified. |
+| FR-162 | P0 (responsive) / P1 (polish) | Results presentation: tabs/category selector, collapsible regions, chart tooltips, responsive (stacked single … | ◐ partial | UI results presentation exists (25 headless UI tests); responsive/table-scroll behaviour not QA-verified. |
+| FR-163 | P1 | Theme: System / Light / Dark following OS live, applied before first paint and persisted; theme-color meta. | ◐ partial | Light/Dark theme in the UI (headless tests); not visually verified. |
+| FR-164 | P1 | Accessibility: focus-trapped modals with restore, keyboard operable controls, screen-reader values for key … | ⬜ not started | accessibility not QA-verified. |
+| FR-165 | P1 | PWA / offline: installable manifest, service worker caching the app shell, network-first pages, … | ⬜ not started | PWA/offline not verified. |
 | FR-166 | P2 | Keyboard shortcuts (undo, leave drill-down), feedback drawer, help centre. | ⬜ not started | P2. |
-| FR-167 | P0 (static) / P1 (Docker) | Deployment: static hosting (GitHub Pages / any host with base path) and/or Docker; optional self-host server … | ⬜ not started | no deployment. |
+| FR-167 | P0 (static) / P1 (Docker) | Deployment: static hosting (GitHub Pages / any host with base path) and/or Docker; optional self-host server … | ◐ partial | static web bundle built and served locally by QA (HTTP 200 for index.html, js/host.js, surface.wasm); no hosted deploy/Docker. |
 | FR-170 | P2 | AI chat per plan: streamed markdown answers grounded in plan data, key metrics and (toggleable) full … | ⬜ not started | P2. |
 | FR-171 | P2 | AI insights: generate a streamed analysis with an optional supplemental prompt (≤250 chars) and a disclaimer; … | ⬜ not started | P2. |
 | FR-172 | P2 | Cost controls: AI usage limits (daily cost, weekly/monthly budget, max insights per day), self-host bypass; … | ⬜ not started | P2. |
@@ -285,8 +311,9 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 8. Capital gains 15%/20% bands, NIIT, capital-loss carryover through the engine, flat state tax,
    wage-base cap / Additional Medicare: FR-093/094/096/097/099.
 9. Monte Carlo / stochastic / historical providers and seeded repeatability: FR-121–125, FR-131.
-10. UI, persistence, web/native builds: not present on `main` at verification time — to be
-    smoke-tested when thing3 lands (FR-014, 132–138, 150–153, 160–167).
+10. UI interactive flows in a real window (plan editing, Save/Load dialogs, tabs, undo) and the
+    rendered canvas (WebGPU): builds + headless tests + headless page load are verified; visual
+    rendering needs a real GPU browser.
 11. Performance (FR-184) and a behaviour-level parity report against the reference apps (FR-183).
 12. UI smoke (native/web build, headless UI tests): UI landed at `bbcc8ab` while this snapshot was
     being written; one UI empty-projection test fails on `main` (owner: thing3) — to be verified here.
@@ -297,5 +324,5 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 - [x] D7 decided -> `analyze.success = reached && no shortfall`; zero-return-savings-drawdown / retirement-spend-down-order pin success = true at $0 final.
 - [x] convergence test un-skipped (project_fixed_detailed settlement notes) -> passes over all 10 fixtures.
 - [ ] D5 decided -> align `contributions_cents` / `lifetime_contributions` and the employer-match fixture.
-- [ ] thing1 adds `project_many` -> replace the skipped seeded-MC test and implement `planner.cli mc`.
-- [ ] smoke build `packages/ui`, `apps/native`, `apps/web` (headless UI tests) and record commands/output here.
+- [x] smoke build `packages/ui`, `apps/native`, `apps/web` + headless UI tests (25 passed) — done; interactive/visual walkthrough still open.
+- [x] Monte Carlo: QA seeded-MC invariants + `planner.cli mc` (summary and `--json`) — done (25 QA tests, 33 CLI tests, 0 skipped).
