@@ -141,7 +141,9 @@ pub struct TaxFacts {
     /// Taxpayer (or the senior half in couple_split mode) was age 65 or older on
     /// December 31 of the tax year -> federal and provincial age amount credits.
     pub filer_65_plus: bool = false,
-    /// Couple split only: the second spouse was also 65+ (a second senior half).
+    /// Couple split only: the second spouse was also 65+. In couple_split the household
+    /// counts as 2 seniors if both filer_65_plus and spouse_65_plus are set, 1 senior if
+    /// either is set, and 0 if neither; each senior half receives one age amount credit.
     pub spouse_65_plus: bool = false,
     /// Gross employment/wages income before pre-tax deferrals.
     pub wages_cents: i64 = 0,
