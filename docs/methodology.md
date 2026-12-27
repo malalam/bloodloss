@@ -12,9 +12,11 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
 > Last review: commit `8a0e2a2` (on engine `6f26f86`; `us-federal-2026.v1`, `ca-2026.v1`).
-> `blood check` ok; `blood test` → 259 picked: 258 passed, 0 failed, 1 refused (a QA FR-124
-> scenario test calling `with_return_scenario` with 3 args while it takes 4 — thing4 fixing),
-> 0 skipped.
+> `blood check` ok; `blood test` → 259 picked: 254 passed, 4 failed, 1 refused, 0 skipped — the
+> 4 failures are QA fixtures whose expected numbers predate engine `c1d45a1` (age-65+ credits
+> wired + cent-exact bracket fill): `ca-cpp-oas`, `ca-retirement`, `unpaid-tax-residual`, and the
+> QA settlement-convergence invariant; the refused definition is the QA FR-124 scenario test
+> calling `with_return_scenario` with 3 args while it takes 4 (thing4 re-deriving).
 > Implemented: `planner.core` (Province + Member Canada fields, `WithdrawalStrategy` +
 > `Plan.withdrawal_strategy`, `Account.contribution_end_age` / `employer_contributions_roth`,
 > `TaxSettings.prior_year_income_cents`, YearRow `savings_rate`/`withdrawal_rate`, templates),
@@ -551,6 +553,9 @@ marked bankrupt (`Phase.Bankrupt`, sticky); `bankruptcy_age` is the age of the f
 
 ### 8.1 Which order applies
 
+*(Bracket-fill note, `c1d45a1`: the room is now solved to the cent with a cent-exact bisection on
+the country's `settle`.)*
+
 **Configurable strategy (FR-073, commit `6f26f86`)**: `plan.withdrawal_strategy`
 (`WithdrawalStrategy`, default `Default` = the country order below). Mandatory minimums (RMDs /
 RRIF minimums) are always taken first whatever the strategy. The alternatives for discretionary
@@ -773,8 +778,9 @@ counts only for MFJ) and **$2,050** for Single/HOH when the filer is 65+ (spouse
 indexed to the nearest dollar. Blindness is **not** modelled. `TaxFacts` carries the flags
 `filer_65_plus`, `spouse_65_plus` (default false); `TaxResult.standard_deduction_cents` = basic +
 additional and `TaxResult.additional_standard_deduction_cents` is the additional part. **Engine
-wiring pending**: the engine does not set the two flags yet (they stay false), so the age
-deduction is currently a rule-level capability only.
+wired (`c1d45a1`)**: `filer_65_plus` = the primary member's age attained in the tax year ≥ 65
+(both countries); `spouse_65_plus` is still always false (MFJ spouse senior flag not populated
+yet).
 
 **LTCG / qualified-dividend breakpoints 2026** (Rev. Proc. 2025-32 § 4.03) — maximum amount
 taxed at 0% / maximum taxed at 15%:
@@ -1039,8 +1045,10 @@ threshold scaled) are documented at each function; non-positive `inflation_index
   `ProvincialTax.age_credit_cents`; functions `federal_age_amount_cents`,
   `federal_age_credit_cents`, `provincial_age_amount_cents`, `provincial_age_credit_cents`,
   `provincial_tax_with_age` (`provincial_tax` unchanged, no age). In couple split, each senior
-  half gets its own age credit (0/1/2 seniors). **Engine wiring pending**: the engine does not
-  set the flags yet. No spouse/common-law age-amount transfer is modelled.
+  half gets its own age credit (0/1/2 seniors). **Engine wired (`c1d45a1`)**: `filer_65_plus`
+  from the primary member's age attained in the tax year (CA couple split: 1 senior half when
+  primary 65+); `spouse_65_plus` still false. No spouse/common-law age-amount transfer is
+  modelled.
 - **Couple / splitting**: "taxed as a couple" is the even-split approximation (FR-116): household
   income halved, each half taxed as a single filer, total = 2 × tax(half); the OAS means-test
   prior-year income is halved too; carryover is computed on the full household amounts.
@@ -1083,7 +1091,8 @@ provincial tax. Accuracy review `81db749`: federal BPAF verified via T4127; Mani
   `gross_income_cents`; `agi_cents` = **net income** (T1 line 236); `federal_tax_cents` =
   federal tax after the BPA credit and the Quebec abatement; `state_tax_cents` =
   provincial/territorial tax (incl. Ontario surtax + health premium); **total = federal +
-  provincial + OAS recovery tax**; payroll, capital-gains-tax, NIIT, penalties and
+  provincial + OAS recovery tax**, and the OAS recovery part is reported separately in
+  `TaxYear.oas_clawback_cents` (`c1d45a1`); payroll, capital-gains-tax, NIIT, penalties and
   Social-Security-taxable fields are 0; effective and marginal rate from `planner.ca`;
   `net_income_cents` is stored as next year's prior-year income for the OAS recovery test (year 1
   falls back to the current year inside `planner.ca`); capital-loss carryover out is fed back

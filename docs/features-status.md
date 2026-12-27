@@ -23,20 +23,20 @@ headless; 10 fixtures + US/CA rule oracles; D1–D5, D7 resolved; D6 info note; 
 wasm 1,615,885 B; perf 0.12 s single / 0.79 s 500 MC runs; headless WebGPU screenshot needs a
 real GPU window — recorded as a QA limitation).
 
-Last updated: commit `48613be` (UI country selector + checklist; QA tax oracles `2fdd849`; engine
-`6f26f86` / `8a0e2a2`; `us-federal-2026.v1`, `ca-2026.v1`). `blood check` ok; **`blood test` 259
-picked → 258 passed, 0 failed, 1 refused, 0 skipped** (the refusal is the QA FR-124 scenario test
-calling `with_return_scenario` with 3 args while it now takes 4 — thing4 fixing). QA verdicts in
-the last column are merged from [`docs/qa/feature-status.md`](qa/feature-status.md) (`2fdd849`
-snapshot: 26 ✅ verified / 54 ◐ partial / 40 ⬜ not started; tax-review oracles; `ca-retirement`
-fixture; FR-011/048 verified).
+Last updated: commit `c1d45a1` (engine: age-65+ credits wired, `TaxYear.oas_clawback_cents`,
+cent-exact bracket fill) on `48613be`; `us-federal-2026.v1`, `ca-2026.v1`. `blood check` ok;
+**`blood test` 259 picked → 254 passed, 4 failed, 1 refused, 0 skipped**. The 4 failures are QA
+fixtures whose expected numbers predate `c1d45a1`: `ca-cpp-oas`, `ca-retirement`,
+`unpaid-tax-residual`, and the QA settlement-convergence invariant; the refused definition is
+the QA FR-124 scenario test calling `with_return_scenario` with 3 args while it takes 4 — thing4
+re-deriving. QA verdicts in the last column are merged from
+[`docs/qa/feature-status.md`](qa/feature-status.md) (`2fdd849`: 26 ✅ verified / 54 ◐ partial /
+40 ⬜ not started).
 
-**Landed since last header:** UI country selector + Canadian member fields (Province/CPP/OAS),
-FR-137 "Prepare your simulation" checklist + run-out/shortfall warnings with suggestions
-(`48613be`); UI SWR-target test (`3062e5d`); QA tax-review oracles for US NIIT/loss/SS and CA
-Manitoba/BPAF/Ontario/BC/clawback/RRIF/13 provincial tables + `ca-retirement` fixture
-(`2fdd849`); plus the 6f26f86/8a0e2a2 items above (withdrawal strategies, contribution end age,
-Roth employer sub-account, age-65+ deductions/credits, prior-year income).
+**Age-65+ credits are now engine-wired (`c1d45a1`)**: `filer_65_plus` = primary member's age
+attained in the tax year ≥ 65 (both countries); `spouse_65_plus` still always false. `TaxYear`
+gains `oas_clawback_cents` (Canada OAS recovery tax reported separately). Bracket-fill room is
+solved to the cent.
 
 On `main`: `planner.core` (7), `planner.us` (30), `planner.ca` (24 — Canada rules, engine NOT
 wired yet: `country = Ca` still rejected), `planner.engine` M0 + M1 (fixed + stochastic

@@ -492,7 +492,7 @@ What a projection returns — the contract the CLI and UI read. All are `std.Jso
 | `income_cents`, `expenses_cents` | `i64` | cash received; spending paid |
 | `contributions_cents` | `i64` | employee + employer contributions |
 | `withdrawals_cents` | `i64` | withdrawals from accounts |
-| `taxes` | `TaxYear` | `gross_income_cents`, `agi_cents`, `taxable_income_cents`, `federal_tax_cents`, `capital_gains_tax_cents`, `niit_cents`, `state_tax_cents`, `payroll_tax_cents`, `penalties_cents`, `total_tax_cents`, `effective_rate`, `marginal_rate`, `ss_taxable_cents`, `withholding_cents` |
+| `taxes` | `TaxYear` | `gross_income_cents`, `agi_cents`, `taxable_income_cents`, `federal_tax_cents`, `capital_gains_tax_cents`, `niit_cents`, `state_tax_cents`, `payroll_tax_cents`, `penalties_cents`, `total_tax_cents`, `effective_rate`, `marginal_rate`, `ss_taxable_cents`, `withholding_cents`, `oas_clawback_cents` (Canada OAS recovery tax, `c1d45a1`) |
 | `shortfall_cents` | `i64` | spending that could not be paid |
 | `spending_target_cents` | `i64` | the year's spending goal (nominal) |
 | `savings_rate` | `f64` | `contributions_cents / income_cents` (0 when income is 0) — FR-048 |
@@ -596,7 +596,7 @@ with sources in `docs/methodology.md` §10:
 | `settle(facts: TaxFacts) -> TaxResult` | works | one tax year: capital gain/loss netting, AGI, taxable Social Security, standard deduction, ordinary brackets, 0/15/20% LTCG stacking, NIIT 3.8%, flat state tax, FICA, early penalty, carryover out |
 | `marginal_bracket_rate(status, ordinary_taxable_cents, inflation_index) -> f64` | works | bracket of the last ordinary dollar (lower bracket at an exact boundary; 0.0 if none) |
 | `standard_deduction(status, inflation_index) -> i64` | works | basic 2026 amount: $16,100 Single / $32,200 MFJ / $24,150 HOH, indexed to the nearest dollar (no age add-on) |
-| `additional_standard_deduction(status, filer_65_plus, spouse_65_plus, inflation_index) -> i64` | works | age-65+ additional standard deduction (IRC 63(f), `8a0e2a2`): $1,650 per qualifying person for MFJ (spouse counts only for MFJ), $2,050 for Single/HOH when the filer is 65+; blindness not modelled. `TaxFacts.filer_65_plus` / `spouse_65_plus` default false; `TaxResult.standard_deduction_cents` = basic + additional, `additional_standard_deduction_cents` = the add-on. **Engine does not set the flags yet** |
+| `additional_standard_deduction(status, filer_65_plus, spouse_65_plus, inflation_index) -> i64` | works | age-65+ additional standard deduction (IRC 63(f), `8a0e2a2`): $1,650 per qualifying person for MFJ (spouse counts only for MFJ), $2,050 for Single/HOH when the filer is 65+; blindness not modelled. ``TaxFacts.filer_65_plus` / `spouse_65_plus` default false; `TaxResult.standard_deduction_cents` = basic + additional, `additional_standard_deduction_cents` = the add-on. Engine sets `filer_65_plus` from the primary member's age attained in the tax year (≥ 65); `spouse_65_plus` always false |
 | `ss_thresholds(status) -> (i64, i64)` | works | $25k/$34k Single & HOH, $32k/$44k MFJ (not indexed) |
 | `taxable_social_security(status, other_agi_cents, social_security_cents) -> i64` | works | Pub 915 Worksheet 1 provisional-income formula |
 | `niit_threshold_cents(status)` / `additional_medicare_threshold_cents(status)` | works | $200k Single/HOH, $250k MFJ (not indexed) |
@@ -616,8 +616,8 @@ Age-65+ credits (Canada, `8a0e2a2`): `federal_age_amount_cents`, `federal_age_cr
 (`provincial_tax` unchanged); `TaxFacts.filer_65_plus` / `spouse_65_plus` (default false),
 `TaxResult.federal_age_credit_cents` / `provincial_age_credit_cents`,
 `ProvincialTax.age_credit_cents`; federal $9,208 / threshold $46,432 / 15% reduction / 14% credit,
-provincial amounts per CRA 2026 TD1 forms (table in `docs/methodology.md` §11.1). **Engine does
-not set the flags yet** (rule-level only).
+provincial amounts per CRA 2026 TD1 forms (table in `docs/methodology.md` §11.1). Engine sets
+`filer_65_plus` from the primary member's age in the tax year; `spouse_65_plus` always false.
 
 `planner.ca` (`packages/ca/lib.blood`) — **Canada rules implemented AND wired into the engine**
 (`packages/engine/country.blood`, commit `a20c746`; 24 owner tests in `ca_tests.blood`, 8 QA
@@ -838,8 +838,9 @@ commit `325d810`) and `planner.core.minimal_plan()`; `planner.core.templates()` 
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace (259 picked, 258 passed, 0 failed, 1 refused at `48613be` — the refusal is
-  the QA FR-124 scenario test's argument count). Suites:
+  the whole workspace (259 picked, 254 passed, 4 failed, 1 refused after engine `c1d45a1` — QA
+  fixtures predating the age-credit wiring + bracket-fill cent fix; the refusal is the QA FR-124
+  scenario test's argument count). Suites:
   `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
   `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests
   and return-scenario tests) + `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`,

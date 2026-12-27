@@ -187,7 +187,7 @@ browser (Wasm); light/dark theme.
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Works in `planner.ca` and in the engine** (`a20c746`: CA facts/settle, FR-072 order, RRIF/RRSP minimums, CPP/OAS, limits; `rules_id` `ca-2026.v1`); UI still offers US only |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`48613be`) | `blood check` ok; `blood test`: 259 picked, 258 passed, 0 failed, **1 refused** (QA FR-124 scenario test argument count — thing4 fixing), 0 skipped |
+| `blood check` / `blood test` (`c1d45a1`) | `blood check` ok; `blood test`: 259 picked, 254 passed, **4 failed, 1 refused** (QA fixtures predating the age-credit wiring / bracket-fill cent fix + QA FR-124 scenario test arity — thing4 re-deriving), 0 skipped |
 
 ## Known limitations
 
