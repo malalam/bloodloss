@@ -1473,6 +1473,235 @@ test "CA: cpp/oas row breakdown, RunContext.province and income_splitting couple
     assert planner.engine.project_fixed(us).context.province is .None
 }
 
+// ───────────────────────────── FR-104 engine (Medicare/ACA), MultiSummary region, more limits, SS spouse/survivor ─────────────────────────────
+
+/// FR-104 (engine, opt-in): Plan.include_medicare charges the primary's annual Part B + Part D
+/// premium (standard + IRMAA) from the year the primary is 65; the IRMAA lookback MAGI is the
+/// AGI of the settled year two years earlier (first two years: TaxSettings.prior_year_income_cents
+/// when set, else 0).
+///   standard: 12 x (20,290 + 3,899) = 290,268/yr; pension $30,000 -> federal 10% x 11,850 = 118,500;
+///   leftover 30,000 - 2,902.68 - 1,185 = 25,912.32/yr -> 2,591,232 / 5,182,464 / 7,773,696.
+///   tier 1 (MAGI 120,000): 12 x (28,410 + 5,349) = 405,108/yr; tax 1,711,900 on taxable 101,850.
+///   under 65: no premium.
+test "FR-104 engine: Medicare Part B+D premiums with standard and IRMAA-tier rates" {
+    let std = planner.core.Plan {
+        name: "Medicare std"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 68 }]
+        incomes: [planner.core.IncomeStream { id: "pen", name: "Pension", kind: .OtherIncome, amount_cents: 3_000_000, frequency: .Yearly, start: .Start, end: .None, inflation_adjusted: false }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+        include_medicare: true
+    }
+    let p1 = planner.engine.project_fixed(std)
+    assert p1.rows.len() == 3
+    assert p1.rows[0].medicare_premium_cents == 290_268
+    assert p1.rows[0].expenses_cents == 290_268
+    assert p1.rows[0].taxes.total_tax_cents == 118_500
+    assert p1.rows[0].total_balance_cents == 2_591_232
+    assert p1.rows[1].medicare_premium_cents == 290_268
+    assert p1.rows[2].total_balance_cents == 7_773_696
+
+    let irm = planner.core.Plan {
+        name: "Medicare IRMAA"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 68 }]
+        incomes: [planner.core.IncomeStream { id: "pen", name: "Pension", kind: .OtherIncome, amount_cents: 12_000_000, frequency: .Yearly, start: .Start, end: .None, inflation_adjusted: false }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+        include_medicare: true
+        tax: planner.core.TaxSettings { filing_status: .Single, state_tax_rate: 0.0, prior_year_income_cents: .Some(12_000_000) }
+    }
+    let p2 = planner.engine.project_fixed(irm)
+    assert p2.rows[0].medicare_premium_cents == 405_108
+    assert p2.rows[1].medicare_premium_cents == 405_108
+    assert p2.rows[2].medicare_premium_cents == 405_108
+    assert p2.rows[0].taxes.total_tax_cents == 1_711_900
+
+    let young = planner.core.Plan {
+        name: "Medicare young"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1971, birth_month: 1, retirement_age: 55, life_expectancy: 66 }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+        include_medicare: true
+    }
+    let p3 = planner.engine.project_fixed(young)
+    assert p3.rows[0].medicare_premium_cents == 0
+    assert p3.rows[0].expenses_cents == 0
+}
+
+/// FR-104 (engine, opt-in): Plan.include_aca_credit + TaxSettings.aca_benchmark_premium_cents /
+/// aca_family_size (primary under 65 in the tax year). Age 55, pension $30,000, benchmark $9,000,
+/// family 1: ACA MAGI 30,000 = 191.7% FPL -> applicable % 6.1996 -> required contribution 1,859.88
+/// -> credit 9,000 - 1,859.88 = 7,140.12 = 714,012c (refundable: tax stays 1,420 gross; the credit
+/// exceeds it and the excess is refunded through the reserve): balance 30,000 - 1,420 + 7,140.12 =
+/// 35,720.12 -> 3,572,012 then 7,144,024. $70,000 (400% FPL cliff) -> 0 credit, tax 6,570; age 65
+/// -> 0 credit.
+test "FR-104 engine: ACA premium tax credit reduces net tax and stops at 65 / above 400% FPL" {
+    let base = planner.core.Plan {
+        name: "ACA"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1971, birth_month: 1, retirement_age: 55, life_expectancy: 57 }]
+        incomes: [planner.core.IncomeStream { id: "pen", name: "Pension", kind: .OtherIncome, amount_cents: 3_000_000, frequency: .Yearly, start: .Start, end: .None, inflation_adjusted: false }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+        include_aca_credit: true
+        tax: planner.core.TaxSettings { filing_status: .Single, state_tax_rate: 0.0, aca_benchmark_premium_cents: 900_000, aca_family_size: 1 }
+    }
+    let p = planner.engine.project_fixed(base.clone())
+    assert p.rows.len() == 2
+    assert p.rows[0].taxes.aca_credit_cents == 714_012
+    assert p.rows[0].taxes.total_tax_cents == 142_000
+    assert p.rows[0].total_balance_cents == 3_572_012
+    assert p.rows[1].taxes.aca_credit_cents == 714_012
+    assert p.rows[1].total_balance_cents == 7_144_024
+
+    let cliff = planner.core.Plan {
+        incomes: [planner.core.IncomeStream { id: "pen", name: "Pension", kind: .OtherIncome, amount_cents: 7_000_000, frequency: .Yearly, start: .Start, end: .None, inflation_adjusted: false }]
+        ..base.clone()
+    }
+    let pc = planner.engine.project_fixed(cliff)
+    assert pc.rows[0].taxes.aca_credit_cents == 0
+    assert pc.rows[0].taxes.total_tax_cents == 657_000
+
+    let senior = planner.core.Plan {
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 68 }]
+        ..base.clone()
+    }
+    let ps = planner.engine.project_fixed(senior)
+    assert ps.rows[0].taxes.aca_credit_cents == 0
+    assert ps.rows[0].taxes.total_tax_cents == 118_500
+}
+
+/// MultiSummary carries the batch's country and province (CA batch -> Some(province)).
+test "MultiSummary country and province (CA Alberta batch vs US batch)" {
+    let ca = planner.core.Plan {
+        name: "CA batch"
+        country: .Ca
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 70, province: .Alberta }]
+        accounts: [planner.core.Account { id: "s", name: "TFSA", kind: .Tfsa, balance_cents: 10_000_000 }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 2_000_000 }
+        market: zero_market()
+    }
+    let s = planner.engine.project_many(ca, 4, 7)
+    assert s.runs == 4
+    assert s.country == .Ca
+    assert s.province is .Some(p) && p == .Alberta
+    let us = planner.core.Plan {
+        name: "US batch"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 70 }]
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 2_000_000 }
+        market: zero_market()
+    }
+    let su = planner.engine.project_many(us, 4, 7)
+    assert su.runs == 4
+    assert su.country == .Us
+    assert su.province is .None
+}
+
+/// FR-027 limit_breaches across the other statutory groups:
+///   shared 402(g) group (401(k) $20,000 + Roth 401(k) $10,000 = $30,000 vs $24,500 limit) -> one
+///     ElectiveDeferral breach, contributed 3,000,000, representative account "k" (first in group);
+///   HSA $5,000 vs $4,400 self-only -> Hsa breach 440,000 / 500,000;
+///   CA TFSA $8,000 vs $7,000 -> Tfsa breach 700,000 / 800,000;
+///   CA RRSP $40,000 vs $33,810 -> Rrsp breach 3,381,000 / 4,000,000.
+test "FR-027: limit_breaches for the shared 402(g) group, HSA, CA TFSA and CA RRSP" {
+    let shared = planner.core.Plan {
+        name: "Shared group"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1991, birth_month: 1, retirement_age: 65, life_expectancy: 50, salary_cents: 10_000_000 }]
+        accounts: [
+            planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 0 }
+            planner.core.Account { id: "rk", name: "Roth 401(k)", kind: .Roth401k, balance_cents: 0 }
+        ]
+        contribution_rules: [
+            planner.core.ContributionRule { id: "r1", account_id: "k", rank: 0, amount: .DollarAmount { cents: 2_000_000 } }
+            planner.core.ContributionRule { id: "r2", account_id: "rk", rank: 1, amount: .DollarAmount { cents: 1_000_000 } }
+        ]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    let rs = planner.engine.project_fixed(shared)
+    assert rs.rows[0].limit_breaches.len() == 1
+    let bs = rs.rows[0].limit_breaches[0]
+    assert bs.limit_kind == .ElectiveDeferral
+    assert bs.limit_cents == 2_450_000 && bs.contributed_cents == 3_000_000 && bs.account_id == "k"
+
+    let hsa = planner.core.Plan {
+        name: "HSA"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1991, birth_month: 1, retirement_age: 65, life_expectancy: 50, salary_cents: 10_000_000 }]
+        accounts: [planner.core.Account { id: "h", name: "HSA", kind: .Hsa, balance_cents: 0 }]
+        contribution_rules: [planner.core.ContributionRule { id: "r", account_id: "h", rank: 0, amount: .DollarAmount { cents: 500_000 } }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    let rh = planner.engine.project_fixed(hsa).rows[0]
+    assert rh.limit_breaches.len() == 1
+    assert rh.limit_breaches[0].limit_kind == .Hsa && rh.limit_breaches[0].limit_cents == 440_000 && rh.limit_breaches[0].contributed_cents == 500_000 && rh.limit_breaches[0].account_id == "h"
+
+    let tfsa = planner.core.Plan {
+        name: "TFSA"
+        country: .Ca
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1991, birth_month: 1, retirement_age: 65, life_expectancy: 50, salary_cents: 10_000_000 }]
+        accounts: [planner.core.Account { id: "t", name: "TFSA", kind: .Tfsa, balance_cents: 0 }]
+        contribution_rules: [planner.core.ContributionRule { id: "r", account_id: "t", rank: 0, amount: .DollarAmount { cents: 800_000 } }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    let rt = planner.engine.project_fixed(tfsa).rows[0]
+    assert rt.limit_breaches.len() == 1
+    assert rt.limit_breaches[0].limit_kind == .Tfsa && rt.limit_breaches[0].limit_cents == 700_000 && rt.limit_breaches[0].contributed_cents == 800_000
+
+    let rrsp = planner.core.Plan {
+        name: "RRSP"
+        country: .Ca
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1991, birth_month: 1, retirement_age: 65, life_expectancy: 50, salary_cents: 10_000_000 }]
+        accounts: [planner.core.Account { id: "r", name: "RRSP", kind: .Rrsp, balance_cents: 0 }]
+        contribution_rules: [planner.core.ContributionRule { id: "r", rank: 0, account_id: "r", amount: .DollarAmount { cents: 4_000_000 } }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    let rr = planner.engine.project_fixed(rrsp).rows[0]
+    assert rr.limit_breaches.len() == 1
+    assert rr.limit_breaches[0].limit_kind == .Rrsp && rr.limit_breaches[0].limit_cents == 3_381_000 && rr.limit_breaches[0].contributed_cents == 4_000_000
+}
+
+/// FR-035/103: spousal and survivor Social Security streams through the engine.
+///   spousal: worker PIA $24,000, born 1961 (FRA 67), claim 65 -> 24 months early (25/36% per
+///     month) -> 50% x (1 - 16.667%) = 41.667% -> 1,000,000c/yr.
+///   survivor: born 1965, claim 60 (age 61 in 2026) -> 71.5% floor -> 1,716,000c/yr.
+/// Both below the provisional-income base -> tax 0.
+test "FR-035/103: spousal and survivor Social Security benefit streams in the engine" {
+    let spouse = planner.core.Plan {
+        name: "SS spouse"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 68, ss_amount_at_fra_cents: 2_400_000, ss_claim_age: 65, ss_benefit_kind: .Spouse }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    let psp = planner.engine.project_fixed(spouse)
+    assert psp.rows[0].income_cents == 1_000_000
+    assert psp.rows[0].taxes.total_tax_cents == 0
+
+    let survivor = planner.core.Plan {
+        name: "SS survivor"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "P", birth_year: 1965, birth_month: 1, retirement_age: 65, life_expectancy: 68, ss_amount_at_fra_cents: 2_400_000, ss_claim_age: 60, ss_benefit_kind: .Survivor }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    let psu = planner.engine.project_fixed(survivor)
+    assert psu.rows[0].income_cents == 1_716_000
+    assert psu.rows[0].taxes.total_tax_cents == 0
+}
+
 // ───────────────────────────── engine acceptance fixtures ─────────────────────────────
 // Every fixture is described in fixtures/<name>/expected.json (plan + hand arithmetic).
 
