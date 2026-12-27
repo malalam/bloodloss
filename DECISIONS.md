@@ -7,6 +7,7 @@ Status key: **Confirmed** reflects the project brief; **Open** requires an expli
 - **Status:** Confirmed — all application/model/engine/CLI/UI logic in Blood.
 - **Decision:** One Blood calculation engine is shared by the native desktop, browser/Wasm and CLI applications. The web target may retain the minimum HTML/JavaScript host glue required by Blood's ui.web Wasm surface; it must not duplicate planner logic in JavaScript.
 - **UI:** A single planner.ui package owns shared state, messages, draw and update/reducer. Native uses ui.app.run; web uses ui.web.Surface with that shared view/update path; headless tests exercise the same functions.
+- **Chrome/theme:** Keep the inset top bar in the shared draw tree and use semantic palette tokens from planner.ui.look. Native window traffic lights remain host chrome; if content is drawn under the title bar, the host passes a logical ChromeInsets value into shared state. Web supplies safe-area values from its host; do not fork the UI draw tree by platform.
 - **Why:** One deterministic implementation, no language bridge for the engine, native and browser targets from the same package graph. Accept the pre-alpha compiler/toolchain risk; pin/test the Blood version.
 
 ## D-002 — License and source provenance
@@ -18,9 +19,10 @@ Status key: **Confirmed** reflects the project brief; **Open** requires an expli
 
 ## D-003 — Household/couple scope
 
-- **Status:** Confirmed — household/member model is in the schema from day one; M0 editor/workflow is a single US member.
-- **Decision:** Plan entries use member ownership and a tax unit distinct from the primary-member display timeline. M0's household-capable schema is not a claim of full spouse/survivor/MFJ behavior. Treat joint filing, Canada's even-income-split approximation and survivor modeling as explicitly scoped later work; do not silently halve/double income or account limits.
-- **Open:** Before M1 is called feature-complete for couples, specify whether it supports a real two-member MFJ tax unit or only a documented approximation. The feature list's FR-004 / UC-10 wording must match this choice.
+- **Status:** Resolved for M0; recommended M1 scope needs Moalam's confirmation.
+- **Decision:** Keep the household/member shape in the schema from day one; M0 UI/projection is a single US member. A member vector, owner index or MFJ enum alone does not mean the engine models two people. For M1, the narrowest honest joint option is an explicitly documented household-aggregate MFJ tax calculation over combined income streams on one primary timeline; no member-specific timeline, salary/contribution ownership, per-person shared limits, spousal/survivor benefits, or claiming optimization. Full two-person projections remain V2.
+- **Canada:** The FR-116 “taxed as a couple” even-income-split option is a separate explicit approximation for M4, controlled by a stored setting (never inferred from member count); it is not true joint filing.
+- **Open owner check:** Accept the M1 aggregate MFJ approximation, or move all MFJ/couple behavior to V2 and revise the M1 “single/joint” promise plus FR-004/UC-10. Do not label the current primary-member-only engine as couple support.
 
 ## D-004 — Country/tax scope
 
@@ -55,3 +57,10 @@ Status key: **Confirmed** reflects the project brief; **Open** requires an expli
 
 - **Status:** Confirmed — Boldin is a P2/P3 north-star benchmark only.
 - **Decision:** Do not copy its product/code/copy/presentation. Keep its extra breadth (scenario portfolio, net-worth tracker, extensive state tax, healthcare/IRMAA/ACA, estate tools, AI/advisor/document vault, advanced real-estate and claiming strategies) out of M0/M1 unless the owner explicitly reprioritizes. Track current FR priorities and delivery slices rather than promising general Boldin parity.
+
+## D-010 — P1 vs V2 scope triage
+
+- **Status:** Recommended; mirrors the existing feature priorities and delivery slices.
+- **V2/P2 defer:** FR-029 glide path, FR-034 advanced pension/annuity tax treatments (survivor fractions, annuity exclusion ratio, Simplified Method), FR-043 detailed budgeting, FR-045 Medicare/IRMAA/ACA/LTC healthcare costs. Keep their inputs/outputs out of the M0/M1 core unless a dependency is needed for an independently accepted P1 feature. Simple ordinary pension streams, if included, are FR-031 scope—not the advanced FR-034 planner.
+- **Keep in M1/P1:** FR-124 Conservative/Expected/Optimistic return scenarios. It is a deterministic, view-only shift of each return with a floor at -99%, is listed as P1 in docs/features.md and M1 §4, and is small compared with an editable volatility/correlation model. If delivery capacity forces it into V2, reclassify FR-124 and update §4/use cases; do not silently drop a P1 requirement.
+- **Explicitly later:** FR-126 editable volatility/correlation and Boldin-scale health/tax/estate breadth remain P2/P3.
