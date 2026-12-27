@@ -111,9 +111,16 @@ fn settle_tax(st: Sim, plan: planner.core.Plan, year: i32) -> TaxOutcome {
     match plan.country {
         .Us => {
             let r = planner.us.settle(build_us_facts(st, plan, year))
-            // FR-104: the ACA premium tax credit is refundable and reduces the net tax due
-            // (an excess refunds through the tax reserve / leftover rule).
+            // FR-104: the ACA premium tax credit (refundable) is applied against the year's
+            // INCOME taxes only — federal + preferential capital-gains tax + NIIT + flat state
+            // tax (= total_tax - payroll - early-withdrawal penalty). Any excess beyond those
+            // income taxes is refunded like an over-withholding refund through the tax reserve
+            // / leftover rule, so payroll tax and early-withdrawal penalties are never reduced
+            // by the credit itself.
             let credit = aca_credit_cents(st, plan, year, r.agi_cents, r.taxable_social_security_cents)
+            let income_taxes = imax(0, r.total_tax_cents - r.payroll_tax_cents - r.early_penalty_cents)
+            let applied = imin(credit, income_taxes)
+            let credit_refund = credit - applied
             TaxOutcome {
                 gross: r.gross_income_cents,
                 agi: r.agi_cents,
@@ -129,7 +136,7 @@ fn settle_tax(st: Sim, plan: planner.core.Plan, year: i32) -> TaxOutcome {
                 marg: r.marginal_rate,
                 ss_taxable: r.taxable_social_security_cents,
                 withholding: r.withholding_cents,
-                net_due: r.net_tax_due_cents - credit,
+                net_due: r.net_tax_due_cents - applied - credit_refund,
                 carry_out: r.capital_loss_carryover_out_cents,
                 net_income: r.agi_cents,
                 oas_clawback: 0,

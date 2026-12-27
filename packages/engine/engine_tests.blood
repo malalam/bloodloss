@@ -2350,3 +2350,43 @@ test "aca premium tax credit opt in" {
     assert poff.rows[0].withdrawals_cents == 0
     assert poff.rows[0].total_balance_cents == 10_000_000 + 3_000_000 - 142_000
 }
+
+// The ACA credit offsets INCOME taxes only (federal + preferential + NIIT + state); the
+// early-withdrawal penalty and payroll tax are never reduced by it — any excess credit is
+// refunded separately through the reserve/leftover rule.
+//   Age 55 (born 1971-01, retired at 55), Traditional IRA 200,000, pension 30,000, spending
+//   40,000, benchmark 9,000, family size 1, include_aca_credit.
+//   Monthly deficit 83,333 -> early IRA withdrawals 1,000,000 (10% penalty: 99,996 rounded
+//   monthly). Ordinary income 30,000 + 10,000 = 40,000 -> taxable 23,900 ->
+//   federal 10% x 1,240,000 + 12% x 1,150,000 = 124,000 + 138,000 = 262,000. Total tax
+//   262,000 + 99,996 = 361,996. ACA credit on 40,000 income (255.6% FPL) = 900,000 - required
+//   344,399 = 555,601: income taxes 262,000 absorb 262,000; the excess 293,601 refunds as
+//   cash (net due = 361,996 - 555,601 = -193,605) into the auto savings bucket; penalty
+//   stays 99,996.
+test "aca credit does not reduce the early withdrawal penalty" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1971, birth_month: 1, retirement_age: 55, life_expectancy: 56 }],
+        strategy: .FixedAge { age: 55 },
+        accounts: [planner.core.Account { id: "ira", name: "Traditional IRA", kind: .TraditionalIra, balance_cents: 20_000_000 }],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 3_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 4_000_000 },
+        include_aca_credit: true,
+        tax: planner.core.TaxSettings { aca_benchmark_premium_cents: 900_000, aca_family_size: 1 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let r = proj.rows[0]
+    let credit = planner.us.aca_premium_tax_credit_cents(4_000_000, 1, 900_000, 1.0)
+    assert credit == 555_601
+    assert r.taxes.penalties_cents == 99_996
+    assert r.taxes.federal_tax_cents == 262_000
+    assert r.taxes.total_tax_cents == 361_996
+    assert r.taxes.aca_credit_cents == credit
+    assert r.withdrawals_cents == 1_000_000
+    // The credit wipes the 262,000 income tax and refunds 293,601 (total - credit = -193,605).
+    assert r.accounts[0].balance_cents == 19_000_000
+    assert r.accounts.len() == 2 && r.accounts[1].balance_cents == 193_605
+    assert r.total_balance_cents == 19_000_000 + 193_605
+    assert r.shortfall_cents == 0
+}

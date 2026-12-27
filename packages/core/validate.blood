@@ -112,6 +112,13 @@ pub fn validate(plan: Plan) -> Vec<Issue> {
             .FillBracket { rate } => if rate <= 0.0 || rate > 1.0 { issues.push(issue("roth_conversions", "Roth conversion ${rc.id}: bracket rate must be in (0, 1]")) },
         }
     }
+    // ACA premium tax credit settings (FR-104): family size 1..=15, benchmark >= 0.
+    if plan.tax.aca_family_size < 1 || plan.tax.aca_family_size > 15 {
+        issues.push(issue("tax.aca_family_size", "ACA family size must be between 1 and 15"))
+    }
+    if plan.tax.aca_benchmark_premium_cents < 0 {
+        issues.push(issue("tax.aca_benchmark_premium_cents", "ACA benchmark premium cannot be negative"))
+    }
     // glide path (FR-029): bond target 0..=100 percent, end age in range.
     if plan.glide_path is .Some(g) {
         if g.target_bond_percent < 0.0 || g.target_bond_percent > 100.0 {
