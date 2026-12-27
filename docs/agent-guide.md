@@ -239,7 +239,7 @@ field is omitted on decode; "—" means the field is required on decode.
 | `start_year` | `i32` | `2026` | First simulated calendar year |
 | `start_month` | `u8` | `1` | 1..12 |
 | `members` | `Vec<Member>` | `[]` | index 0 is the primary member; validation requires ≥ 1 |
-| `strategy` | `RetirementStrategy` | `FixedAge { age: 65 }` | `FixedAge { age }` or `SwrTarget { rate }` |
+| `strategy` | `RetirementStrategy` | `FixedAge { age: 65 }` | `FixedAge { age }` or `SwrTarget { rate }` (both implemented: `SwrTarget` is a sticky trigger — portfolio × rate covers the year's spending + debt payments; `RunContext.retirement_age` = the age it fired, or `end_age + 1` if never) |
 | `accounts` | `Vec<Account>` | `[]` | |
 | `incomes` | `Vec<IncomeStream>` | `[]` | |
 | `expenses` | `Vec<Expense>` | `[]` | |
@@ -487,6 +487,8 @@ What a projection returns — the contract the CLI and UI read. All are `std.Jso
 | `taxes` | `TaxYear` | `gross_income_cents`, `agi_cents`, `taxable_income_cents`, `federal_tax_cents`, `capital_gains_tax_cents`, `niit_cents`, `state_tax_cents`, `payroll_tax_cents`, `penalties_cents`, `total_tax_cents`, `effective_rate`, `marginal_rate`, `ss_taxable_cents`, `withholding_cents` |
 | `shortfall_cents` | `i64` | spending that could not be paid |
 | `spending_target_cents` | `i64` | the year's spending goal (nominal) |
+| `savings_rate` | `f64` | `contributions_cents / income_cents` (0 when income is 0) — FR-048 |
+| `withdrawal_rate` | `f64` | `withdrawals_cents / reconstructed opening portfolio` (closing − contributions − growth + withdrawals), 0 when opening ≤ 0 — FR-048 |
 | `inflation_index` | `f64` | cumulative CPI factor since plan start (start = 1.0) |
 | `stock_return`, `bond_return`, `cash_return`, `inflation` | `f64` | the rates applied that year (annual, nominal) |
 
@@ -546,7 +548,7 @@ What exists in `planner.engine` today (`packages/engine/` — **implemented, eng
 | `project_with_rates_detailed(plan, rates) -> DetailedProjection fails { EngineError }` | works | same + settlement notes |
 | `project_stochastic(plan, seed, trial) -> Projection` / `project_stochastic_detailed(plan, seed, trial)` | works | one stochastic trial: Philox4x32-10 (RNG_VERSION 1), annual correlated lognormal draws repeated monthly (vols 0.17/0.06/0.015; corr +0.10, −0.10, +0.20); cash return and yields stay at plan assumptions |
 | `project_many(plan, sims, seed) -> planner.core.MultiSummary` | works | Monte Carlo summary: `runs` (denominator = all runs), `successes`, `probability_of_success`, `chance_of_retiring`, `chance_of_bankruptcy`, final-balance mean/median/P10/P90, mean portfolio at retirement, mean lifetime taxes/penalties/shortfall, bankruptcy age min/max/mean, `runs_with_tax_residual`, `max_tax_residual_cents`, `trials: Vec<TrialStats>` (per trial: `trial`, `success`, `final_balance_cents`, `portfolio_at_retirement_cents`, `lifetime_taxes_cents`, `total_shortfall_cents`, `bankruptcy_age`, `mean_stock_return`, `early_stock_return`, `tax_residual_cents`), `mean_metrics: planner.core.Metrics`, `retirement_age_min/max/mean`, `p10_final_trial` / `p50_final_trial` / `p90_final_trial`, `years: Vec<planner.core.YearPercentiles>` (mean + P10/P25/P50/P75/P90 balance, mean taxes/withdrawals/spending, phase shares), run context (`start_year`, `start_age`, `retirement_age`, `end_age`, `rules_id`), `seed`, `rng_version`, `provider` (`"stochastic-philox4x32-10/v1"`, or `"rejected:<tag>"` with `runs = 0`). A trial index identifies its path: `project_stochastic(plan, seed, trial)` reproduces it |
-| `analyze(plan, projection) -> planner.core.Metrics` | works | key metrics; `success` = retirement age reached and no shortfall in any year; `retirement_spending_cents` = Σ `spending_target_cents` over every non-`Accumulation` row (see `docs/methodology.md` §2.5) |
+| `analyze(plan, projection) -> planner.core.Metrics` | works | key metrics; `success` = retirement age reached and no shortfall in any year; `retirement_spending_cents` = Σ `spending_target_cents` over every non-`Accumulation` row; `retirement_age` = `context.retirement_age` (for `SwrTarget`: the age retirement actually began, or `end_age + 1` when never triggered) — see `docs/methodology.md` §2.5 |
 | `plan_months(plan) -> u64` | works | number of simulated months (0 if the plan starts at/after life expectancy) |
 | `unsupported_reason(plan) -> Option<str>` / `unsupported_mode(plan) -> Option<str>` | works | why a plan cannot be projected before projecting — now equal: **only historical simulation modes** (both countries are implemented) |
 | `rejection_tag(plan) -> str`, `rejected_projection(plan, why)` | works | the tag and the empty projection used for rejected plans |
@@ -806,6 +808,13 @@ Providers return rates only (never balances or taxes), monthly:
 The trait/function names are the engine owner's decision; watch `planner.engine` for them.
 
 ---
+
+### Demo plans and templates (`planner.core`)
+
+`planner.core.demo_us()`, `planner.core.demo_early_retirement()` (early-retirement template,
+commit `325d810`) and `planner.core.minimal_plan()`; `planner.core.templates()` returns
+`[demo_us(), demo_early_retirement(), minimal_plan()]`. The UI starts from `minimal_plan` and
+**Load demo** loads `demo_us()`.
 
 ## 8. Fixtures and tests
 

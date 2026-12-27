@@ -11,19 +11,19 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[implemented]** = code exists and is covered by passing tests (the test file is named);
 > **[contract]** = the interface/types exist but the behaviour is a stub or placeholder;
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
-> Last review: commit `a20c746` (engine 0.2.0 + Canada M4 dispatch; `us-federal-2026.v1`,
-> `ca-2026.v1`). `blood check` ok; `blood test` → 209 picked: 205 passed, 4 failed (tests still
-> expecting Canada to be rejected — owners updating), 0 skipped.
-> Implemented: `planner.core` (adds `Province` + `Member.province` / `cpp_*` / `oas_*`),
-> `planner.us`, `planner.ca` **wired into the engine** (`packages/engine/country.blood`:
-> US/CA facts + settle, CA withdrawal order, RRIF/RRSP minimums, CPP/OAS benefits, CA limits),
-> `planner.engine` M0 + M1 (tax reserve, fixed/stochastic/Monte Carlo, Philox4x32-10 RNG,
-> `MultiSummary`/`TrialStats`/`YearPercentiles` in `planner.core.result`, settlement notes,
-> `analyze`), `planner.cli`, `planner.ui` + `apps/native` + `apps/web`, QA fixtures + oracles.
-> Not implemented yet: historical return provider (rejected), physical assets, SWR-target
-> retirement trigger, withdrawal-start-age eligibility, multi-member households, worker
-> pool/progress, UI country switch (engine/CLI run Canada; the UI still offers US only) — see
-> §2.6 and `docs/features-status.md`.
+> Last review: commit `1113fc8` (on engine `c1c9299`, US/CA accuracy fixes `81db749`, core
+> `325d810`; `us-federal-2026.v1`, `ca-2026.v1`). `blood check` ok; `blood test` → 221 picked:
+> 217 passed, 4 failed (tests still expecting Canada to be rejected — owners updating), 0
+> skipped.
+> Implemented: `planner.core` (`Province` + `Member.province`/`cpp_*`/`oas_*`, templates
+> `demo_us`/`demo_early_retirement`/`minimal_plan`, YearRow `savings_rate`/`withdrawal_rate`),
+> `planner.us`, `planner.ca` wired into the engine (`country.blood`), `planner.engine` M0 + M1
+> (FixedAge **and SwrTarget** sticky trigger, tax reserve, fixed/stochastic/Monte Carlo,
+> Philox4x32-10 RNG, settlement notes, `analyze`), `planner.cli`, `planner.ui` + `apps/native` +
+> `apps/web`, QA fixtures + oracles.
+> Not implemented yet: historical return provider (rejected), physical assets,
+> withdrawal-start-age eligibility, multi-member households, worker pool/progress, UI country
+> switch / SwrTarget UI field wiring to Canadian fields — see §2.6 and `docs/features-status.md`.
 
 ---
 
@@ -119,12 +119,20 @@ engine owner.)
   is the age at December of that calendar year. `RunContext` carries `start_age`, `end_age` (age
   at `end_abs − 1`) and `retirement_age` = `max(start_age, FixedAge age)` (so an already-retired
   plan reports its current age).
-- **Retirement** begins in the month the primary member's age reaches `strategy = FixedAge { age }`:
-  `retired` flips to true once `age >= age`, and the phase of rows becomes `Retirement` from that
-  year on. `retire_abs = birth_abs + age × 12` (used by the `Retirement` time point and by
-  spending steps).
-- **`SwrTarget { rate }` is not implemented in M0**: the engine falls back to the primary member's
-  `retirement_age` (the `rate` is ignored). (FR-011 P1.)
+- **Retirement is sticky once entered** (commit `c1c9299`):
+  - `FixedAge { age }`: the month the primary member's age reaches `age` (`retire_abs = birth_abs
+    + age × 12`, used by the `Retirement` time point and by spending steps);
+  - `SwrTarget { rate }` (FR-011): the **first month** `swr_trigger` holds — `portfolio × rate ≥
+    annual need`, where `annual need` = the `SpendingSettings` target for that age (Amount mode:
+    `step_amount(age) × cpi`; WithdrawalRate mode: `withdrawal_rate × current portfolio`) +
+    active expense entities annualised (monthly slice × 12; a `OneTime` expense counts its single
+    payment in its month) + 12 × monthly payment of every active debt with balance > 0. Rate ≤ 0
+    never triggers.
+  - On the trigger the engine records the `retired_age` (the age attained in that month) and the
+    retirement-year opening portfolio/CPI. `RunContext.retirement_age` = the actual retirement
+    age for `SwrTarget` — and `end_age + 1` when the trigger was never met (so the run does not
+    count as retired and `analyze.success` is false); for `FixedAge` it is the effective fixed
+    age (`max(start_age, age)`).
 - Only `members[0]` is simulated; `owner` fields are carried but not interpreted (M0).
 
 ### 2.3 Order of operations within one simulated month **[implemented]**
@@ -179,6 +187,10 @@ At the last month of each tax year (after settlement) one `YearRow` is recorded:
 | `taxes` | the settled tax year (`TaxYear`, §10.10) |
 | `shortfall_cents` | spending (and unpaid tax beyond the $1 settlement tolerance) that no income or portfolio could fund this year |
 | `spending_target_cents` | the `SpendingSettings` target accrued in the year (nominal; 0 during accumulation) |
+| `savings_rate` | `contributions_cents / income_cents` (0 when income is 0) — FR-048 |
+| `withdrawal_rate` | `withdrawals_cents / reconstructed opening portfolio` where opening = closing − contributions − growth + withdrawals; 0 when that opening ≤ 0 — FR-048 |
+| `savings_rate` | `contributions_cents / income_cents` (0 when income is 0) — FR-048 |
+| `withdrawal_rate` | `withdrawals_cents / reconstructed opening portfolio` where opening = closing − contributions − growth + withdrawals; 0 when that opening ≤ 0 — FR-048 |
 | `inflation_index` | cumulative CPI factor since the plan start (1.0 at the start year, `(1 + inflation)^years` at each year end) |
 | `stock_return`, `bond_return`, `cash_return`, `inflation` | realised annual rates for the year (compounded from the monthly path) |
 
@@ -233,8 +245,8 @@ True as of commit `db99a8e` (documented in the code):
 - **Roth 401(k) employer money** lands in the same account (no generated pre-tax sub-account).
 - **`withdrawal_start_age` is not enforced** — all accounts are available to the withdrawal order
   at any age (only tax character/penalties depend on age).
-- **`SwrTarget`** falls back to the member's retirement age; **multiple members** and `owner` are
-  not simulated (MFJ is handled only inside `planner.us` by filing status).
+- **`SwrTarget`** is implemented (sticky trigger, §2.2). **Multiple members** and `owner` are not
+  simulated (US MFJ is handled by filing status; CA couple via `MarriedFilingJointly` even split).
 - **Yields**: the plan's `stock_yield` is taxed as qualified dividends on taxable accounts;
   `bond_yield` and cash interest are interest / non-qualified dividends. The balance still grows
   by the full total return and reinvested dividends do not increase `cost_basis_cents`.
@@ -701,9 +713,11 @@ Functions: `taxable_social_security(status, other_agi_cents, social_security_cen
 
 ### 10.3 Net Investment Income Tax (IRC 1411)
 
-`nii = max(0, interest + qualified_dividends + st_net + lt_net)` (net of loss netting, before
-the $3,000 deduction). `niit = 3.8% × min(nii, max(0, AGI − threshold))`, threshold $200,000
-Single/HOH, $250,000 MFJ (not indexed). Drives `TaxYear.niit_cents`.
+`nii = max(0, interest + qualified_dividends + st_net + lt_net)` **net of the capital-loss
+deduction** (accuracy review `81db749`: the $3,000 deduction reduces NII) — e.g. $50,000 NII
+with a $3,000 loss deduction → $47,000 → NIIT 3.8% = $1,786. `niit = 3.8% × min(nii, max(0, AGI
+− threshold))`, threshold $200,000 Single/HOH, $250,000 MFJ (not indexed). Drives
+`TaxYear.niit_cents`.
 
 ### 10.4 Payroll taxes (FICA; IRC 3101)
 
@@ -873,8 +887,8 @@ threshold scaled) are documented at each function; non-positive `inflation_index
 
 - **Federal tax**: brackets 14% to $58,523; 20.5% to $117,045; 26% to $181,440; 29% to $258,482;
   33% above. Enhanced basic personal amount $16,452 max / $14,829 min as a 14% non-refundable
-  credit, phased out between $181,440 and $258,482 (the phase-out interpolation is flagged TODO
-  in the code: verify against CRA TD1-WS 2026).
+  credit, phased out between $181,440 and $258,482 (phase-out formula verified via CRA T4127 in
+  accuracy review `81db749`).
 - **Provincial / territorial tax** for all 13 jurisdictions: brackets (Quebec 14% to $54,345; 19%
   to $108,680; 24% to $132,245; 25.75% above), BPAs and credits from CRA T4032 Section A (Jan
   2026, with the July 2026 revisions: BC lowest rate 5.60% and tax reduction $690 max, phased out
@@ -885,8 +899,10 @@ threshold scaled) are documented at each function; non-positive `inflation_index
   reduction = lesser of provincial tax and (2 × $300 − provincial tax, floored at 0); **Quebec**
   federal abatement 16.5% of federal tax payable (ITA s.120(2)) — `provincial_tax`,
   `ontario_surtax_cents`, `ontario_health_premium_cents`, `provincial_brackets` helpers.
-  *Flagged TODO in the code:* Manitoba 2026 bracket discrepancy (CRA 2026 rates page 47,564 /
-  101,200 vs T4032 Jan 2026 47,000 / 100,000; BPA 15,780 from T4032).
+  Manitoba (accuracy review `81db749`) follows **CRA T4127** (122nd ed., Jan 2026): brackets
+  47,000 / 100,000 and the BPAMB formula ($15,780 for net income ≤ $200,000, reduced above);
+  BPAF/BPAMB/BPAYT formulas are cross-checked against T4032 Section A. (One TODO remains in the
+  code: confirm Manitoba with the T1 2026.)
 - **Capital gains inclusion at 50%**, stacked on ordinary income; net capital losses carry
   forward and offset capital gains only (ITA s.111(1)(b)) — there is no $3,000 deduction against
   ordinary income in Canada.
@@ -924,8 +940,8 @@ amount, age amount, pension income credit, disability, medical expenses, dividen
 dividend tax credits are **not** modelled (dividends are treated as ordinary income); eligible
 pension income splitting, Quebec's own tax reduction/abatement details beyond brackets + BPA and
 territorial cost-of-living items are not modelled. Ontario's health premium is included in
-provincial tax. Two items are flagged TODO in the code: the enhanced-BPA phase-out interpolation
-(verify against TD1-WS 2026) and the Manitoba 2026 bracket discrepancy noted above.
+provincial tax. Accuracy review `81db749`: federal BPAF verified via T4127; Manitoba brackets
+47,000 / 100,000 per T4127 (one TODO left: confirm with T1 2026).
 
 ### 11.2 Engine-side Canadian behaviour **[implemented — `a20c746`]**
 

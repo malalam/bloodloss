@@ -180,26 +180,26 @@ browser (Wasm); light/dark theme.
 |---|---|
 | Plan model, JSON encode/decode, validation, demo plans, formatting | **Works** — 7 tests in `packages/core` |
 | US federal 2026 tax rules (brackets, standard deduction, LTCG stacking, NIIT, Social Security, capital losses, FICA, flat state placeholder, RMDs, contribution limits, early penalties) | **Works** — 30 tests in `packages/us` |
-| Projection engine 0.2.0 — tax reserve pays the year's tax first, fixed/stochastic/Monte Carlo, RNG, settlement notes, metrics | **Works** — `engine_tests.blood` + `mc_tests.blood` (incl. Philox raw-word vectors); physical assets, SWR-target trigger, withdrawal-start-age enforcement and multi-member not implemented |
+| Projection engine 0.2.0 — US + Canada, tax reserve pays the year's tax first, FixedAge + sticky SwrTarget trigger, savings/withdrawal rates, fixed/stochastic/Monte Carlo, RNG, settlement notes, metrics | **Works** — `engine_tests.blood` + `mc_tests.blood` (incl. Philox raw-word vectors and 8 Canada tests); physical assets, withdrawal-start-age enforcement and multi-member not implemented |
 | CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`, `mc`) | **Works** — `packages/cli` tests; `mc` prints the Monte Carlo summary or `--json` |
 | UI: screens, native app, browser build | **On `main`** — Fixed / Stochastic / Monte Carlo modes, MC cards + fan chart + yearly bands table, tax settlement notes, Monte Carlo all-simulations table (sortable) + trial drill-down, Plan check, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
 | QA fixtures + invariants | **On `main`** — 10 fixtures + US SS oracles (`ss-taxation`) + Canada rule oracles (`ca-tax`) + invariants (`docs/qa/feature-status.md` at `358ebce`: 201 passed, qa 33, ui 28), all green |
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Works in `planner.ca` and in the engine** (`a20c746`: CA facts/settle, FR-072 order, RRIF/RRSP minimums, CPP/OAS, limits; `rules_id` `ca-2026.v1`); UI still offers US only |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`a20c746`) | `blood check` ok; `blood test`: 209 picked, 205 passed, **4 failed** (CLI/QA/UI tests still expecting Canada to be rejected — owners updating), 0 skipped |
+| `blood check` / `blood test` (`1113fc8`) | `blood check` ok; `blood test`: 221 picked, 217 passed, **4 failed** (CLI/QA/UI tests still expecting Canada to be rejected — owners updating), 0 skipped |
 
 ## Known limitations
 
 - **Not a finished product.** Expect changes; `docs/features-status.md` says exactly what works
   and what is verified. The M0 engine handles US fixed-return projections only.
-- **Engine scope (0.2.0)**: fixed and stochastic/Monte Carlo (engine only — the CLI `mc` command
-  and UI charts are not wired yet); historical backtests are rejected visibly (no licensed
+- **Engine scope (0.2.0)**: US and Canada; fixed, single stochastic and Monte Carlo; FixedAge
+  and sticky SwrTarget triggers; historical backtests are rejected visibly (no licensed
   dataset); physical assets are not simulated; debts capitalise monthly interest for both simple
-  and compound types; `withdrawal_start_age` is not enforced; `SwrTarget` falls back to the
-  member's retirement age; only the first household member is simulated; employer match tiers
-  are percent points (6.0 = 6%); stochastic volatility/correlation are fixed constants (stock
-  0.17, bond 0.06, inflation 0.015; corr +0.10/−0.10/+0.20); Canada plans are rejected until M4.
+  and compound types; `withdrawal_start_age` is not enforced; only the first household member is
+  simulated; employer match tiers are percent points (6.0 = 6%); stochastic
+  volatility/correlation are fixed constants (stock 0.17, bond 0.06, inflation 0.015; corr
+  +0.10/−0.10/+0.20); the UI still offers US only.
 - **US federal + Canada 2026** in the engine and CLI (US state taxes are a flat placeholder
   rate; Canada: basic personal credits only — no CPP/EI credits, dividend tax credit, pension
   splitting). The UI still offers the US only. ACA, IRMAA, itemized deductions and further
