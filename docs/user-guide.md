@@ -8,12 +8,27 @@ Wasm) are on `main`; `blood check` passes; `blood test` → 229 picked, 228 pass
 (UI headless test still using a Canada plan as its "rejected" example — thing3 updating),
 0 skipped.
 
-**Visual pass (`44827be`)** — the app now uses a **violet** palette (dark accent `#8B5CF6` /
-`#A78BFA`; light `#6D28D9` / `#5B21B6`, AA-contrast accent ink and button roles), its own violet
-widgets instead of the default kit painting, a **macOS title-bar safe inset** (native macOS
-reserves a top strip and left inset for the traffic lights; the web build uses zero insets),
-zebra-striped, right-aligned tables, violet chart series and refined cards/radii/typography.
-A fuller screen-by-screen pass follows thing3's before/after notes. Labels and behaviour below are taken
+**Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
+and flows below are unchanged; the look is:
+
+- **Colours — violet primary.** Dark theme: accent `#8B5CF6` (hover `#A78BFA`, button fill
+  `#7C3AED`, accent text / active tabs `#C4B5FD`), page background `#14121F`, cards `#1E1B2E`,
+  nested cards/fields `#262238`. Light theme: accent `#6D28D9` (hover `#5B21B6`), tint `#F5F3FF`,
+  background `#FAF9FF`, white cards. Status colours: ok green (`#4ADE80` dark / `#15803D`
+  light), warn amber (`#FBBF24` / `#B45309`), danger red (`#F87171` / `#DC2626`). Charts: violet
+  total/primary, categorical teal / amber / blue / pink / green series.
+- **Layout**: 8 pt spacing scale; cards 12 pt radius, 16 pt padding; nested cards 10 pt radius,
+  12 pt padding; page title 19 pt semibold, section titles 15.5 pt semibold under violet
+  chevrons, metric values 26 pt bold; inputs soft-filled with a 1 pt hairline and 8 pt radius;
+  pill tab strips on a soft track (active tab violet tint + violet text); buttons — Primary =
+  violet fill, Secondary = soft surface, Ghost = text only, danger ("Remove") = quiet red text;
+  Plan form sections are a header plus cards; tables are zebra-striped with right-aligned
+  numbers; warning / plan-check callouts are tinted rather than bordered; dropdown selects
+  expand inline (not as an overlay).
+- **Title bar**: the native macOS app reserves a **36 pt top strip and 78 pt left inset** for
+  the traffic lights (the top bar sits below/right of them); the browser build has the compact
+  top bar (inset 0). All drawing is shared — the inset is just data passed by `apps/native`.
+- The UI headless suite has 29 tests (including an inset test). Labels and behaviour below are taken
 from `packages/ui/{draw_root,draw_plan,draw_results,apply,state,store,widgets,enums}.blood`,
 `apps/native/{main,store}.blood` and `apps/web/`. The screens project with
 `planner.engine.project_fixed`, take headline numbers from `planner.engine.analyze` and the check

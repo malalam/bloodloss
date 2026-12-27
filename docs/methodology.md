@@ -764,11 +764,12 @@ Functions: `taxable_social_security(status, other_agi_cents, social_security_cen
 
 ### 10.3 Net Investment Income Tax (IRC 1411)
 
-`nii = max(0, interest + qualified_dividends + st_net + lt_net)` **net of the capital-loss
-deduction** (accuracy review `81db749`: the $3,000 deduction reduces NII) — e.g. $50,000 NII
-with a $3,000 loss deduction → $47,000 → NIIT 3.8% = $1,786. `niit = 3.8% × min(nii, max(0, AGI
-− threshold))`, threshold $200,000 Single/HOH, $250,000 MFJ (not indexed). Drives
-`TaxYear.niit_cents`.
+`nii = max(0, interest + non-qualified dividends + qualified dividends + net capital gain/loss
+AFTER the $3,000 capital-loss deduction)` — Form 8960 line 5a enters Form 1040 line 7, floored
+at 0 (accuracy review `81db749`: the $3,000 deduction reduces NII; this only matters when NII,
+not the MAGI excess, is the binding lesser amount) — e.g. $50,000 NII with a $3,000 loss
+deduction → $47,000 → NIIT 3.8% = $1,786. `niit = 3.8% × min(nii, max(0, AGI − threshold))`,
+threshold $200,000 Single/HOH, $250,000 MFJ (not indexed). Drives `TaxYear.niit_cents`.
 
 ### 10.4 Payroll taxes (FICA; IRC 3101)
 
@@ -938,8 +939,17 @@ threshold scaled) are documented at each function; non-positive `inflation_index
 
 - **Federal tax**: brackets 14% to $58,523; 20.5% to $117,045; 26% to $181,440; 29% to $258,482;
   33% above. Enhanced basic personal amount $16,452 max / $14,829 min as a 14% non-refundable
-  credit, phased out between $181,440 and $258,482 (phase-out formula verified via CRA T4127 in
-  accuracy review `81db749`).
+  credit, phased out between $181,440 and $258,482: **CRA T4127 (Jan 2026) BPAF formula**
+  `16,452 − (NI − 181,440) × 1,623 / 77,042` for `181,440 < NI < 258,482` (rounded to cents),
+  $14,829 at NI ≥ $258,482 — verified in accuracy review `81db749` (TODO removed). Further
+  citations: T4127 122nd ed. Table 8.1 (all 12 non-Quebec bracket sets) and Table 8.2 (BPAs, ON
+  surtax thresholds 5,818/7,446 at 20%/36%, ON reduction $300, QC abatement 0.165), Ontario
+  formulas V1 surtax / V2 health premium / S reduction = lesser of (T4+V1) and
+  `2 × ($300 + Y) − (T4+V1)` with Y = 0 (health premium is not reduced by S), 123rd ed. Option 2
+  BC reduction ($690, phased out at 3.56% over $25,570, nil at $44,952) and the 2026 revisions
+  (BC 5.60%, NL BPA $13,094, PE 6th bracket $200,000 at 20%). CPP −0.6%/+0.7% per month
+  (36%/42% caps), OAS +0.6%/month to 70 (36% at 70) and +10% from the month after 75, and the
+  SSA 2026 wage base $184,500 were re-verified on canada.ca / SSA.
 - **Provincial / territorial tax** for all 13 jurisdictions: brackets (Quebec 14% to $54,345; 19%
   to $108,680; 24% to $132,245; 25.75% above), BPAs and credits from CRA T4032 Section A (Jan
   2026, with the July 2026 revisions: BC lowest rate 5.60% and tax reduction $690 max, phased out
@@ -950,10 +960,13 @@ threshold scaled) are documented at each function; non-positive `inflation_index
   reduction = lesser of provincial tax and (2 × $300 − provincial tax, floored at 0); **Quebec**
   federal abatement 16.5% of federal tax payable (ITA s.120(2)) — `provincial_tax`,
   `ontario_surtax_cents`, `ontario_health_premium_cents`, `provincial_brackets` helpers.
-  Manitoba (accuracy review `81db749`) follows **CRA T4127** (122nd ed., Jan 2026): brackets
-  47,000 / 100,000 and the BPAMB formula ($15,780 for net income ≤ $200,000, reduced above);
-  BPAF/BPAMB/BPAYT formulas are cross-checked against T4032 Section A. (One TODO remains in the
-  code: confirm Manitoba with the T1 2026.)
+  Manitoba (accuracy review `81db749`) follows **CRA T4127** 122nd ed. (Jan 1 2026) and 123rd
+  ed. (July 1 2026) Table 8.1 + T4032MB Jan 2026: brackets **47,000 / 100,000** (10.8% / 12.75% /
+  17.4%, not indexed; CRA's "Current year tax rates (2026)" page lists 47,564/101,200 — a
+  conflicting CRA source, flagged TODO in code, T4127 followed). Manitoba's BPA (BPAMB) is
+  **not flat**: $15,780 up to net income $200,000, then reduced by `(NI − 200,000) ×
+  (15,780 / 200,000)` to 0 at $400,000 (`planner.ca.manitoba_bpa_cents`; `provincial_bpa_cents`
+  applies it). (One TODO remains in the code: confirm Manitoba with the T1 2026.)
 - **Capital gains inclusion at 50%**, stacked on ordinary income; net capital losses carry
   forward and offset capital gains only (ITA s.111(1)(b)) — there is no $3,000 deduction against
   ordinary income in Canada.
@@ -1010,11 +1023,14 @@ provincial tax. Accuracy review `81db749`: federal BPAF verified via T4127; Mani
   previous settled year's net income; `None` in the first simulated year → planner.ca falls back
   to the current year's net income), `inflation_index = (1 + inflation)^(year − 2026)`.
 - **Settlement** (`settle_tax` → `planner.ca.settle`, normalised to `TaxOutcome`): gross →
-  `gross_income_cents`; AGI field = **net income** (T1 line 236); federal tax; provincial tax
-  (incl. Ontario surtax/health premium) → `state_tax_cents`; **no** capital-gains-tax/NIIT/payroll/
-  penalty/Social-Security-taxable fields (0); total, effective and marginal rate from
-  `planner.ca`; `net_income_cents` stored as next year's prior-year income for the OAS recovery
-  test; capital-loss carryover out is fed back next year (losses offset gains only, §11.1).
+  `gross_income_cents`; `agi_cents` = **net income** (T1 line 236); `federal_tax_cents` =
+  federal tax after the BPA credit and the Quebec abatement; `state_tax_cents` =
+  provincial/territorial tax (incl. Ontario surtax + health premium); **total = federal +
+  provincial + OAS recovery tax**; payroll, capital-gains-tax, NIIT, penalties and
+  Social-Security-taxable fields are 0; effective and marginal rate from `planner.ca`;
+  `net_income_cents` is stored as next year's prior-year income for the OAS recovery test (year 1
+  falls back to the current year inside `planner.ca`); capital-loss carryover out is fed back
+  next year (losses offset gains only, §11.1).
 - **Withdrawal order**: §8.1 (bracket fill to the top of the first federal bracket — 14% — via
   `planner.ca.federal_bracket_rate(taxable)`, never more than the need → TFSA → non-registered
   and cash → remaining registered → anything left); no early-withdrawal penalties anywhere.
