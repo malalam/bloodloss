@@ -1,0 +1,956 @@
+/// State transitions: `apply(state, msg)` is the single update function behind both the native
+/// `on` and the web `web_on`. Form edits go through `Set(key, text)` / `Toggle(key)`; the key
+/// names a field path such as "account.0.balance" or "market.inflation".
+namespace planner.ui
+
+/// The update function. Applies one message to `s` (recomputing the projection when the plan
+/// may have changed).
+pub fn apply(mut s: State, move msg: Msg) {
+    match move msg {
+        .Set(key, value) => set_field(mut s, key, value)
+        .Toggle(key) => toggle_field(mut s, key)
+        .SelectToggle(key) => {
+            if s.open_sel == key { s.open_sel = "" } else { s.open_sel = key }
+        }
+        .Tab(t) => s.tab = t
+        .Theme => s.dark = !s.dark
+        .ToggleSection(ix) => section_toggle(mut s, ix)
+        .AddAccount => add_account(mut s)
+        .DelAccount(i) => del_account(mut s, i)
+        .AddIncome => add_income(mut s)
+        .DelIncome(i) => del_income(mut s, i)
+        .AddExpense => add_expense(mut s)
+        .DelExpense(i) => del_expense(mut s, i)
+        .AddDebt => add_debt(mut s)
+        .DelDebt(i) => del_debt(mut s, i)
+        .AddAsset => add_asset(mut s)
+        .DelAsset(i) => del_asset(mut s, i)
+        .AddRule => add_rule(mut s)
+        .DelRule(i) => del_rule(mut s, i)
+        .AddStep => add_step(mut s)
+        .DelStep(i) => del_step(mut s, i)
+        .AddMember => add_member(mut s)
+        .DelMember(i) => del_member(mut s, i)
+        .LoadDemo => {
+            replace_plan(mut s, demo_plan())
+            s.status = "Loaded the demo plan"
+        }
+        .Reset => {
+            let p = planner.core.Plan {}
+            p.name = "My plan"
+            p.members = [planner.core.Member { birth_year: 1986, retirement_age: 65, life_expectancy: 90 }]
+            replace_plan(mut s, move p)
+            s.status = "Started a new plan"
+        }
+        .Save => s.status = "Saving is available in the desktop app"
+        .Load => s.status = "Loading is available in the desktop app"
+    }
+}
+
+/// Native `on` for `ui.app.run`: applies the message and discards commands.
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let _ = cmds.len()
+    apply(mut s, move msg)
+}
+
+/// Web `on` for `ui.web.Surface`: applies the message and returns the commands unchanged.
+pub fn web_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    apply(mut s, move msg)
+    move cmds
+}
+
+fn drop_feedback(mut s: State) {
+    s.drafts.clear()
+    s.errors.clear()
+    s.open_sel = ""
+}
+
+// ---- validation helpers ---------------------------------------------------------------
+
+fn money_or_err(mut s: State, key: str, text: str, min_cents: i64) -> Option<i64> {
+    let .Some(c) = planner.core.parse_dollars(text) else {
+        put_error(mut s, key, "Enter a dollar amount, e.g. 25000 or 25k")
+        return .None
+    }
+    if c < min_cents {
+        put_error(mut s, key, if min_cents == 0 { "Must be zero or more" } else { "Amount is too small" })
+        return .None
+    }
+    clear_error(mut s, key)
+    .Some(c)
+}
+
+/// Optional money: empty text clears the option.
+fn opt_money_or_err(mut s: State, key: str, text: str) -> Option<Option<i64>> {
+    if text.trim().is_empty() {
+        clear_error(mut s, key)
+        return .Some(.None)
+    }
+    let .Some(c) = planner.core.parse_dollars(text) else {
+        put_error(mut s, key, "Enter a dollar amount, or leave blank")
+        return .None
+    }
+    if c < 0 {
+        put_error(mut s, key, "Must be zero or more, or blank")
+        return .None
+    }
+    clear_error(mut s, key)
+    .Some(.Some(c))
+}
+
+/// Percentage text -> rate decimal. Bounds are in percent units (4.5 means 4.5%).
+fn rate_or_err(mut s: State, key: str, text: str, lo_pct: f64, hi_pct: f64) -> Option<f64> {
+    let .Some(r) = parse_pct(text) else {
+        put_error(mut s, key, "Enter a percentage, e.g. 4.5")
+        return .None
+    }
+    let p = r * 100.0
+    if p < lo_pct || p > hi_pct {
+        put_error(mut s, key, "Enter a percentage between ${lo_pct} and ${hi_pct}")
+        return .None
+    }
+    clear_error(mut s, key)
+    .Some(r)
+}
+
+fn opt_rate_or_err(mut s: State, key: str, text: str, lo_pct: f64, hi_pct: f64) -> Option<Option<f64>> {
+    if text.trim().is_empty() {
+        clear_error(mut s, key)
+        return .Some(.None)
+    }
+    let .Some(r) = rate_or_err(mut s, key, text, lo_pct, hi_pct) else { return .None }
+    .Some(.Some(r))
+}
+
+fn int_or_err(mut s: State, key: str, text: str, lo: i64, hi: i64) -> Option<i64> {
+    let .Some(n) = parse_int(text) else {
+        put_error(mut s, key, "Enter a whole number")
+        return .None
+    }
+    if n < lo || n > hi {
+        put_error(mut s, key, "Enter a number between ${lo} and ${hi}")
+        return .None
+    }
+    clear_error(mut s, key)
+    .Some(n)
+}
+
+fn opt_int_or_err(mut s: State, key: str, text: str, lo: i64, hi: i64) -> Option<Option<i64>> {
+    if text.trim().is_empty() {
+        clear_error(mut s, key)
+        return .Some(.None)
+    }
+    let .Some(n) = int_or_err(mut s, key, text, lo, hi) else { return .None }
+    .Some(.Some(n))
+}
+
+fn timepoint_or_err(mut s: State, key: str, text: str) -> Option<planner.core.TimePoint> {
+    let .Some(tp) = parse_timepoint(text) else {
+        put_error(mut s, key, "Use Start, Retirement, LifeExpectancy, \"Age 65\" or \"Date 2030-01\"")
+        return .None
+    }
+    clear_error(mut s, key)
+    .Some(tp)
+}
+
+fn opt_timepoint_or_err(mut s: State, key: str, text: str) -> Option<Option<planner.core.TimePoint>> {
+    if text.trim().is_empty() {
+        clear_error(mut s, key)
+        return .Some(.None)
+    }
+    let .Some(tp) = timepoint_or_err(mut s, key, text) else { return .None }
+    .Some(.Some(tp))
+}
+
+fn enum_ix(mut s: State, key: str, text: str, count: u64) -> Option<u64> {
+    let .Some(ix) = parse_uint(text) else {
+        put_error(mut s, key, "Pick one of the listed options")
+        return .None
+    }
+    if ix >= count {
+        put_error(mut s, key, "Pick one of the listed options")
+        return .None
+    }
+    clear_error(mut s, key)
+    .Some(ix)
+}
+
+// ---- field dispatch ---------------------------------------------------------------------
+
+fn set_field(mut s: State, key: str, value: str) {
+    put_draft(mut s, key, value)
+    clear_error(mut s, key)
+    s.open_sel = ""
+    let parts = key.split(".")
+    let family = parts[0].clone()
+    match family {
+        "plan" => apply_plan(mut s, key, parts, value)
+        "spend" => apply_spend(mut s, key, parts, value)
+        "step" => apply_step(mut s, key, parts, value)
+        "market" => apply_market(mut s, key, parts, value)
+        "tax" => apply_tax(mut s, key, parts, value)
+        "sim" => apply_sim(mut s, key, parts, value)
+        "member" => apply_member(mut s, key, parts, value)
+        "account" => apply_account(mut s, key, parts, value)
+        "income" => apply_income(mut s, key, parts, value)
+        "expense" => apply_expense(mut s, key, parts, value)
+        "debt" => apply_debt(mut s, key, parts, value)
+        "asset" => apply_asset(mut s, key, parts, value)
+        "rule" => apply_rule(mut s, key, parts, value)
+        _ => {}
+    }
+    recompute(mut s)
+}
+
+fn toggle_field(mut s: State, key: str) {
+    let parts = key.split(".")
+    let family = parts[0].clone()
+    let ix: u64 = if parts.len() > 2u64 { (parse_uint(parts[1]) ?? std.u64.MAX) } else { 0u64 }
+    match family {
+        "account" => {
+            if ix < s.plan.accounts.len() { s.plan.accounts[ix].disabled = !s.plan.accounts[ix].disabled }
+        }
+        "income" => {
+            if ix < s.plan.incomes.len() {
+                if parts[2] == "inflation" { s.plan.incomes[ix].inflation_adjusted = !s.plan.incomes[ix].inflation_adjusted }
+                else { s.plan.incomes[ix].disabled = !s.plan.incomes[ix].disabled }
+            }
+        }
+        "expense" => {
+            if ix < s.plan.expenses.len() {
+                if parts[2] == "inflation" { s.plan.expenses[ix].inflation_adjusted = !s.plan.expenses[ix].inflation_adjusted }
+                else { s.plan.expenses[ix].disabled = !s.plan.expenses[ix].disabled }
+            }
+        }
+        "debt" => {
+            if ix < s.plan.debts.len() { s.plan.debts[ix].disabled = !s.plan.debts[ix].disabled }
+        }
+        "asset" => {
+            if ix < s.plan.physical_assets.len() { s.plan.physical_assets[ix].disabled = !s.plan.physical_assets[ix].disabled }
+        }
+        "rule" => {
+            if ix < s.plan.contribution_rules.len() {
+                if parts[2] == "employer" {
+                    match s.plan.contribution_rules[ix].employer {
+                        .Some(_) => s.plan.contribution_rules[ix].employer = .None
+                        .None => s.plan.contribution_rules[ix].employer = .Some(planner.core.EmployerFormula {})
+                    }
+                } else {
+                    s.plan.contribution_rules[ix].disabled = !s.plan.contribution_rules[ix].disabled
+                }
+            }
+        }
+        _ => {}
+    }
+    recompute(mut s)
+}
+
+// ---- global settings --------------------------------------------------------------------
+
+fn apply_plan(mut s: State, key: str, parts: Vec<str>, text: str) {
+    let field = parts[1].clone()
+    match field {
+        "name" => { s.plan.name = text.clone(); clear_error(mut s, key) }
+        "country" => match enum_ix(mut s, key, text, 2u64) {
+            .Some(ix) => match country_at(ix) { .Some(c) => s.plan.country = c, .None => {} }
+            .None => {}
+        }
+        "start_year" => match int_or_err(mut s, key, text, 1900, 2200) {
+            .Some(y) => s.plan.start_year = y.to_i32()
+            .None => {}
+        }
+        "start_month" => match int_or_err(mut s, key, text, 1, 12) {
+            .Some(m) => s.plan.start_month = m.to_u8()
+            .None => {}
+        }
+        "strategy" => match enum_ix(mut s, key, text, 2u64) {
+            .Some(ix) => s.plan.strategy = match ix {
+                0u64 => .FixedAge { age: match s.plan.strategy { .FixedAge { age } => age, _ => 65 } }
+                _ => .SwrTarget { rate: match s.plan.strategy { .SwrTarget { rate } => rate, _ => 0.04 } }
+            }
+            .None => {}
+        }
+        "strategy_age" => match int_or_err(mut s, key, text, 30, 110) {
+            .Some(a) => s.plan.strategy = .FixedAge { age: a.to_u8() }
+            .None => {}
+        }
+        "strategy_rate" => match rate_or_err(mut s, key, text, 0.0, 30.0) {
+            .Some(r) => s.plan.strategy = .SwrTarget { rate: r }
+            .None => {}
+        }
+        "leftover" => match enum_ix(mut s, key, text, 2u64) {
+            .Some(ix) => s.plan.leftover = match ix { 0u64 => .Spend, _ => .Save }
+            .None => {}
+        }
+        _ => {}
+    }
+}
+
+fn apply_spend(mut s: State, key: str, parts: Vec<str>, text: str) {
+    let field = parts[1].clone()
+    match field {
+        "mode" => match enum_ix(mut s, key, text, 2u64) {
+            .Some(ix) => s.plan.spending.mode = match ix { 0u64 => .WithdrawalRate, _ => .Amount }
+            .None => {}
+        }
+        "rate" => match rate_or_err(mut s, key, text, 0.0, 25.0) {
+            .Some(r) => s.plan.spending.withdrawal_rate = r
+            .None => {}
+        }
+        "annual" => match money_or_err(mut s, key, text, 0) {
+            .Some(c) => s.plan.spending.annual_cents = c
+            .None => {}
+        }
+        _ => {}
+    }
+}
+
+fn apply_step(mut s: State, key: str, parts: Vec<str>, text: str) {
+    let ix = (parse_uint(parts[1]) ?? std.u64.MAX)
+    if ix >= s.plan.spending.steps.len() { return }
+    let field = parts[2].clone()
+    match field {
+        "age" => match int_or_err(mut s, key, text, 0, 120) {
+            .Some(a) => s.plan.spending.steps[ix].from_age = a.to_u8()
+            .None => {}
+        }
+        "amount" => match money_or_err(mut s, key, text, 0) {
+            .Some(c) => s.plan.spending.steps[ix].annual_cents = c
+            .None => {}
+        }
+        _ => {}
+    }
+}
+
+fn apply_market(mut s: State, key: str, parts: Vec<str>, text: str) {
+    let field = parts[1].clone()
+    match field {
+        "stock_return" => match rate_or_err(mut s, key, text, -20.0, 40.0) { .Some(r) => s.plan.market.stock_return = r, .None => {} }
+        "stock_yield" => match rate_or_err(mut s, key, text, 0.0, 20.0) { .Some(r) => s.plan.market.stock_yield = r, .None => {} }
+        "bond_return" => match rate_or_err(mut s, key, text, -20.0, 40.0) { .Some(r) => s.plan.market.bond_return = r, .None => {} }
+        "bond_yield" => match rate_or_err(mut s, key, text, 0.0, 20.0) { .Some(r) => s.plan.market.bond_yield = r, .None => {} }
+        "cash_return" => match rate_or_err(mut s, key, text, -20.0, 40.0) { .Some(r) => s.plan.market.cash_return = r, .None => {} }
+        "inflation" => match rate_or_err(mut s, key, text, -10.0, 20.0) { .Some(r) => s.plan.market.inflation = r, .None => {} }
+        _ => {}
+    }
+}
+
+fn apply_tax(mut s: State, key: str, parts: Vec<str>, text: str) {
+    let field = parts[1].clone()
+    match field {
+        "filing" => match enum_ix(mut s, key, text, 3u64) {
+            .Some(ix) => match filing_at(ix) { .Some(f) => s.plan.tax.filing_status = f, .None => {} }
+            .None => {}
+        }
+        "state_rate" => match rate_or_err(mut s, key, text, 0.0, 20.0) {
+            .Some(r) => s.plan.tax.state_tax_rate = r
+            .None => {}
+        }
+        _ => {}
+    }
+}
+
+fn apply_sim(mut s: State, key: str, parts: Vec<str>, text: str) {
+    let field = parts[1].clone()
+    match field {
+        "mode" => match enum_ix(mut s, key, text, 5u64) {
+            .Some(ix) => match sim_mode_at(ix) { .Some(m) => s.plan.simulation.mode = m, .None => {} }
+            .None => {}
+        }
+        "seed" => match parse_uint(text) {
+            .Some(n) => { s.plan.simulation.seed = n; clear_error(mut s, key) }
+            .None => put_error(mut s, key, "Enter a whole number")
+        }
+        "sims" => match int_or_err(mut s, key, text, 1, 100_000) {
+            .Some(n) => s.plan.simulation.sims = n.to_u32()
+            .None => {}
+        }
+        "hist_start" => match opt_int_or_err(mut s, key, text, 1900, 2200) {
+            .Some(.Some(y)) => s.plan.simulation.historical_start_year = .Some(y.to_i32())
+            .Some(.None) => s.plan.simulation.historical_start_year = .None
+            .None => {}
+        }
+        "hist_retire" => match opt_int_or_err(mut s, key, text, 1900, 2200) {
+            .Some(.Some(y)) => s.plan.simulation.historical_retirement_year = .Some(y.to_i32())
+            .Some(.None) => s.plan.simulation.historical_retirement_year = .None
+            .None => {}
+        }
+        _ => {}
+    }
+}
+
+fn apply_member(mut s: State, key: str, parts: Vec<str>, text: str) {
+    let ix = (parse_uint(parts[1]) ?? std.u64.MAX)
+    if ix >= s.plan.members.len() { return }
+    let field = parts[2].clone()
+    match field {
+        "name" => { s.plan.members[ix].name = text.clone(); clear_error(mut s, key) }
+        "birth_year" => match int_or_err(mut s, key, text, 1900, 2200) {
+            .Some(y) => s.plan.members[ix].birth_year = y.to_i32()
+            .None => {}
+        }
+        "birth_month" => match int_or_err(mut s, key, text, 1, 12) {
+            .Some(m) => s.plan.members[ix].birth_month = m.to_u8()
+            .None => {}
+        }
+        "retirement_age" => match int_or_err(mut s, key, text, 30, 110) {
+            .Some(a) => s.plan.members[ix].retirement_age = a.to_u8()
+            .None => {}
+        }
+        "life_expectancy" => match int_or_err(mut s, key, text, 40, 130) {
+            .Some(a) => s.plan.members[ix].life_expectancy = a.to_u8()
+            .None => {}
+        }
+        "salary" => match money_or_err(mut s, key, text, 0) {
+            .Some(c) => s.plan.members[ix].salary_cents = c
+            .None => {}
+        }
+        "growth" => match rate_or_err(mut s, key, text, -10.0, 20.0) {
+            .Some(r) => s.plan.members[ix].salary_growth_rate = r
+            .None => {}
+        }
+        _ => {}
+    }
+}
+
+fn apply_account(mut s: State, key: str, parts: Vec<str>, text: str) {
+    let ix = (parse_uint(parts[1]) ?? std.u64.MAX)
+    if ix >= s.plan.accounts.len() { return }
+    let field = parts[2].clone()
+    match field {
+        "name" => { s.plan.accounts[ix].name = text.clone(); clear_error(mut s, key) }
+        "kind" => match enum_ix(mut s, key, text, 17u64) {
+            .Some(v) => match account_kind_at(v) { .Some(k) => s.plan.accounts[ix].kind = k, .None => {} }
+            .None => {}
+        }
+        "balance" => match money_or_err(mut s, key, text, 0) {
+            .Some(c) => s.plan.accounts[ix].balance_cents = c
+            .None => {}
+        }
+        "bonds" => match rate_or_err(mut s, key, text, 0.0, 100.0) {
+            .Some(r) => s.plan.accounts[ix].percent_bonds = r * 100.0
+            .None => {}
+        }
+        "cost_basis" => match opt_money_or_err(mut s, key, text) {
+            .Some(v) => s.plan.accounts[ix].cost_basis_cents = v
+            .None => {}
+        }
+        "contrib_basis" => match opt_money_or_err(mut s, key, text) {
+            .Some(v) => s.plan.accounts[ix].contribution_basis_cents = v
+            .None => {}
+        }
+        "withdraw_age" => match opt_int_or_err(mut s, key, text, 0, 120) {
+            .Some(.Some(a)) => s.plan.accounts[ix].withdrawal_start_age = .Some(a.to_u8())
+            .Some(.None) => s.plan.accounts[ix].withdrawal_start_age = .None
+            .None => {}
+        }
+        "return" => match opt_rate_or_err(mut s, key, text, -20.0, 40.0) {
+            .Some(v) => s.plan.accounts[ix].expected_return = v
+            .None => {}
+        }
+        "owner" => match int_or_err(mut s, key, text, 0, 3) {
+            .Some(v) => s.plan.accounts[ix].owner = v.to_u8()
+            .None => {}
+        }
+        _ => {}
+    }
+}
+
+fn apply_income(mut s: State, key: str, parts: Vec<str>, text: str) {
+    let ix = (parse_uint(parts[1]) ?? std.u64.MAX)
+    if ix >= s.plan.incomes.len() { return }
+    let field = parts[2].clone()
+    match field {
+        "name" => { s.plan.incomes[ix].name = text.clone(); clear_error(mut s, key) }
+        "kind" => match enum_ix(mut s, key, text, 8u64) {
+            .Some(v) => match income_kind_at(v) { .Some(k) => s.plan.incomes[ix].kind = k, .None => {} }
+            .None => {}
+        }
+        "amount" => match money_or_err(mut s, key, text, 0) {
+            .Some(c) => s.plan.incomes[ix].amount_cents = c
+            .None => {}
+        }
+        "freq" => match enum_ix(mut s, key, text, 6u64) {
+            .Some(v) => match frequency_at(v) { .Some(f) => s.plan.incomes[ix].frequency = f, .None => {} }
+            .None => {}
+        }
+        "start" => match timepoint_or_err(mut s, key, text) {
+            .Some(tp) => s.plan.incomes[ix].start = tp
+            .None => {}
+        }
+        "end" => match opt_timepoint_or_err(mut s, key, text) {
+            .Some(v) => s.plan.incomes[ix].end = v
+            .None => {}
+        }
+        "growth" => match rate_or_err(mut s, key, text, -20.0, 30.0) {
+            .Some(r) => s.plan.incomes[ix].growth_rate = r
+            .None => {}
+        }
+        "withholding" => match rate_or_err(mut s, key, text, 0.0, 100.0) {
+            .Some(r) => s.plan.incomes[ix].withholding_rate = r
+            .None => {}
+        }
+        "owner" => match int_or_err(mut s, key, text, 0, 3) {
+            .Some(v) => s.plan.incomes[ix].owner = v.to_u8()
+            .None => {}
+        }
+        _ => {}
+    }
+}
+
+fn apply_expense(mut s: State, key: str, parts: Vec<str>, text: str) {
+    let ix = (parse_uint(parts[1]) ?? std.u64.MAX)
+    if ix >= s.plan.expenses.len() { return }
+    let field = parts[2].clone()
+    match field {
+        "name" => { s.plan.expenses[ix].name = text.clone(); clear_error(mut s, key) }
+        "amount" => match money_or_err(mut s, key, text, 0) {
+            .Some(c) => s.plan.expenses[ix].amount_cents = c
+            .None => {}
+        }
+        "freq" => match enum_ix(mut s, key, text, 6u64) {
+            .Some(v) => match frequency_at(v) { .Some(f) => s.plan.expenses[ix].frequency = f, .None => {} }
+            .None => {}
+        }
+        "start" => match timepoint_or_err(mut s, key, text) {
+            .Some(tp) => s.plan.expenses[ix].start = tp
+            .None => {}
+        }
+        "end" => match opt_timepoint_or_err(mut s, key, text) {
+            .Some(v) => s.plan.expenses[ix].end = v
+            .None => {}
+        }
+        "growth" => match rate_or_err(mut s, key, text, -20.0, 30.0) {
+            .Some(r) => s.plan.expenses[ix].growth_rate = r
+            .None => {}
+        }
+        "kind" => match enum_ix(mut s, key, text, 2u64) {
+            .Some(v) => match expense_kind_at(v) { .Some(k) => s.plan.expenses[ix].kind = k, .None => {} }
+            .None => {}
+        }
+        _ => {}
+    }
+}
+
+fn apply_debt(mut s: State, key: str, parts: Vec<str>, text: str) {
+    let ix = (parse_uint(parts[1]) ?? std.u64.MAX)
+    if ix >= s.plan.debts.len() { return }
+    let field = parts[2].clone()
+    match field {
+        "name" => { s.plan.debts[ix].name = text.clone(); clear_error(mut s, key) }
+        "balance" => match money_or_err(mut s, key, text, 0) {
+            .Some(c) => s.plan.debts[ix].balance_cents = c
+            .None => {}
+        }
+        "apr" => match rate_or_err(mut s, key, text, 0.0, 100.0) {
+            .Some(r) => s.plan.debts[ix].apr = r
+            .None => {}
+        }
+        "type" => match enum_ix(mut s, key, text, 2u64) {
+            .Some(v) => match interest_type_at(v) { .Some(t) => s.plan.debts[ix].interest_type = t, .None => {} }
+            .None => {}
+        }
+        "compounding" => match enum_ix(mut s, key, text, 2u64) {
+            .Some(v) => match compounding_at(v) { .Some(c) => s.plan.debts[ix].compounding = c, .None => {} }
+            .None => {}
+        }
+        "monthly" => match money_or_err(mut s, key, text, 0) {
+            .Some(c) => s.plan.debts[ix].monthly_payment_cents = c
+            .None => {}
+        }
+        "start" => match timepoint_or_err(mut s, key, text) {
+            .Some(tp) => s.plan.debts[ix].start = tp
+            .None => {}
+        }
+        _ => {}
+    }
+}
+
+fn ensure_loan(mut s: State, ix: u64) -> planner.core.PaymentMethod {
+    match s.plan.physical_assets[ix].payment {
+        .Loan { down_payment_cents, loan_balance_cents, apr, monthly_payment_cents } =>
+            .Loan { down_payment_cents, loan_balance_cents, apr, monthly_payment_cents }
+        .Cash => .Loan { down_payment_cents: 0, loan_balance_cents: 0, apr: 0.055, monthly_payment_cents: 0 }
+    }
+}
+
+fn apply_asset(mut s: State, key: str, parts: Vec<str>, text: str) {
+    let ix = (parse_uint(parts[1]) ?? std.u64.MAX)
+    if ix >= s.plan.physical_assets.len() { return }
+    let field = parts[2].clone()
+    match field {
+        "name" => { s.plan.physical_assets[ix].name = text.clone(); clear_error(mut s, key) }
+        "kind" => match enum_ix(mut s, key, text, 2u64) {
+            .Some(v) => match asset_kind_at(v) { .Some(k) => s.plan.physical_assets[ix].kind = k, .None => {} }
+            .None => {}
+        }
+        "price" => match money_or_err(mut s, key, text, 0) {
+            .Some(c) => s.plan.physical_assets[ix].purchase_price_cents = c
+            .None => {}
+        }
+        "value" => match opt_money_or_err(mut s, key, text) {
+            .Some(v) => s.plan.physical_assets[ix].market_value_cents = v
+            .None => {}
+        }
+        "appreciation" => match rate_or_err(mut s, key, text, -20.0, 30.0) {
+            .Some(r) => s.plan.physical_assets[ix].appreciation_rate = r
+            .None => {}
+        }
+        "purchase" => match timepoint_or_err(mut s, key, text) {
+            .Some(tp) => s.plan.physical_assets[ix].purchase = tp
+            .None => {}
+        }
+        "sale" => match opt_timepoint_or_err(mut s, key, text) {
+            .Some(v) => s.plan.physical_assets[ix].sale = v
+            .None => {}
+        }
+        "payment" => match enum_ix(mut s, key, text, 2u64) {
+            .Some(v) => s.plan.physical_assets[ix].payment = if v == 0u64 { .Cash } else { ensure_loan(mut s, ix) }
+            .None => {}
+        }
+        "down" => match money_or_err(mut s, key, text, 0) {
+            .Some(c) => {
+                let cur = ensure_loan(mut s, ix)
+                match cur {
+                    .Loan { loan_balance_cents, apr, monthly_payment_cents, .. } => {
+                    s.plan.physical_assets[ix].payment = .Loan { down_payment_cents: c, loan_balance_cents, apr, monthly_payment_cents }
+                }, _ => {} }
+            }
+            .None => {}
+        }
+        "loan_balance" => match money_or_err(mut s, key, text, 0) {
+            .Some(c) => {
+                let cur = ensure_loan(mut s, ix)
+                match cur {
+                    .Loan { down_payment_cents, apr, monthly_payment_cents, .. } => {
+                    s.plan.physical_assets[ix].payment = .Loan { down_payment_cents, loan_balance_cents: c, apr, monthly_payment_cents }
+                }, _ => {} }
+            }
+            .None => {}
+        }
+        "loan_apr" => match rate_or_err(mut s, key, text, 0.0, 100.0) {
+            .Some(r) => {
+                let cur = ensure_loan(mut s, ix)
+                match cur {
+                    .Loan { down_payment_cents, loan_balance_cents, monthly_payment_cents, .. } => {
+                    s.plan.physical_assets[ix].payment = .Loan { down_payment_cents, loan_balance_cents, apr: r, monthly_payment_cents }
+                }, _ => {} }
+            }
+            .None => {}
+        }
+        "loan_monthly" => match money_or_err(mut s, key, text, 0) {
+            .Some(c) => {
+                let cur = ensure_loan(mut s, ix)
+                match cur {
+                    .Loan { down_payment_cents, loan_balance_cents, apr, .. } => {
+                    s.plan.physical_assets[ix].payment = .Loan { down_payment_cents, loan_balance_cents, apr, monthly_payment_cents: c }
+                }, _ => {} }
+            }
+            .None => {}
+        }
+        _ => {}
+    }
+}
+
+fn apply_rule(mut s: State, key: str, parts: Vec<str>, text: str) {
+    let ix = (parse_uint(parts[1]) ?? std.u64.MAX)
+    if ix >= s.plan.contribution_rules.len() { return }
+    let field = parts[2].clone()
+    match field {
+        "account" => match enum_ix(mut s, key, text, s.plan.accounts.len()) {
+            .Some(v) => s.plan.contribution_rules[ix].account_id = s.plan.accounts[v].id.clone()
+            .None => {}
+        }
+        "rank" => match int_or_err(mut s, key, text, 0, 999) {
+            .Some(v) => s.plan.contribution_rules[ix].rank = v.to_u32()
+            .None => {}
+        }
+        "amount_kind" => match enum_ix(mut s, key, text, 3u64) {
+            .Some(v) => {
+                let old = s.plan.contribution_rules[ix].amount
+                s.plan.contribution_rules[ix].amount = match v {
+                    0u64 => .DollarAmount { cents: match old { .DollarAmount { cents } => cents, _ => 0 } }
+                    1u64 => .PercentRemaining { percent: match old { .PercentRemaining { percent } => percent, _ => 10.0 } }
+                    _ => .Unlimited
+                }
+                let ak = "rule.${ix}.amount"
+                drop_draft(mut s, ak)
+                clear_error(mut s, ak)
+            }
+            .None => {}
+        }
+        "amount" => {
+            match s.plan.contribution_rules[ix].amount {
+                .DollarAmount { cents: _ } => match money_or_err(mut s, key, text, 0) {
+                    .Some(c) => s.plan.contribution_rules[ix].amount = .DollarAmount { cents: c }
+                    .None => {}
+                }
+                .PercentRemaining { percent: _ } => match rate_or_err(mut s, key, text, 0.0, 100.0) {
+                    .Some(r) => s.plan.contribution_rules[ix].amount = .PercentRemaining { percent: r * 100.0 }
+                    .None => {}
+                }
+                .Unlimited => { clear_error(mut s, key) }
+            }
+        }
+        "max_balance" => match opt_money_or_err(mut s, key, text) {
+            .Some(v) => s.plan.contribution_rules[ix].max_balance_cents = v
+            .None => {}
+        }
+        "income" => match opt_int_or_err(mut s, key, text, 0, 99) {
+            .Some(.Some(iv)) => {
+                let k = iv.to_u64()
+                if k < s.plan.incomes.len() {
+                    s.plan.contribution_rules[ix].income_id = .Some(s.plan.incomes[k].id.clone())
+                } else {
+                    s.plan.contribution_rules[ix].income_id = .None
+                }
+            }
+            .Some(.None) => s.plan.contribution_rules[ix].income_id = .None
+            .None => {}
+        }
+        "flat" => match rate_or_err(mut s, key, text, 0.0, 100.0) {
+            .Some(r) => {
+                ensure_employer(mut s, ix)
+                match s.plan.contribution_rules[ix].employer {
+                    .Some(f) => s.plan.contribution_rules[ix].employer = .Some(planner.core.EmployerFormula { flat_salary_percent: r, match_tiers: f.match_tiers.clone(), annual_cap_cents: f.annual_cap_cents })
+                    .None => {}
+                }
+            }
+            .None => {}
+        }
+        "match_rate" => match rate_or_err(mut s, key, text, 0.0, 300.0) {
+            .Some(r) => {
+                ensure_employer(mut s, ix)
+                let upto = current_match_upto(s, ix)
+                s.plan.contribution_rules[ix].employer = .Some(patched_employer(s, ix, r, upto))
+            }
+            .None => {}
+        }
+        "match_upto" => match rate_or_err(mut s, key, text, 0.0, 100.0) {
+            .Some(r) => {
+                ensure_employer(mut s, ix)
+                let rate = current_match_rate(s, ix)
+                s.plan.contribution_rules[ix].employer = .Some(patched_employer(s, ix, rate, r * 100.0))
+            }
+            .None => {}
+        }
+        "match_cap" => match opt_money_or_err(mut s, key, text) {
+            .Some(v) => {
+                ensure_employer(mut s, ix)
+                match s.plan.contribution_rules[ix].employer {
+                    .Some(f) => s.plan.contribution_rules[ix].employer = .Some(planner.core.EmployerFormula { flat_salary_percent: f.flat_salary_percent, match_tiers: f.match_tiers.clone(), annual_cap_cents: v })
+                    .None => {}
+                }
+            }
+            .None => {}
+        }
+        _ => {}
+    }
+}
+
+fn ensure_employer(mut s: State, ix: u64) {
+    match s.plan.contribution_rules[ix].employer {
+        .Some(_) => {}
+        .None => s.plan.contribution_rules[ix].employer = .Some(planner.core.EmployerFormula {})
+    }
+}
+
+fn current_match_rate(s: State, ix: u64) -> f64 {
+    match s.plan.contribution_rules[ix].employer {
+        .Some(f) => if f.match_tiers.len() > 0u64 { f.match_tiers[0].rate } else { 0.0 }
+        .None => 0.0
+    }
+}
+
+fn current_match_upto(s: State, ix: u64) -> f64 {
+    match s.plan.contribution_rules[ix].employer {
+        .Some(f) => if f.match_tiers.len() > 0u64 { f.match_tiers[0].up_to_salary_percent } else { 0.0 }
+        .None => 0.0
+    }
+}
+
+/// The employer formula of rule `ix` with its first match tier replaced by (rate, up-to).
+fn patched_employer(s: State, ix: u64, rate: f64, up_to: f64) -> planner.core.EmployerFormula {
+    match s.plan.contribution_rules[ix].employer {
+        .Some(f) => {
+            let tiers = Vec.with_capacity<planner.core.MatchTier>(if f.match_tiers.len() == 0u64 { 1u64 } else { f.match_tiers.len() })
+            if f.match_tiers.len() == 0u64 {
+                tiers.push(planner.core.MatchTier { rate, up_to_salary_percent: up_to })
+            } else {
+                tiers.push(planner.core.MatchTier { rate, up_to_salary_percent: up_to })
+                for t in f.match_tiers.slice(1u64, f.match_tiers.len()) { tiers.push(t) }
+            }
+            planner.core.EmployerFormula { flat_salary_percent: f.flat_salary_percent, match_tiers: move tiers, annual_cap_cents: f.annual_cap_cents }
+        }
+        .None => planner.core.EmployerFormula { match_tiers: [planner.core.MatchTier { rate, up_to_salary_percent: up_to }] }
+    }
+}
+
+// ---- list mutations ---------------------------------------------------------------------
+
+fn without<T: std.Storable>(mut xs: Vec<T>, i: u64) -> Vec<T> {
+    let n = xs.len()
+    let out = Vec.with_capacity<T>(if n > 0u64 { n - 1u64 } else { 0u64 })
+    let k: u64 = 0u64
+    for x in move std.mem.take(mut xs) {
+        if k != i { out.push(move x) }
+        k += 1u64
+    }
+    move out
+}
+
+fn fresh_id(existing: Vec<str>, prefix: str) -> str {
+    loop (n: u64 = 1u64) {
+        let cand = "${prefix}_${n}"
+        if !existing.contains(cand.clone()) { break cand }
+        continue(n + 1u64)
+    }
+}
+
+fn account_ids(s: State) -> Vec<str> {
+    let ids = Vec.with_capacity<str>(s.plan.accounts.len())
+    for a in s.plan.accounts { ids.push(a.id.clone()) }
+    move ids
+}
+
+fn add_account(mut s: State) {
+    let id = fresh_id(account_ids(s), "acct")
+    let n = s.plan.accounts.len() + 1u64
+    s.plan.accounts.push(planner.core.Account { id: move id, name: "Account ${n}", kind: .Savings, balance_cents: 0 })
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn del_account(mut s: State, i: u64) {
+    if i >= s.plan.accounts.len() { return }
+    let gone = s.plan.accounts[i].id.clone()
+    let old = std.mem.take(mut s.plan.accounts)
+    s.plan.accounts = without(mut old, i)
+    let kept = Vec.with_capacity<planner.core.ContributionRule>(s.plan.contribution_rules.len())
+    for r in move std.mem.take(mut s.plan.contribution_rules) {
+        if r.account_id != gone { kept.push(move r) }
+    }
+    s.plan.contribution_rules = move kept
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn add_income(mut s: State) {
+    let id = fresh_id(income_ids(s), "inc")
+    let n = s.plan.incomes.len() + 1u64
+    s.plan.incomes.push(planner.core.IncomeStream { id: move id, name: "Income ${n}", kind: .OtherIncome, amount_cents: 0, frequency: .Yearly, start: .Retirement })
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn income_ids(s: State) -> Vec<str> {
+    let ids = Vec.with_capacity<str>(s.plan.incomes.len())
+    for a in s.plan.incomes { ids.push(a.id.clone()) }
+    move ids
+}
+
+fn del_income(mut s: State, i: u64) {
+    if i >= s.plan.incomes.len() { return }
+    let gone = s.plan.incomes[i].id.clone()
+    let old = std.mem.take(mut s.plan.incomes)
+    s.plan.incomes = without(mut old, i)
+    for r in mut s.plan.contribution_rules {
+        match r.income_id { .Some(id) => if id == gone { r.income_id = .None }, .None => {} }
+    }
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn add_expense(mut s: State) {
+    let n = s.plan.expenses.len() + 1u64
+    s.plan.expenses.push(planner.core.Expense { id: "exp_${n}", name: "Expense ${n}", amount_cents: 0, frequency: .Yearly, start: .Retirement })
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn del_expense(mut s: State, i: u64) {
+    if i >= s.plan.expenses.len() { return }
+    let old = std.mem.take(mut s.plan.expenses)
+    s.plan.expenses = without(mut old, i)
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn add_debt(mut s: State) {
+    let n = s.plan.debts.len() + 1u64
+    s.plan.debts.push(planner.core.Debt { id: "debt_${n}", name: "Debt ${n}", balance_cents: 0, apr: 0.06, monthly_payment_cents: 0 })
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn del_debt(mut s: State, i: u64) {
+    if i >= s.plan.debts.len() { return }
+    let old = std.mem.take(mut s.plan.debts)
+    s.plan.debts = without(mut old, i)
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn add_asset(mut s: State) {
+    let n = s.plan.physical_assets.len() + 1u64
+    s.plan.physical_assets.push(planner.core.PhysicalAsset { id: "asset_${n}", name: "Asset ${n}", purchase_price_cents: 0 })
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn del_asset(mut s: State, i: u64) {
+    if i >= s.plan.physical_assets.len() { return }
+    let old = std.mem.take(mut s.plan.physical_assets)
+    s.plan.physical_assets = without(mut old, i)
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn add_rule(mut s: State) {
+    if s.plan.accounts.len() == 0u64 { return }
+    let n = s.plan.contribution_rules.len() + 1u64
+    s.plan.contribution_rules.push(planner.core.ContributionRule {
+        id: "rule_${n}", account_id: s.plan.accounts[0].id.clone(), rank: s.plan.contribution_rules.len().to_u32(),
+        amount: .DollarAmount { cents: 0 },
+    })
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn del_rule(mut s: State, i: u64) {
+    if i >= s.plan.contribution_rules.len() { return }
+    let old = std.mem.take(mut s.plan.contribution_rules)
+    s.plan.contribution_rules = without(mut old, i)
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn add_step(mut s: State) {
+    let age: u8 = match s.plan.members.get_cloned(0) { .Some(m) => m.retirement_age, .None => 65u8 }
+    s.plan.spending.steps.push(planner.core.SpendingStep { from_age: age, annual_cents: 0 })
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn del_step(mut s: State, i: u64) {
+    if i >= s.plan.spending.steps.len() { return }
+    let old = std.mem.take(mut s.plan.spending.steps)
+    s.plan.spending.steps = without(mut old, i)
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn add_member(mut s: State) {
+    let n = s.plan.members.len() + 1u64
+    s.plan.members.push(planner.core.Member { name: "Member ${n}", birth_year: 1988, retirement_age: 65, life_expectancy: 90 })
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+fn del_member(mut s: State, i: u64) {
+    if i >= s.plan.members.len() || s.plan.members.len() <= 1u64 { return }
+    let old = std.mem.take(mut s.plan.members)
+    s.plan.members = without(mut old, i)
+    drop_feedback(mut s)
+    recompute(mut s)
+}

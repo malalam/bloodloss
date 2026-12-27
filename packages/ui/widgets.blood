@@ -1,0 +1,84 @@
+/// Small reusable widgets over the concrete `planner.ui.Msg`: labelled text fields, choice
+/// tabs, dropdown selects, toggles and row action buttons.
+namespace planner.ui
+
+/// A plain single-line text field in our input style. `key` is relative to the current scope.
+fn form_field(mut v: ui.View<Msg>, key: str, label: str, value: str, dark: bool, send: |move str| -> Msg) {
+    let id = v.scope_id().child(key)
+    let st = st_input(mut v, dark, id)
+    v.field(key, label, value, ui.FieldSpec { style: st }, |move text| send(move text))
+}
+
+/// A caption above a text field, then an inline validation message when `error` is set.
+fn field_box(mut v: ui.View<Msg>, key: str, caption: str, value: str, error: str, dark: bool, send: |move str| -> Msg) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+        v.label_styled(caption, st_field_label(mut v, dark))
+        form_field(mut v, "f", caption, value, dark, send)
+        if !error.is_empty() { v.label_styled(error, st_err(mut v, dark)) }
+    }
+}
+
+/// Like `field_box`, but the field's placeholder (and accessible name) is a short hint such as
+/// "Blank = none" instead of the caption.
+fn field_box_hint(mut v: ui.View<Msg>, key: str, caption: str, hint: str, value: str, error: str, dark: bool, send: |move str| -> Msg) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+        v.label_styled(caption, st_field_label(mut v, dark))
+        form_field(mut v, "f", hint, value, dark, send)
+        if !error.is_empty() { v.label_styled(error, st_err(mut v, dark)) }
+    }
+}
+
+/// A caption above a fixed-width text field (used in the top bar).
+fn form_field_w(mut v: ui.View<Msg>, key: str, label: str, value: str, width: f32, dark: bool, send: |move str| -> Msg) {
+    v.col(key, ui.Box { w: .Fixed { pt: width }, h: .Hug }) { mut v =>
+        let id = v.scope_id().child("f")
+        let st = st_input(mut v, dark, id)
+        v.field("f", label, value, ui.FieldSpec { style: st, w: .Fill }, |move text| send(move text))
+    }
+}
+
+/// Caption above a themed tab strip (a small segmented choice).
+fn choice_tabs(mut v: ui.View<Msg>, key: str, caption: str, labels: [str], active: u64, dark: bool, tk: ui.tokens.Theme, pick: |u64| -> Msg) {
+    v.col(key, ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
+        v.label_styled(caption, st_field_label(mut v, dark))
+        ui.kit.tabs(mut v, "tabs", labels, active, .Pill, tk, pick)
+    }
+}
+
+/// Caption above a dropdown select (`ui.kit.select`) for long option lists.
+fn choice_select(
+    mut v: ui.View<Msg>, key: str, caption: str, placeholder: str, options: [str],
+    selected: Option<u64>, is_open: bool, move toggle: Msg, dark: bool, tk: ui.tokens.Theme, pick: |u64| -> Msg,
+) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+        v.label_styled(caption, st_field_label(mut v, dark))
+        ui.kit.select(mut v, "sel", placeholder, options, selected, is_open, tk, move toggle, pick)
+    }
+}
+
+/// Caption beside a themed switch.
+fn switch_box(mut v: ui.View<Msg>, key: str, caption: str, checked: bool, dark: bool, tk: ui.tokens.Theme, move msg: Msg) {
+    v.col(key, ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
+        v.label_styled(caption, st_field_label(mut v, dark))
+        ui.kit.switch(mut v, "sw", caption, checked, move msg, tk)
+    }
+}
+
+fn small_button(mut v: ui.View<Msg>, key: str, label: str, kind: ui.kit.ButtonKind, tk: ui.tokens.Theme, move msg: Msg) {
+    ui.kit.button(mut v, key, label, ui.kit.ButtonStyle { kind, size: .Sm }, tk, move msg)
+}
+
+fn remove_button(mut v: ui.View<Msg>, key: str, label: str, tk: ui.tokens.Theme, move msg: Msg) {
+    ui.kit.button(mut v, key, label, ui.kit.ButtonStyle { kind: .Danger, size: .Sm }, tk, move msg)
+}
+
+/// Tab strip index helpers.
+pub fn tab_index(t: Tab) -> u64 {
+    match t { .Plan => 0u64, .Results => 1u64, .Methodology => 2u64, .Help => 3u64 }
+}
+
+pub fn tab_at(ix: u64) -> Tab {
+    match ix { 0u64 => .Plan, 1u64 => .Results, 2u64 => .Methodology, _ => .Help }
+}
+
+pub const TAB_LABELS: [str; 4] = ["Plan", "Results", "Methodology", "Help"]

@@ -1,0 +1,426 @@
+/// Results tab (metric cards, canvas charts, year-by-year table) plus the Methodology and Help
+/// tabs.
+namespace planner.ui
+
+pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
+    let _ = tk
+    v.scroll("results", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+        draw_metric_cards(s, mut v, dark)
+        if !s.has_projection {
+            draw_empty_projection(mut v, dark)
+        } else {
+            let w = full_chart_width(vp)
+            draw_portfolio_chart(s, mut v, dark, w)
+            draw_cashflow_chart(s, mut v, dark, w)
+            draw_taxes_chart(s, mut v, dark, w)
+            draw_year_table(s, mut v, dark)
+        }
+    }
+}
+
+// ---- headline cards -------------------------------------------------------------------------
+
+pub fn draw_metric_cards(s: State, mut v: ui.View<Msg>, dark: bool) {
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let m = s.metrics
+    let has = s.has_projection
+    let rows = s.projection.rows
+    let last_age: u8 = if has { rows[rows.len() - 1u64].age } else { 0u8 }
+    let retired_val = if has { planner.core.format_compact(m.portfolio_at_retirement_cents, sym) } else { "-" .clone() }
+    let lasts_val = if !has { "-".clone() } else if m.bankruptcy_age > 0u8 { "Runs short".clone() } else { "Age ${last_age}" }
+    let spend_val = if has { planner.core.format_compact(m.retirement_spending_cents, sym) } else { "-".clone() }
+    let taxes_val = if has { planner.core.format_compact(m.lifelong_taxes_cents, sym) } else { "-".clone() }
+    let ret_sub = if has { "at age ${m.retirement_age} · ${m.years_to_retirement} years away" } else { "load or edit a plan" }
+    let lasts_sub = if !has { "no projection yet" } else if m.bankruptcy_age > 0u8 { "shortfall at age ${m.bankruptcy_age}" } else { "no shortfall across the plan" }
+    let lasts_tone: u64 = if !has { 0u64 } else if m.bankruptcy_age > 0u8 { 2u64 } else { 1u64 }
+    let spend_sub = if has { "per year in retirement (nominal)" } else { "" }
+    let taxes_sub = if has { "incl. ${planner.core.format_compact(m.lifelong_penalties_cents, sym)} penalties" } else { "" }
+    v.row("cards", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+        metric_card(mut v, "c_retire", "Portfolio at retirement", retired_val, ret_sub, 0u64, dark)
+        metric_card(mut v, "c_lasts", "Lasts to", lasts_val, lasts_sub, lasts_tone, dark)
+        metric_card(mut v, "c_spend", "Retirement spending", spend_val, spend_sub, 0u64, dark)
+        metric_card(mut v, "c_taxes", "Lifetime taxes", taxes_val, taxes_sub, 0u64, dark)
+    }
+}
+
+fn metric_card(mut v: ui.View<Msg>, key: str, title: str, value: str, sub: str, tone: u64, dark: bool) {
+    let st = st_card_flat(mut v, dark)
+    v.col(key, ui.Box { style: st, w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+        v.label_styled(title, st_caption(mut v, dark))
+        v.text("v", value, st_metric(mut v, dark))
+        let sub_st = if tone == 1u64 { st_ok(mut v, dark) } else if tone == 2u64 { st_danger(mut v, dark) } else { st_muted(mut v, dark) }
+        v.label_styled(sub, sub_st)
+    }
+}
+
+// ---- charts ----------------------------------------------------------------------------------
+
+fn draw_portfolio_chart(s: State, mut v: ui.View<Msg>, dark: bool, w: f32) {
+    let t = theme_of(dark)
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let rows = s.projection.rows
+    let n = rows.len()
+    let peak: i64 = 0
+    for r in rows { if r.total_balance_cents > peak { peak = r.total_balance_cents } }
+    let first_year = rows[0u64].year
+    let last_year = rows[n - 1u64].year
+    let caption = "Peak ${planner.core.format_compact(peak, sym)} · ${first_year}–${last_year} · age ${rows[0u64].age}–${rows[n - 1u64].age}"
+    let st = st_card(mut v, dark)
+    v.col("chart_worth", ui.Box { style: st, gap: 6.0 }) { mut v =>
+        v.label_styled("Portfolio balance over time", st_h2(mut v, dark))
+        v.row("legend", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+            let na = s.plan.accounts.len()
+            let shown: u64 = if na < 3u64 { na } else { 3u64 }
+            for a in 0..shown {
+                v.row_ix(a, ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                    v.rect("dot", ui.Box { style: st_dot(mut v, series_color(dark, a)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                    v.label_styled(s.plan.accounts[a].name, st_muted(mut v, dark))
+                }
+            }
+            v.row("tot", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                v.rect("dot", ui.Box { style: st_dot(mut v, t.accent), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                v.label_styled("Total", st_muted(mut v, dark))
+            }
+        }
+        v.canvas("c", ui.Size { w: w, h: 190.0 }) { mut c, _ =>
+            paint_portfolio(mut c, rows, w, 190.0, dark)
+        }
+        v.label_styled(caption, st_muted(mut v, dark))
+    }
+}
+
+fn draw_cashflow_chart(s: State, mut v: ui.View<Msg>, dark: bool, w: f32) {
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let rows = s.projection.rows
+    let inc = info_color(dark)
+    let exp = series_color(dark, 2u64)
+    let peak: i64 = 0
+    for r in rows {
+        if r.income_cents > peak { peak = r.income_cents }
+        if r.expenses_cents > peak { peak = r.expenses_cents }
+    }
+    let caption = "Peak ${planner.core.format_compact(peak, sym)} per year · income vs expenses (nominal)"
+    let st = st_card(mut v, dark)
+    v.col("chart_flow", ui.Box { style: st, gap: 6.0 }) { mut v =>
+        v.label_styled("Income vs spending by year", st_h2(mut v, dark))
+        v.row("legend", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+            v.row("li", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                v.rect("dot", ui.Box { style: st_dot(mut v, inc), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                v.label_styled("Income", st_muted(mut v, dark))
+            }
+            v.row("le", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                v.rect("dot", ui.Box { style: st_dot(mut v, exp), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                v.label_styled("Spending", st_muted(mut v, dark))
+            }
+        }
+        v.canvas("c", ui.Size { w: w, h: 170.0 }) { mut c, _ =>
+            paint_cashflow(mut c, rows, w, 170.0, dark)
+        }
+        v.label_styled(caption, st_muted(mut v, dark))
+    }
+}
+
+fn draw_taxes_chart(s: State, mut v: ui.View<Msg>, dark: bool, w: f32) {
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let rows = s.projection.rows
+    let peak: i64 = 0
+    for r in rows { if r.taxes.total_tax_cents > peak { peak = r.taxes.total_tax_cents } }
+    let caption = "Peak ${planner.core.format_compact(peak, sym)} · total tax per year (nominal)"
+    let st = st_card(mut v, dark)
+    v.col("chart_tax", ui.Box { style: st, gap: 6.0 }) { mut v =>
+        v.label_styled("Taxes by year", st_h2(mut v, dark))
+        v.canvas("c", ui.Size { w: w, h: 150.0 }) { mut c, _ =>
+            paint_taxes(mut c, rows, w, 150.0, dark)
+        }
+        v.label_styled(caption, st_muted(mut v, dark))
+    }
+}
+
+/// Evenly spaced sample positions, at most 49, always including both ends.
+fn sample_indices(n: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if n == 0u64 { return move out }
+    if n <= 49u64 {
+        for i in 0..n { out.push(i) }
+        return move out
+    }
+    let step = (n - 1u64) / 48u64
+    let i: u64 = 0u64
+    loop {
+        out.push(i)
+        if i + step >= n { break }
+        i += step
+    }
+    if out[out.len() - 1u64] != n - 1u64 { out.push(n - 1u64) }
+    move out
+}
+
+/// Sum of the first `a + 1` accounts' balances in one row (stacked height at stack `a`).
+fn stack_balance(row: planner.core.YearRow, a: u64) -> i64 {
+    let sum: i64 = 0
+    let j: u64 = 0u64
+    for ay in row.accounts {
+        if j <= a { sum += ay.balance_cents }
+        j += 1u64
+    }
+    sum
+}
+
+fn plot_x(left: f32, right: f32, j: u64, k: u64) -> f32 {
+    if k <= 1u64 { return (left + right) * 0.5 }
+    left + (right - left) * j.to_f32() / (k - 1u64).to_f32()
+}
+
+fn plot_y(base: f32, top: f32, v: i64, maxv: i64) -> f32 {
+    if maxv <= 0 { return base }
+    let r = v.to_f32() / maxv.to_f32()
+    let clamped = if r < 0.0 { 0.0 } else if r > 1.0 { 1.0 } else { r }
+    base - (base - top) * clamped
+}
+
+fn paint_portfolio(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32, h: f32, dark: bool) {
+    let t = theme_of(dark)
+    let left = 6.0
+    let right = w - 6.0
+    let top = 10.0
+    let base = h - 8.0
+    let maxv: i64 = 1
+    for r in rows { if r.total_balance_cents > maxv { maxv = r.total_balance_cents } }
+    let idxs = sample_indices(rows.len())
+    let k = idxs.len()
+    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.over_srgb(t.bg, t.text, 0.12) }
+    c.line(ui.canvas.Pt.new(left, base), ui.canvas.Pt.new(right, base), grid)
+    c.line(ui.canvas.Pt.new(left, top), ui.canvas.Pt.new(right, top), grid)
+    if k == 0u64 { return }
+    // A single point: draw a dot-like bar.
+    if k == 1u64 {
+        let r0 = rows[idxs[0u64]]
+        let x = (left + right) * 0.5
+        let y = plot_y(base, top, r0.total_balance_cents, maxv)
+        c.line(ui.canvas.Pt.new(x, base), ui.canvas.Pt.new(x, y), ui.canvas.StrokeStyle { width: 3.0, ink: t.accent })
+        return
+    }
+    let area = t.accent.with_alpha(0.16)
+    // Area fill under the total line (2 triangles per segment).
+    for j in 0..(k - 1u64) {
+        let x0 = plot_x(left, right, j, k)
+        let x1 = plot_x(left, right, j + 1u64, k)
+        let y0 = plot_y(base, top, rows[idxs[j]].total_balance_cents, maxv)
+        let y1 = plot_y(base, top, rows[idxs[j + 1u64]].total_balance_cents, maxv)
+        c.tri_solid(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x1, base), area, 0u32)
+        c.tri_solid(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, base), ui.canvas.Pt.new(x0, base), area, 0u32)
+    }
+    // Per-account stack lines (up to 3 accounts).
+    let total_accts = rows[idxs[0u64]].accounts.len()
+    let shown: u64 = if total_accts < 3u64 { total_accts } else { 3u64 }
+    for a in 0..shown {
+        let ink = series_color(dark, a)
+        let sty = ui.canvas.StrokeStyle { width: 1.5, ink }
+        for j in 0..(k - 1u64) {
+            let x0 = plot_x(left, right, j, k)
+            let x1 = plot_x(left, right, j + 1u64, k)
+            let y0 = plot_y(base, top, stack_balance(rows[idxs[j]], a), maxv)
+            let y1 = plot_y(base, top, stack_balance(rows[idxs[j + 1u64]], a), maxv)
+            c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), sty)
+        }
+    }
+    // Total line on top.
+    let total_sty = ui.canvas.StrokeStyle { width: 2.0, ink: t.accent }
+    for j in 0..(k - 1u64) {
+        let x0 = plot_x(left, right, j, k)
+        let x1 = plot_x(left, right, j + 1u64, k)
+        let y0 = plot_y(base, top, rows[idxs[j]].total_balance_cents, maxv)
+        let y1 = plot_y(base, top, rows[idxs[j + 1u64]].total_balance_cents, maxv)
+        c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), total_sty)
+    }
+    // Retirement marker: first sampled point that is no longer accumulating.
+    let marker = warn_color(dark).with_alpha(0.7)
+    let msty = ui.canvas.StrokeStyle { width: 1.0, ink: marker }
+    for j in 0..k {
+        if !(rows[idxs[j]].phase is .Accumulation) {
+            let x = plot_x(left, right, j, k)
+            c.line(ui.canvas.Pt.new(x, top), ui.canvas.Pt.new(x, base), msty)
+            break
+        }
+    }
+}
+
+fn paint_cashflow(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32, h: f32, dark: bool) {
+    let t = theme_of(dark)
+    let left = 6.0
+    let right = w - 6.0
+    let top = 8.0
+    let base = h - 8.0
+    let maxv: i64 = 1
+    for r in rows {
+        if r.income_cents > maxv { maxv = r.income_cents }
+        if r.expenses_cents > maxv { maxv = r.expenses_cents }
+    }
+    let idxs = sample_indices(rows.len())
+    let k = idxs.len()
+    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.over_srgb(t.bg, t.text, 0.12) }
+    c.line(ui.canvas.Pt.new(left, base), ui.canvas.Pt.new(right, base), grid)
+    if k == 0u64 { return }
+    let inc_sty = ui.canvas.StrokeStyle { width: 3.0, ink: info_color(dark) }
+    let exp_sty = ui.canvas.StrokeStyle { width: 3.0, ink: series_color(dark, 2u64) }
+    for j in 0..k {
+        let x = plot_x(left, right, j, k)
+        let r = rows[idxs[j]]
+        if r.income_cents > 0 {
+            let y = plot_y(base, top, r.income_cents, maxv)
+            c.line(ui.canvas.Pt.new(x - 1.5, base), ui.canvas.Pt.new(x - 1.5, y), inc_sty)
+        }
+        if r.expenses_cents > 0 {
+            let y = plot_y(base, top, r.expenses_cents, maxv)
+            c.line(ui.canvas.Pt.new(x + 1.5, base), ui.canvas.Pt.new(x + 1.5, y), exp_sty)
+        }
+    }
+}
+
+fn paint_taxes(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32, h: f32, dark: bool) {
+    let t = theme_of(dark)
+    let left = 6.0
+    let right = w - 6.0
+    let top = 8.0
+    let base = h - 8.0
+    let maxv: i64 = 1
+    for r in rows { if r.taxes.total_tax_cents > maxv { maxv = r.taxes.total_tax_cents } }
+    let idxs = sample_indices(rows.len())
+    let k = idxs.len()
+    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.over_srgb(t.bg, t.text, 0.12) }
+    c.line(ui.canvas.Pt.new(left, base), ui.canvas.Pt.new(right, base), grid)
+    if k == 0u64 { return }
+    let bar_sty = ui.canvas.StrokeStyle { width: 3.0, ink: series_color(dark, 4u64) }
+    for j in 0..k {
+        let x = plot_x(left, right, j, k)
+        let v = rows[idxs[j]].taxes.total_tax_cents
+        if v > 0 {
+            let y = plot_y(base, top, v, maxv)
+            c.line(ui.canvas.Pt.new(x, base), ui.canvas.Pt.new(x, y), bar_sty)
+        }
+    }
+}
+
+// ---- year-by-year table ---------------------------------------------------------------------
+
+const COL_YEAR: f32 = 56.0
+const COL_AGE: f32 = 44.0
+const COL_PHASE: f32 = 86.0
+const COL_BAL: f32 = 104.0
+const COL_INC: f32 = 96.0
+const COL_EXP: f32 = 96.0
+const COL_TAX: f32 = 92.0
+const COL_WD: f32 = 100.0
+const COL_SHORT: f32 = 88.0
+
+fn tcell(mut v: ui.View<Msg>, key: str, text: str, w: f32, st: ui.StyleId) {
+    v.text_box(key, text, .Fixed { pt: w }, .Hug, st)
+}
+
+fn phase_text(p: planner.core.Phase) -> str {
+    match p { .Accumulation => "Accumulate", .Retirement => "Retired", .Bankrupt => "Shortfall" }
+}
+
+fn draw_year_table(s: State, mut v: ui.View<Msg>, dark: bool) {
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let rows = s.projection.rows
+    let st = st_card(mut v, dark)
+    v.col("table_card", ui.Box { style: st, gap: 6.0 }) { mut v =>
+        v.label_styled("Year-by-year projection", st_h2(mut v, dark))
+        v.row("th", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
+            let hs = st_caption(mut v, dark)
+            tcell(mut v, "year", "Year", COL_YEAR, hs)
+            tcell(mut v, "age", "Age", COL_AGE, hs)
+            tcell(mut v, "phase", "Phase", COL_PHASE, hs)
+            tcell(mut v, "bal", "Balance", COL_BAL, hs)
+            tcell(mut v, "inc", "Income", COL_INC, hs)
+            tcell(mut v, "exp", "Expenses", COL_EXP, hs)
+            tcell(mut v, "tax", "Taxes", COL_TAX, hs)
+            tcell(mut v, "wd", "Withdrawals", COL_WD, hs)
+            tcell(mut v, "short", "Shortfall", COL_SHORT, hs)
+        }
+        ui.kit.divider_h(mut v, "div_th", tokens_of(dark))
+        v.scroll("rows", ui.Box { h: .Fixed { pt: 320.0 }, gap: 3.0 }) { mut v =>
+            for i in 0..rows.len() {
+                let body = st_body(mut v, dark)
+                let danger_st = st_danger(mut v, dark)
+                v.row_ix(i, ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                    tcell(mut v, "year", "${rows[i].year}", COL_YEAR, body)
+                    tcell(mut v, "age", "${rows[i].age}", COL_AGE, body)
+                    tcell(mut v, "phase", phase_text(rows[i].phase), COL_PHASE, body)
+                    tcell(mut v, "bal", planner.core.format_compact(rows[i].total_balance_cents, sym), COL_BAL, body)
+                    tcell(mut v, "inc", planner.core.format_compact(rows[i].income_cents, sym), COL_INC, body)
+                    tcell(mut v, "exp", planner.core.format_compact(rows[i].expenses_cents, sym), COL_EXP, body)
+                    tcell(mut v, "tax", planner.core.format_compact(rows[i].taxes.total_tax_cents, sym), COL_TAX, body)
+                    tcell(mut v, "wd", planner.core.format_compact(rows[i].withdrawals_cents, sym), COL_WD, body)
+                    let short = if rows[i].shortfall_cents > 0 { planner.core.format_compact(rows[i].shortfall_cents, sym) } else { "-".clone() }
+                    tcell(mut v, "short", short, COL_SHORT, if rows[i].shortfall_cents > 0 { danger_st } else { body })
+                }
+            }
+        }
+        let totals = "Totals: contributions ${planner.core.format_compact(s.metrics.lifetime_contributions_cents, sym)} · withdrawals ${planner.core.format_compact(s.metrics.lifetime_withdrawals_cents, sym)} · growth ${planner.core.format_compact(s.metrics.lifetime_growth_cents, sym)} · taxes ${planner.core.format_compact(s.metrics.lifelong_taxes_cents, sym)}"
+        v.label_styled(totals, st_muted(mut v, dark))
+    }
+}
+
+// ---- methodology & help -----------------------------------------------------------------------
+
+fn para(mut v: ui.View<Msg>, key: str, text: str, dark: bool) {
+    v.text(key, text, st_body(mut v, dark))
+}
+
+fn bullet(mut v: ui.View<Msg>, key: str, text: str, dark: bool) {
+    v.text(key, "•  ${text}", st_body(mut v, dark))
+}
+
+pub fn draw_methodology_tab(s: State, mut v: ui.View<Msg>, dark: bool) {
+    let st = st_card(mut v, dark)
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let ctx = s.projection.context
+    v.scroll("meth_scroll", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
+        v.col("meth", ui.Box { style: st, gap: 8.0 }) { mut v =>
+            v.label_styled("Methodology", st_title(mut v, dark))
+            para(mut v, "m0", "BloodLoss simulates your plan month by month on a calendar ledger and settles taxes once per tax year (January to December). Every amount is stored in integer cents and every rate as a decimal fraction.", dark)
+            v.label_styled("How a projection runs", st_h2(mut v, dark))
+            bullet(mut v, "m1", "Each account grows with the market assumptions for its allocation: bonds earn the bond return, the remainder earns the stock return, and Savings accounts earn the cash return. A per-account return override replaces the blended return.", dark)
+            bullet(mut v, "m2", "Contributions follow your rules in rank order. A fixed amount is contributed in monthly increments, a percent-of-surplus rule takes that share of what is left after earlier rules, and an employer formula adds its flat share plus its match tiers (capped when you set a cap).", dark)
+            bullet(mut v, "m3", "In retirement, withdrawals follow the engine's withdrawal order; Social Security, pensions and other income streams pay from their start time points, growing or staying flat according to the inflation switch.", dark)
+            bullet(mut v, "m4", "Spending is either a withdrawal rate applied to the portfolio at retirement, or an annual amount in today's dollars (with optional age-based steps) grossed up for tax.", dark)
+            bullet(mut v, "m5", "Early-withdrawal penalties, RMDs and contribution limits come from the year-versioned rule tables of your country (planner.us / planner.ca); every tax year cites its source year.", dark)
+            v.label_styled("Dollars and rates", st_h2(mut v, dark))
+            bullet(mut v, "m6", "The ledger is nominal: figures include inflation. Headline cards show compact nominal values; the currency symbol is ${sym}.", dark)
+            bullet(mut v, "m7", "Rates you type are percentages: 4.5 means 4.5%. Bond share is a percentage 0–100; the rest is stocks.", dark)
+            v.label_styled("This run", st_h2(mut v, dark))
+            let runline = if s.has_projection {
+                "Years ${ctx.start_year}–${ctx.end_year} · ages ${ctx.start_age}–${ctx.end_age} · retirement age ${ctx.retirement_age} · rules \"${ctx.rules_id}\" · engine ${planner.engine.engine_version()}"
+            } else {
+                "No projection yet · engine ${planner.engine.engine_version()}"
+            }
+            para(mut v, "m8", runline, dark)
+            para(mut v, "m9", "Not modelled: state-by-state tax detail beyond the flat state rate, estate and gift tax, AMT, and non-fixed return modes in this screen (they are configured in Tax & simulation but the Plan screen projects fixed returns).", dark)
+        }
+    }
+}
+
+pub fn draw_help_tab(s: State, mut v: ui.View<Msg>, dark: bool) {
+    let st = st_card(mut v, dark)
+    v.scroll("help_scroll", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
+        v.col("help", ui.Box { style: st, gap: 8.0 }) { mut v =>
+            v.label_styled("Help", st_title(mut v, dark))
+            v.label_styled("Getting started", st_h2(mut v, dark))
+            bullet(mut v, "h1", "The demo plan loads on start. Load demo restores it; Reset starts an empty single-member plan.", dark)
+            bullet(mut v, "h2", "The Plan tab has inputs on the left and headline results on the right. Click a section header to expand or collapse it; use Add … and Remove to change list rows.", dark)
+            bullet(mut v, "h3", "The Results tab shows the metric cards, portfolio, income-vs-spending and tax charts, and the year-by-year table.", dark)
+            bullet(mut v, "h4", "Save writes the whole plan as JSON (desktop app: ~/bloodloss-plan.json). Load reads it back. The browser build keeps the plan in memory for the session only.", dark)
+            v.label_styled("Field formats", st_h2(mut v, dark))
+            bullet(mut v, "h5", "Dollar amounts: 25000, 25,000 or 25k. Blank optional amounts mean \"not set\".", dark)
+            bullet(mut v, "h6", "Percentages: type 4.5 for 4.5%. Bond share: 0 to 100.", dark)
+            bullet(mut v, "h7", "Time points: Start, Retirement, LifeExpectancy, \"Age 67\" or \"Date 2030-01\". An end left blank means lifelong.", dark)
+            bullet(mut v, "h8", "Contribution rules: pick the account and the amount rule (fixed annual amount, percent of remaining surplus, or unlimited). Link a rule to income by its 1-based index (leave blank for none).", dark)
+            bullet(mut v, "h9", "Invalid entries show a message under the field and leave the stored value unchanged; the top bar counts open issues.", dark)
+            v.label_styled("Notes", st_h2(mut v, dark))
+            bullet(mut v, "h10", "Projects are for planning and education only — not tax, legal or investment advice.", dark)
+            bullet(mut v, "h11", "The browser build has no file save/load and no local persistence; nothing leaves your machine either way.", dark)
+        }
+    }
+}

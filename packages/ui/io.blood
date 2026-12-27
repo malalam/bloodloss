@@ -1,0 +1,29 @@
+/// Whole-plan JSON export and import. The native app wires these to a file with `std.sys.Fs`;
+/// the browser build keeps the plan in memory only.
+namespace planner.ui
+
+pub fn export_json(s: State) -> str {
+    std.json.encode(s.plan)
+}
+
+fn decode_plan(text: str) -> Option<planner.core.Plan> {
+    let p = std.json.decode<planner.core.Plan>(text) catch { _ => return .None }
+    .Some(p)
+}
+
+/// Decode `text` into a plan and replace the current one. Returns false (and sets the status
+/// line) when the text is not a valid plan or comes from a newer schema version.
+pub fn import_json(mut s: State, text: str) -> bool {
+    let .Some(plan) = decode_plan(text) else {
+        set_status(mut s, "Could not read that plan file")
+        return false
+    }
+    if plan.schema_version > 1u32 {
+        set_status(mut s, "That plan was written by a newer version of BloodLoss")
+        return false
+    }
+    let name = plan.name.clone()
+    replace_plan(mut s, plan)
+    s.status = "Loaded \"${name}\""
+    true
+}

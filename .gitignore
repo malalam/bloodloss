@@ -3,3 +3,5 @@ target/
 *.wasm
 apps/web/dist/
 .DS_Store
+apps/native/app
+/bloodloss-native

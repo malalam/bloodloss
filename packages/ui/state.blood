@@ -1,0 +1,171 @@
+/// Planner UI state, messages and derivation: the single `State`/`Msg` pair shared by the
+/// native window (`apps/native`) and the browser surface (`apps/web`).
+namespace planner.ui
+
+@derive(Copy, Eq, Show)
+pub enum Tab { Plan, Results, Methodology, Help }
+
+/// One in-progress text edit: while a draft exists for a field key the form shows the raw
+/// text the user typed instead of the canonical formatting of the stored value.
+pub struct Draft { pub key: str, pub text: str }
+
+/// Inline validation message attached to a field key.
+pub struct FieldError { pub key: str, pub message: str }
+
+/// Everything the screens draw from.
+pub struct State {
+    pub plan: planner.core.Plan = planner.core.Plan {}
+    pub tab: Tab = .Plan
+    pub dark: bool = true
+    /// Open form sections (bit `i` = section `i` expanded).
+    pub open_sections: u64 = 0xFFu64
+    /// Key of the open dropdown select, "" when none.
+    pub open_sel: str = ""
+    pub drafts: Vec<Draft> = []
+    pub errors: Vec<FieldError> = []
+    pub projection: planner.core.Projection = planner.core.Projection {}
+    pub metrics: planner.core.Metrics = planner.core.Metrics {}
+    pub has_projection: bool = false
+    /// Transient status line (saved / loaded / errors).
+    pub status: str = ""
+}
+
+@derive(Eq, Show)
+pub enum Msg {
+    /// A form field changed: `Set(field key, new raw text)`.
+    Set(str, str)
+    /// A boolean form field flipped: `Toggle(field key)`.
+    Toggle(str)
+    /// Open or close the dropdown select with this key.
+    SelectToggle(str)
+    Tab(Tab)
+    Theme
+    ToggleSection(u64)
+    AddAccount,
+    DelAccount(u64),
+    AddIncome,
+    DelIncome(u64),
+    AddExpense,
+    DelExpense(u64),
+    AddDebt,
+    DelDebt(u64),
+    AddAsset,
+    DelAsset(u64),
+    AddRule,
+    DelRule(u64),
+    AddStep,
+    DelStep(u64),
+    AddMember,
+    DelMember(u64),
+    LoadDemo,
+    Reset,
+    Save,
+    Load,
+}
+
+/// The state the apps start from: the built-in demo plan, projected.
+pub fn initial_state() -> State {
+    let s = State {}
+    let s = move s
+    s.plan = demo_plan()
+    recompute(mut s)
+    move s
+}
+
+/// Recompute the projection and headline metrics after any plan change.
+pub fn recompute(mut s: State) {
+    let p = planner.engine.project_fixed(s.plan)
+    s.has_projection = p.rows.len() > 0
+    s.projection = move p
+    s.metrics = summarize(s.projection)
+}
+
+/// Replace the plan wholesale (load demo / reset / import) and drop stale drafts and errors.
+pub fn replace_plan(mut s: State, move plan: planner.core.Plan) {
+    s.plan = move plan
+    s.drafts.clear()
+    s.errors.clear()
+    s.open_sel = ""
+    recompute(mut s)
+}
+
+pub fn set_status(mut s: State, text: str) {
+    s.status = text.clone()
+}
+
+/// Draft text for a field, falling back to the canonical representation.
+pub fn text_of(s: State, key: str, canonical: str) -> str {
+    for d in s.drafts {
+        if d.key == key { return d.text.clone() }
+    }
+    canonical.clone()
+}
+
+pub fn has_draft(s: State, key: str) -> bool {
+    for d in s.drafts {
+        if d.key == key { return true }
+    }
+    false
+}
+
+pub fn put_draft(mut s: State, key: str, text: str) {
+    for d in mut s.drafts {
+        if d.key == key {
+            d.text = text.clone()
+            return
+        }
+    }
+    s.drafts.push(Draft { key: key.clone(), text: text.clone() })
+}
+
+/// Validation message for a field, "" when valid.
+pub fn error_of(s: State, key: str) -> str {
+    for e in s.errors {
+        if e.key == key { return e.message.clone() }
+    }
+    ""
+}
+
+pub fn drop_draft(mut s: State, key: str) {
+    let kept = Vec.with_capacity<Draft>(s.drafts.len())
+    for d in move std.mem.take(mut s.drafts) {
+        if d.key != key { kept.push(move d) }
+    }
+    s.drafts = move kept
+}
+
+pub fn clear_error(mut s: State, key: str) {
+    let kept = Vec.with_capacity<FieldError>(s.errors.len())
+    for e in move std.mem.take(mut s.errors) {
+        if e.key != key { kept.push(move e) }
+    }
+    s.errors = move kept
+}
+
+pub fn put_error(mut s: State, key: str, message: str) {
+    for e in mut s.errors {
+        if e.key == key {
+            e.message = message.clone()
+            return
+        }
+    }
+    s.errors.push(FieldError { key: key.clone(), message: message.clone() })
+}
+
+pub fn clear_feedback(mut s: State) {
+    s.drafts.clear()
+    s.errors.clear()
+    s.open_sel = ""
+    s.status = ""
+}
+
+/// How many validation errors are present (shown on the Plan tab badge).
+pub fn error_count(s: State) -> u64 { s.errors.len() }
+
+pub fn section_open(s: State, index: u64) -> bool {
+    (s.open_sections & (1u64 << index)) != 0u64
+}
+
+pub fn section_toggle(mut s: State, index: u64) {
+    s.open_sections = s.open_sections ^ (1u64 << index)
+}

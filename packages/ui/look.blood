@@ -1,0 +1,155 @@
+/// Palette and style helpers shared by the screens. Every style id is interned per frame
+/// (a `ui.StyleId` only lives for the frame that made it), so helpers take the view.
+namespace planner.ui
+
+pub fn theme_of(dark: bool) -> ui.Theme {
+    if dark { ui.Theme.dark() } else { ui.Theme.light() }
+}
+
+pub fn tokens_of(dark: bool) -> ui.tokens.Theme {
+    if dark { .Dark } else { .Light }
+}
+
+pub fn ok_color(dark: bool) -> ui.Color {
+    ui.Color.from_rgb(if dark { 0x7ccd8eu32 } else { 0x206b38u32 }, 1.0)
+}
+
+pub fn warn_color(dark: bool) -> ui.Color {
+    ui.Color.from_rgb(if dark { 0xe0ae57u32 } else { 0x7e4f04u32 }, 1.0)
+}
+
+pub fn danger_color(dark: bool) -> ui.Color {
+    ui.Color.from_rgb(if dark { 0xfb9890u32 } else { 0x8e3e3au32 }, 1.0)
+}
+
+pub fn info_color(dark: bool) -> ui.Color {
+    ui.Color.from_rgb(if dark { 0x93baedu32 } else { 0x215da5u32 }, 1.0)
+}
+
+/// A quiet accent used for chart series; cycles through a fixed palette.
+pub fn series_color(dark: bool, ix: u64) -> ui.Color {
+    let rgb: u32 = if dark {
+        match ix % 6u64 {
+            0u64 => 0x7fb4f5u32
+            1u64 => 0x7ccd8eu32
+            2u64 => 0xe0ae57u32
+            3u64 => 0xe8605bu32
+            4u64 => 0xb99cf0u32
+            _ => 0x5ec8c8u32
+        }
+    } else {
+        match ix % 6u64 {
+            0u64 => 0x2f6db8u32
+            1u64 => 0x206b38u32
+            2u64 => 0x9a6a08u32
+            3u64 => 0xb52a2fu32
+            4u64 => 0x6b4bb8u32
+            _ => 0x1c7a7au32
+        }
+    }
+    ui.Color.from_rgb(rgb, 1.0)
+}
+
+// ---- text styles ---------------------------------------------------------------------------
+
+pub fn st_caption(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = theme_of(dark)
+    v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_MEDIUM), color: .Some(t.muted) })
+}
+
+pub fn st_muted(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = theme_of(dark)
+    v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(t.muted) })
+}
+
+pub fn st_body(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = theme_of(dark)
+    v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR), color: .Some(t.text) })
+}
+
+pub fn st_strong(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = theme_of(dark)
+    v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(t.text) })
+}
+
+pub fn st_title(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = theme_of(dark)
+    v.style(ui.Style { font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD), color: .Some(t.text) })
+}
+
+pub fn st_h2(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = theme_of(dark)
+    v.style(ui.Style { font: ui.Font.sized(14.5, ui.FACE_SEMIBOLD), color: .Some(t.text) })
+}
+
+pub fn st_metric(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = theme_of(dark)
+    v.style(ui.Style { font: ui.Font.sized(22.0, ui.FACE_SEMIBOLD), color: .Some(t.text) })
+}
+
+pub fn st_err(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_REGULAR), color: .Some(danger_color(dark)) })
+}
+
+pub fn st_ok(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(ok_color(dark)) })
+}
+
+pub fn st_warn(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(warn_color(dark)) })
+}
+
+pub fn st_danger(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(danger_color(dark)) })
+}
+
+// ---- surfaces ------------------------------------------------------------------------------
+
+pub fn st_card(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = theme_of(dark)
+    v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, border_w: 1.0, border: .Some(t.border), pad: ui.Insets.all(12.0) })
+}
+
+pub fn st_card_flat(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = theme_of(dark)
+    v.style(ui.Style { bg: .Some(t.surface), radius: 8.0, border_w: 1.0, border: .Some(t.border), pad: ui.Insets.all(10.0) })
+}
+
+pub fn st_bar(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = theme_of(dark)
+    v.style(ui.Style { bg: .Some(t.surface), radius: 0.0, border_w: 0.0, pad: ui.Insets.xy(14.0, 8.0) })
+}
+
+pub fn st_section_head(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = theme_of(dark)
+    let bg = ui.Color.over_srgb(t.surface, t.text, 0.05)
+    v.style(ui.Style {
+        bg: .Some(bg), radius: 8.0, pad: ui.Insets.xy(12.0, 9.0),
+        hover_bg: .Some(ui.Color.over_srgb(bg, t.text, 0.06)),
+    })
+}
+
+pub fn st_field_label(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = theme_of(dark)
+    v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_MEDIUM), color: .Some(t.muted) })
+}
+
+/// Style for a single-line text field.
+pub fn st_input(mut v: ui.View<Msg>, dark: bool, focus: ui.Id) -> ui.StyleId {
+    let t = theme_of(dark)
+    v.style(ui.Style {
+        pad: ui.Insets.xy(9.0, 5.0), radius: 6.0, focus_for: focus,
+        bg: .Some(t.bg), color: .Some(t.text),
+        border_w: 1.0, border: .Some(t.border),
+    })
+}
+
+/// Small colored dot for chart legends.
+pub fn st_dot(mut v: ui.View<Msg>, color: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(color), radius: 4.0 })
+}
+
+pub fn st_chip(mut v: ui.View<Msg>, dark: bool) -> ui.StyleId {
+    let t = theme_of(dark)
+    v.style(ui.Style { bg: .Some(t.surface), radius: 6.0, border_w: 1.0, border: .Some(t.border), pad: ui.Insets.xy(10.0, 6.0) })
+}

@@ -1,0 +1,49 @@
+/// Headline metrics derived from a projection's year rows, for the UI cards and the Plan tab
+/// summary. The engine owns the projection; these sums only read what it produces.
+namespace planner.ui
+
+pub fn summarize(p: planner.core.Projection) -> planner.core.Metrics {
+    let m = planner.core.Metrics {}
+    if p.rows.len() == 0u64 { return m }
+    let ctx = p.context
+    m.retirement_age = ctx.retirement_age
+    m.years_to_retirement = if ctx.retirement_age > ctx.start_age { ctx.retirement_age - ctx.start_age } else { 0u8 }
+    let bankrupt: bool = false
+    let saw_accum: bool = false
+    let at_retire: i64 = 0
+    let first_balance: i64 = 0
+    let idx: u64 = 0
+    for r in p.rows {
+        if idx == 0u64 { first_balance = r.total_balance_cents }
+        if r.phase is .Bankrupt && !bankrupt {
+            bankrupt = true
+            m.bankruptcy_age = r.age
+        }
+        if r.phase is .Accumulation {
+            saw_accum = true
+            at_retire = r.total_balance_cents
+        } else if r.phase is .Retirement {
+            m.retirement_spending_cents += if r.spending_target_cents > 0 { r.spending_target_cents } else { r.expenses_cents }
+        }
+        m.lifelong_taxes_cents += r.taxes.total_tax_cents
+        m.lifelong_penalties_cents += r.taxes.penalties_cents
+        m.lifetime_contributions_cents += r.contributions_cents
+        m.lifetime_withdrawals_cents += r.withdrawals_cents
+        m.total_shortfall_cents += r.shortfall_cents
+        for a in r.accounts {
+            m.lifetime_growth_cents += a.growth_cents
+        }
+        idx += 1u64
+    }
+    m.portfolio_at_retirement_cents = if saw_accum { at_retire } else { first_balance }
+    m.final_balance_cents = p.rows[p.rows.len() - 1u64].total_balance_cents
+    m.success = !bankrupt && m.total_shortfall_cents == 0
+    m
+}
+
+/// Share of the lifetime contributions total that each account received, used by the
+/// results table's simple totals row. Returns 0 when the total is not positive.
+pub fn pct_of(part: i64, whole: i64) -> f64 {
+    if whole <= 0 { return 0.0 }
+    part.to_f64() / whole.to_f64()
+}

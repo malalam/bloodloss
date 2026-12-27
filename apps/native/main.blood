@@ -1,0 +1,52 @@
+/// BloodLoss desktop entry: one `ui.app.run` window over the shared `planner.ui` screens, with
+/// native JSON save/load wired to a file next to the user's home folder.
+namespace bloodloss.app
+
+fn plan_path() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? "."
+    "${home}/bloodloss-plan.json"
+}
+
+fn try_read(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch { _ => return .None }
+    .Some(text)
+}
+
+fn save_plan(mut s: planner.ui.State) needs { std.sys.Fs, std.sys.Env } {
+    let path = plan_path()
+    let text = planner.ui.export_json(s)
+    std.sys.write_text(path, text) catch { _ => {
+        planner.ui.set_status(mut s, "Could not write ${path}")
+        return
+    } }
+    planner.ui.set_status(mut s, "Saved to ${path}")
+}
+
+fn load_plan(mut s: planner.ui.State) needs { std.sys.Fs, std.sys.Env } {
+    let path = plan_path()
+    let .Some(text) = try_read(path) else {
+        planner.ui.set_status(mut s, "No saved plan at ${path}")
+        return
+    }
+    let _ = planner.ui.import_json(mut s, text)
+}
+
+fn on_native(mut s: planner.ui.State, move msg: planner.ui.Msg, mut cmds: ui.Cmds<planner.ui.Msg>) needs { std.sys.Fs, std.sys.Env } {
+    if msg is .Save {
+        save_plan(mut s)
+        return
+    }
+    if msg is .Load {
+        load_plan(mut s)
+        return
+    }
+    planner.ui.on(mut s, move msg, mut cmds)
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host } {
+        ui.app.run("BloodLoss", 1200.0, 800.0, planner.ui.initial_state(), planner.ui.draw, |mut s, move msg, mut cmds| {
+            on_native(mut s, move msg, mut cmds)
+        })
+    }
+}

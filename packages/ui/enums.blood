@@ -1,0 +1,225 @@
+/// Option tables and index <-> enum conversions used by the form controls, plus the compact
+/// text codec for `TimePoint` (reused by income, expense, debt and asset rows).
+namespace planner.ui
+
+pub const ACCOUNT_KINDS: [planner.core.AccountKind; 17] = [
+    .Savings, .TaxableBrokerage, .Traditional401k, .Traditional403b, .TraditionalIra, .Hsa,
+    .Roth401k, .Roth403b, .RothIra, .Rrsp, .EmployerRrsp, .Tfsa, .Rrif, .Lira, .Lif, .Fhsa,
+    .NonRegistered,
+]
+pub const ACCOUNT_KIND_LABELS: [str; 17] = [
+    "Savings", "Taxable brokerage", "Traditional 401(k)", "Traditional 403(b)", "Traditional IRA",
+    "HSA", "Roth 401(k)", "Roth 403(b)", "Roth IRA", "RRSP", "Employer RRSP", "TFSA", "RRIF",
+    "LIRA", "LIF", "FHSA", "Non-registered",
+]
+pub fn account_kind_index(k: planner.core.AccountKind) -> u64 {
+    match k {
+        .Savings => 0, .TaxableBrokerage => 1, .Traditional401k => 2, .Traditional403b => 3,
+        .TraditionalIra => 4, .Hsa => 5, .Roth401k => 6, .Roth403b => 7, .RothIra => 8,
+        .Rrsp => 9, .EmployerRrsp => 10, .Tfsa => 11, .Rrif => 12, .Lira => 13, .Lif => 14,
+        .Fhsa => 15, .NonRegistered => 16,
+    }
+}
+pub fn account_kind_at(i: u64) -> Option<planner.core.AccountKind> { if i < 17u64 { .Some(ACCOUNT_KINDS[i]) } else { .None } }
+
+pub const INCOME_KINDS: [planner.core.IncomeKind; 8] = [
+    .Wage, .SocialSecurity, .Pension, .Annuity, .TaxFree, .OtherIncome, .Rental, .SelfEmployment,
+]
+pub const INCOME_KIND_LABELS: [str; 8] = [
+    "Wages & salary", "Social Security", "Pension", "Annuity", "Tax-free", "Other income",
+    "Rental", "Self-employment",
+]
+pub fn income_kind_index(k: planner.core.IncomeKind) -> u64 {
+    match k {
+        .Wage => 0, .SocialSecurity => 1, .Pension => 2, .Annuity => 3, .TaxFree => 4,
+        .OtherIncome => 5, .Rental => 6, .SelfEmployment => 7,
+    }
+}
+pub fn income_kind_at(i: u64) -> Option<planner.core.IncomeKind> { if i < 8u64 { .Some(INCOME_KINDS[i]) } else { .None } }
+
+pub const FREQUENCIES: [planner.core.Frequency; 6] = [
+    .OneTime, .Yearly, .Quarterly, .Monthly, .Biweekly, .Weekly,
+]
+pub const FREQUENCY_LABELS: [str; 6] = ["One-time", "Yearly", "Quarterly", "Monthly", "Biweekly", "Weekly"]
+pub fn frequency_index(f: planner.core.Frequency) -> u64 {
+    match f {
+        .OneTime => 0, .Yearly => 1, .Quarterly => 2, .Monthly => 3, .Biweekly => 4, .Weekly => 5,
+    }
+}
+pub fn frequency_at(i: u64) -> Option<planner.core.Frequency> { if i < 6u64 { .Some(FREQUENCIES[i]) } else { .None } }
+
+pub const FILING_STATUSES: [planner.core.FilingStatus; 3] = [
+    .Single, .MarriedFilingJointly, .HeadOfHousehold,
+]
+pub const FILING_LABELS: [str; 3] = ["Single", "Married filing jointly", "Head of household"]
+pub fn filing_index(f: planner.core.FilingStatus) -> u64 {
+    match f { .Single => 0, .MarriedFilingJointly => 1, .HeadOfHousehold => 2 }
+}
+pub fn filing_at(i: u64) -> Option<planner.core.FilingStatus> { if i < 3u64 { .Some(FILING_STATUSES[i]) } else { .None } }
+
+pub const SIM_MODES: [planner.core.SimulationMode; 5] = [
+    .FixedReturns, .StochasticReturns, .HistoricalReturns, .MonteCarloStochastic, .MonteCarloHistorical,
+]
+pub const SIM_MODE_LABELS: [str; 5] = [
+    "Fixed returns", "Stochastic returns", "Historical backtest", "Monte Carlo (stochastic)",
+    "Monte Carlo (historical)",
+]
+pub fn sim_mode_index(m: planner.core.SimulationMode) -> u64 {
+    match m {
+        .FixedReturns => 0, .StochasticReturns => 1, .HistoricalReturns => 2,
+        .MonteCarloStochastic => 3, .MonteCarloHistorical => 4,
+    }
+}
+pub fn sim_mode_at(i: u64) -> Option<planner.core.SimulationMode> { if i < 5u64 { .Some(SIM_MODES[i]) } else { .None } }
+
+pub const COUNTRIES: [planner.core.Country; 2] = [.Us, .Ca]
+pub const COUNTRY_LABELS: [str; 2] = ["United States", "Canada"]
+pub fn country_index(c: planner.core.Country) -> u64 { match c { .Us => 0, .Ca => 1 } }
+pub fn country_at(i: u64) -> Option<planner.core.Country> { if i < 2u64 { .Some(COUNTRIES[i]) } else { .None } }
+
+pub const EXPENSE_KINDS: [planner.core.ExpenseKind; 2] = [.Essential, .Discretionary]
+pub const EXPENSE_KIND_LABELS: [str; 2] = ["Essential", "Discretionary"]
+pub fn expense_kind_index(k: planner.core.ExpenseKind) -> u64 { match k { .Essential => 0, .Discretionary => 1 } }
+pub fn expense_kind_at(i: u64) -> Option<planner.core.ExpenseKind> { if i < 2u64 { .Some(EXPENSE_KINDS[i]) } else { .None } }
+
+pub const INTEREST_TYPES: [planner.core.InterestType; 2] = [.Simple, .Compound]
+pub const INTEREST_TYPE_LABELS: [str; 2] = ["Simple", "Compound"]
+pub fn interest_type_index(t: planner.core.InterestType) -> u64 { match t { .Simple => 0, .Compound => 1 } }
+pub fn interest_type_at(i: u64) -> Option<planner.core.InterestType> { if i < 2u64 { .Some(INTEREST_TYPES[i]) } else { .None } }
+
+pub const COMPOUNDINGS: [planner.core.Compounding; 2] = [.Daily, .Monthly]
+pub const COMPOUNDING_LABELS: [str; 2] = ["Daily", "Monthly"]
+pub fn compounding_index(c: planner.core.Compounding) -> u64 { match c { .Daily => 0, .Monthly => 1 } }
+pub fn compounding_at(i: u64) -> Option<planner.core.Compounding> { if i < 2u64 { .Some(COMPOUNDINGS[i]) } else { .None } }
+
+pub const ASSET_KINDS: [planner.core.AssetKind; 2] = [.PrimaryResidence, .Other]
+pub const ASSET_KIND_LABELS: [str; 2] = ["Primary residence", "Other"]
+pub fn asset_kind_index(k: planner.core.AssetKind) -> u64 { match k { .PrimaryResidence => 0, .Other => 1 } }
+pub fn asset_kind_at(i: u64) -> Option<planner.core.AssetKind> { if i < 2u64 { .Some(ASSET_KINDS[i]) } else { .None } }
+
+pub const RULE_AMOUNT_KINDS: [str; 3] = ["Fixed amount", "Percent of surplus", "Unlimited"]
+pub fn rule_amount_index(a: planner.core.ContributionAmount) -> u64 {
+    match a { .DollarAmount { .. } => 0, .PercentRemaining { .. } => 1, .Unlimited => 2 }
+}
+
+pub const STRATEGY_LABELS: [str; 2] = ["Fixed retirement age", "SWR target"]
+pub fn strategy_index(s: planner.core.RetirementStrategy) -> u64 {
+    match s { .FixedAge { .. } => 0, .SwrTarget { .. } => 1 }
+}
+
+pub const SPEND_MODE_LABELS: [str; 2] = ["Withdrawal rate", "Annual amount"]
+pub fn spend_mode_index(m: planner.core.SpendingMode) -> u64 { match m { .WithdrawalRate => 0, .Amount => 1 } }
+
+pub const LEFTOVER_LABELS: [str; 2] = ["Save", "Spend"]
+pub fn leftover_index(l: planner.core.LeftoverRule) -> u64 { match l { .Spend => 0, .Save => 1 } }
+
+pub const PAYMENT_LABELS: [str; 2] = ["Cash", "Loan"]
+pub fn payment_index(p: planner.core.PaymentMethod) -> u64 { match p { .Cash => 0, .Loan { .. } => 1 } }
+
+/// Compact text form of a `TimePoint`: "Start", "Retirement", "LifeExpectancy", "Age 60",
+/// "Date 2030-01". Empty text means "no end".
+pub fn timepoint_text(tp: planner.core.TimePoint) -> str {
+    match tp {
+        .Start => "Start"
+        .Retirement => "Retirement"
+        .LifeExpectancy => "LifeExpectancy"
+        .Age { age } => "Age ${age}"
+        .Date { year, month } => "Date ${year}-${month}"
+    }
+}
+
+/// Parse the compact `TimePoint` text form. Returns `Option.None` on anything else.
+pub fn parse_timepoint(text: str) -> Option<planner.core.TimePoint> {
+    let t = text.trim()
+    if t == "Start" || t == "start" { return .Some(.Start) }
+    if t == "Retirement" || t == "retirement" { return .Some(.Retirement) }
+    if t == "LifeExpectancy" || t == "life" || t == "End" || t == "end" { return .Some(.LifeExpectancy) }
+    if t.starts_with("Age ") || t.starts_with("age ") {
+        let rest = t[4..t.len()].clone()
+        let .Some(n) = parse_int(rest) else { return .None }
+        if n < 0 || n > 120 { return .None }
+        return .Some(.Age { age: n.to_u8() })
+    }
+    if t.starts_with("Date ") || t.starts_with("date ") {
+        let rest = t[5..t.len()].clone()
+        let parts = rest.split("-")
+        if parts.len() != 2u64 { return .None }
+        let .Some(y) = parse_int(parts[0]) else { return .None }
+        let .Some(m) = parse_int(parts[1]) else { return .None }
+        if y < 1900 || y > 2200 || m < 1 || m > 12 { return .None }
+        return .Some(.Date { year: y.to_i32(), month: m.to_u8() })
+    }
+    let .Some(n) = parse_int(t) else { return .None }
+    if n < 0 || n > 120 { return .None }
+    .Some(.Age { age: n.to_u8() })
+}
+
+/// Trimmed integer, commas allowed. `Option.None` when it is not an integer.
+pub fn parse_int(text: str) -> Option<i64> {
+    let t = text.trim().replace(",", "")
+    if t.is_empty() { return .None }
+    let v = std.num.parse_i64(t) catch { _ => return .None }
+    .Some(v)
+}
+
+pub fn parse_uint(text: str) -> Option<u64> {
+    let t = text.trim().replace(",", "")
+    if t.is_empty() { return .None }
+    let v = std.num.parse_u64(t) catch { _ => return .None }
+    .Some(v)
+}
+
+/// Parse a percentage (decimal fraction): "4.5" or "4.5%" -> 0.045.
+pub fn parse_pct(text: str) -> Option<f64> {
+    let t = text.trim().replace("%", "").replace(",", "")
+    if t.is_empty() { return .None }
+    let v = std.num.parse_f64(t) catch { _ => return .None }
+    if !std.f64.is_finite(v) { return .None }
+    .Some(v / 100.0)
+}
+
+/// Parse a plain decimal number (no percent scaling).
+pub fn parse_plain(text: str) -> Option<f64> {
+    let t = text.trim().replace(",", "")
+    if t.is_empty() { return .None }
+    let v = std.num.parse_f64(t) catch { _ => return .None }
+    if !std.f64.is_finite(v) { return .None }
+    .Some(v)
+}
+
+/// Money text for a form field: "12,500.00" (no currency symbol).
+pub fn money_field_text(cents: i64) -> str { planner.core.format_money(cents, "") }
+
+/// Percent text for a rate form field: 0.045 -> "4.50".
+pub fn pct_field_text(rate: f64) -> str {
+    let scaled = planner.core.round_decimals(rate * 100.0, 2u64)
+    format_fixed2(scaled)
+}
+
+/// Two-decimal formatting that keeps trailing zeros ("4.50" rather than "4.5").
+pub fn format_fixed2(x: f64) -> str {
+    let hundredths = (x * 100.0 + 0.5).to_i64()
+    let sign = if hundredths < 0 { "-" } else { "" }
+    let abs: i64 = if hundredths < 0 { 0 - hundredths } else { hundredths }
+    let whole = abs / 100
+    let frac = abs % 100
+    let frac_str = if frac < 10 { "0${frac}" } else { "${frac}" }
+    "${sign}${whole}.${frac_str}"
+}
+
+/// Optional money field: "" -> None; otherwise the parsed cents.
+pub fn opt_money_text(v: Option<i64>) -> str {
+    match v { .Some(c) => money_field_text(c), .None => "" }
+}
+
+pub fn opt_int_text(v: Option<i64>) -> str {
+    match v { .Some(n) => "${n}", .None => "" }
+}
+
+pub fn opt_pct_text(v: Option<f64>) -> str {
+    match v { .Some(r) => pct_field_text(r), .None => "" }
+}
+
+pub fn opt_timepoint_text(v: Option<planner.core.TimePoint>) -> str {
+    match v { .Some(tp) => timepoint_text(tp), .None => "" }
+}

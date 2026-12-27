@@ -1,0 +1,94 @@
+/// `draw`: the whole app for one frame. Top bar (name, tabs, actions), the active tab, footer.
+namespace planner.ui
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let dark = s.dark
+    let tk = tokens_of(dark)
+    let t = theme_of(dark)
+    let vp = v.vp()
+    let root = v.style(ui.Style { bg: .Some(t.bg) })
+    v.col("root", ui.Box { h: .Fill, gap: 0.0, style: root }) { mut v =>
+        draw_topbar(s, mut v, dark, tk)
+        v.col("body", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets.xy(14.0, 10.0) }) { mut v =>
+            match s.tab {
+                .Plan => draw_plan_tab(s, mut v, dark, tk, vp)
+                .Results => draw_results_tab(s, mut v, dark, tk, vp)
+                .Methodology => draw_methodology_tab(s, mut v, dark)
+                .Help => draw_help_tab(s, mut v, dark)
+            }
+        }
+        draw_footer(s, mut v, dark)
+    }
+}
+
+fn draw_topbar(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme) {
+    let row_st = st_bar(mut v, dark)
+    v.row("topbar", ui.Box { h: .Hug, style: row_st, align: .Center, gap: 10.0 }) { mut v =>
+        v.label_styled("BloodLoss", st_title(mut v, dark))
+        form_field_w(mut v, "plan_name", "Plan name", text_of(s, "plan.name", s.plan.name), 170.0, dark, |move text| Msg.Set("plan.name".clone(), move text))
+        ui.kit.tabs(mut v, "tabs", TAB_LABELS, tab_index(s.tab), .Pill, tk, |ix| Msg.Tab(tab_at(ix)))
+        v.space()
+        if !s.status.is_empty() { v.label_styled(s.status, st_muted(mut v, dark)) }
+        if s.errors.len() > 0u64 {
+            ui.kit.badge(mut v, "issues", "${s.errors.len()} to fix", .Warn, tk)
+        }
+        ui.kit.button(mut v, "theme", if dark { "Light" } else { "Dark" }, ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, tk, Msg.Theme)
+        ui.kit.button(mut v, "demo", "Load demo", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, tk, Msg.LoadDemo)
+        ui.kit.button(mut v, "save", "Save", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.Save)
+        ui.kit.button(mut v, "load", "Load", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.Load)
+        ui.kit.button(mut v, "reset", "Reset", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm }, tk, Msg.Reset)
+    }
+}
+
+fn draw_footer(s: State, mut v: ui.View<Msg>, dark: bool) {
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let country = match s.plan.country { .Us => "United States", .Ca => "Canada" }
+    let line = "Planning estimates only — not tax, legal or investment advice.  Currency ${sym}  ·  ${country}  ·  Start ${s.plan.start_year}-${s.plan.start_month}  ·  Fixed returns"
+    v.row("footer", ui.Box { h: .Hug, pad: ui.Insets.xy(14.0, 6.0) }) { mut v =>
+        v.label_styled(line, st_muted(mut v, dark))
+    }
+}
+
+fn draw_plan_tab(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
+    if vp.w < 900.0 {
+        v.scroll("stack", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
+            v.col("inputs", ui.Box { h: .Hug, gap: 10.0 }) { mut v => draw_inputs(s, mut v, dark, tk) }
+            v.col("summary", ui.Box { h: .Hug, gap: 10.0 }) { mut v => draw_summary_column(s, mut v, dark, tk, vp) }
+        }
+    } else {
+        v.row("split", ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
+            v.scroll("inputs", ui.Box { w: .Fixed { pt: 500.0 }, h: .Fill, gap: 10.0 }) { mut v => draw_inputs(s, mut v, dark, tk) }
+            v.scroll("summary", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v => draw_summary_column(s, mut v, dark, tk, vp) }
+        }
+    }
+}
+
+fn draw_summary_column(s: State, mut v: ui.View<Msg>, dark: bool, tk: ui.tokens.Theme, vp: ui.Size) {
+    draw_metric_cards(s, mut v, dark)
+    if !s.has_projection {
+        draw_empty_projection(mut v, dark)
+        return
+    }
+    let w = summary_chart_width(vp)
+    draw_portfolio_chart(s, mut v, dark, w)
+    let hint = "Open the Results tab for income, tax and year-by-year detail."
+    v.label_styled(hint, st_muted(mut v, dark))
+    let _ = tk
+}
+
+fn draw_empty_projection(mut v: ui.View<Msg>, dark: bool) {
+    v.col("empty", ui.Box { style: st_card(mut v, dark), gap: 6.0 }) { mut v =>
+        v.label_styled("No projection yet", st_h2(mut v, dark))
+        v.label_styled("The projection engine returned no rows for this plan. Check the timeline and accounts, then edit any field to recompute.", st_body(mut v, dark))
+    }
+}
+
+pub fn summary_chart_width(vp: ui.Size) -> f32 {
+    let raw = if vp.w < 900.0 { vp.w - 70.0 } else { vp.w - 570.0 }
+    if raw < 260.0 { 260.0 } else if raw > 1100.0 { 1100.0 } else { raw }
+}
+
+pub fn full_chart_width(vp: ui.Size) -> f32 {
+    let raw = vp.w - 80.0
+    if raw < 260.0 { 260.0 } else if raw > 1100.0 { 1100.0 } else { raw }
+}
