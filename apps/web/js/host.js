@@ -877,6 +877,10 @@ export async function start(opts = {}) {
   const [kind, draw] = renRes.value
   let width = 0, height = fixedHeight || posFinite(surface.clientHeight) || 134
   let scale = 1, serial = 0, sendSeq = 0, raf = 0, timer = 0, pointer = null, pointerCaptured = false
+  // BloodLoss local patch: pointermove is coalesced to at most one hover dispatch per animation
+  // frame (latest position wins), so sweeping the mouse over a chart never floods the surface.
+  let moveRaf = 0, pendingMove = null
+  const cancelPendingMove = () => { if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0 } pendingMove = null }
   let detachWindowPointer = null, observer = null, sync = null, tornDown = false
   let lastInputWasPointer = false, lastFrame = null, lastStepNow = 0
   let showShapes = el('back-toggle')?.checked !== false, showLabels = el('labels-toggle')?.checked !== false, lastInterleaved = false
@@ -949,6 +953,7 @@ export async function start(opts = {}) {
   function teardown() {
     if (tornDown) return
     tornDown = true
+    cancelPendingMove()
     lastFrame = null
     lastInterleaved = false
     releasePointer()
@@ -1153,11 +1158,21 @@ export async function start(opts = {}) {
       }
     })
     listen(surface, 'pointermove', e => {
-      if (isInputElement(e.target)) return
-      if (e.isPrimary && (pointer === null || e.pointerId === pointer)) point(ev.move, e)
+      if (tornDown || isInputElement(e.target) || !e.isPrimary) return
+      if (pointer !== null && e.pointerId !== pointer) return
+      // While a button is captured (drag), send immediately; plain hover is coalesced per frame.
+      if (pointer !== null) { cancelPendingMove(); point(ev.move, e); return }
+      pendingMove = e
+      if (moveRaf) return
+      moveRaf = requestAnimationFrame(() => {
+        moveRaf = 0
+        const m = pendingMove
+        pendingMove = null
+        if (m && !tornDown && !ui.dead && pointer === null) point(ev.move, m)
+      })
     })
     listen(surface, 'pointerup', onPointerUp)
-    listen(surface, 'pointerleave', () => { if (pointer === null) send(ev.move, 0, -16, -16) })
+    listen(surface, 'pointerleave', () => { cancelPendingMove(); if (pointer === null) send(ev.move, 0, -16, -16) })
     listen(surface, 'lostpointercapture', onPointerCancel)
     listen(surface, 'pointercancel', onPointerCancel)
     listen(surface, 'wheel', e => {

@@ -113,7 +113,9 @@ pub fn paint_brand_mark(mut c: ui.canvas.Ctx, look: Look) {
     c.line(ui.canvas.Pt.new(10.6, 9.0), ui.canvas.Pt.new(12.6, 14.8), pulse)
     c.line(ui.canvas.Pt.new(12.6, 14.8), ui.canvas.Pt.new(14.4, 12.2), pulse)
     c.line(ui.canvas.Pt.new(14.4, 12.2), ui.canvas.Pt.new(15.8, 12.2), pulse)
-    let sheen = ui.canvas.StrokeStyle { width: 1.2, ink: acc.with_alpha(0.55), caps: ui.CAP_ROUND, drift: ui.canvas.Drift.Spin { rad_per_s: 1.1 } }
+    // Static half-ring accent: a drifting (spinning) stroke would keep the window asking for
+    // frames forever and burn idle CPU (especially in the browser's Canvas 2D host).
+    let sheen = ui.canvas.StrokeStyle { width: 1.2, ink: acc.with_alpha(0.55), caps: ui.CAP_ROUND }
     c.arc(ui.canvas.Pt.new(11.0, 11.4), 10.5, 0.0, 1.15, sheen)
 }
 

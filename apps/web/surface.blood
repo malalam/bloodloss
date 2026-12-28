@@ -6,7 +6,11 @@ struct State { model: planner.ui.State, surface: ui.web.Surface<planner.ui.Msg> 
 
 @export("open_surface")
 pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
-    std.hot.box_new<State>(State { model: planner.ui.initial_state(), surface: ui.web.Surface.open<planner.ui.Msg>(width, height, reduced) })
+    let m = planner.ui.initial_state()
+    // Browser build: no chart grow-in springs (keeps hover/idle frames cheap in Canvas 2D;
+    // reduced motion is the default there).
+    m.animate = false
+    std.hot.box_new<State>(State { model: m, surface: ui.web.Surface.open<planner.ui.Msg>(width, height, reduced) })
 }
 
 @export("close_surface")

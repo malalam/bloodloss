@@ -1826,3 +1826,43 @@ test "scenario switch offers exactly two choices (Pessimistic / Average)" {
     assert scene.rect_of(res.child("scenario").child("tabs").index(1u64).child("tab")) is .Some(_)
     assert scene.rect_of(res.child("scenario").child("tabs").index(2u64).child("tab")) is .None
 }
+
+test "the UI settles to idle: grow-in springs stop and nothing animates forever" {
+    for animate in [true, false] {
+        let s = demo_state()
+        s.tab = .Results
+        s.animate = animate
+        let scene = ui.Scene.open<Msg>(32768, 1200.0, 800.0)
+        if animate { scene.prefer(.Full) } else { scene.prefer(.Instant) }
+        let shell = ui.Window.headless(.Dark)
+        let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+        let idle_streak: u64 = 0
+        let nonidle: u64 = 0
+        let t: u64 = 0u64
+        for i in 0..400u64 {
+            t += 16_666_667u64
+            scene.input_with(mut s, .Tick { now_ns: t }, draw, web_on)
+            let k = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+            if k is ui.engine.FrameKind.Idle { idle_streak += 1 } else { idle_streak = 0; nonidle += 1 }
+            if idle_streak >= 20u64 { break }
+        }
+        assert idle_streak >= 20u64
+        // once settled, more time passes with no new work
+        for i in 0..30u64 {
+            t += 16_666_667u64
+            scene.input_with(mut s, .Tick { now_ns: t }, draw, web_on)
+            let k = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+            assert k is ui.engine.FrameKind.Idle
+        }
+        if !animate { assert nonidle <= 2u64 }
+        let _ = nonidle
+    }
+    // the brand mark paints no drifting stroke (a drift would repaint forever)
+    let s = demo_state()
+    let scene = ui.Scene.open<Msg>(32768, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    assert scene.step_with(s, mut shell, ui.OutlineText {}, draw) is ui.engine.FrameKind.Idle
+}

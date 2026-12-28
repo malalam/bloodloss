@@ -107,7 +107,7 @@ fn paint_portfolio_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Lo
         peak = row_peak_balance(rows).to_f32()
     }
     let maxv = if peak > 0.0 { peak } else { 1.0 }
-    let idxs = sample_n(n, 31)
+    let idxs = sample_n(n, 17)
     let k = idxs.len()
     let g = grid_stroke(look)
     c.line(click_pt(left, base), click_pt(right, base), g)
@@ -199,7 +199,7 @@ fn paint_cashflow_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Loo
         if r.expenses_cents > peak { peak = r.expenses_cents }
     }
     let maxv = peak.to_f32()
-    let idxs = sample_n(n, 21)
+    let idxs = sample_n(n, 17)
     let k = idxs.len()
     let g = grid_stroke(look)
     c.line(click_pt(left, base), click_pt(right, base), g)
@@ -321,7 +321,7 @@ fn paint_taxes_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Look) 
         if mr > marg_top { marg_top = mr }
     }
     let maxv = peak.to_f32()
-    let idxs = sample_n(n, 23)
+    let idxs = sample_n(n, 17)
     let k = idxs.len()
     let g = grid_stroke(look)
     c.line(click_pt(left, base), click_pt(right, base), g)
@@ -418,7 +418,7 @@ fn paint_mc_fan_core(s: State, mc: planner.core.MultiSummary, mut c: ui.canvas.C
         if y.mean_balance_cents > peak { peak = y.mean_balance_cents }
     }
     let maxv = peak.to_f32()
-    let idxs = sample_n(n, 25)
+    let idxs = sample_n(n, 17)
     let k = idxs.len()
     let g = grid_stroke(look)
     c.line(click_pt(left, base), click_pt(right, base), g)
@@ -718,7 +718,7 @@ fn paint_bracket_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Look
     let n = s.projection.rows.len()
     if n == 0u64 || !s.has_chart || cd.ordinary_taxable_income.values.len() != n { return }
     let maxv = bracket_max(s)
-    let idxs = sample_n(n, 26)
+    let idxs = sample_n(n, 17)
     let k = idxs.len()
     let g = grid_stroke(look)
     c.line(click_pt(left, base), click_pt(right, base), g)

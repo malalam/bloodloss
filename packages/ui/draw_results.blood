@@ -224,7 +224,7 @@ fn draw_portfolio_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
                 legend_chip(mut v, "chip", "Real (today's $)", accent_color(look), s.real_mode, look, Msg.ToggleReal)
             }
         }
-        let reveal = v.spring("rv_worth", 1.0, motion.REFLOW)
+        let reveal = if s.animate { v.spring("rv_worth", 1.0, motion.REFLOW) } else { 1.0 }
         v.canvas("c", ui.Size { w: w, h: 196.0 }) { mut c, _ =>
             c.set_clip(ui.Rect.new(0.0, 0.0, w * reveal + 1.0, 200.0))
             paint_portfolio_core(s, mut c, w, 196.0, look)
@@ -265,7 +265,7 @@ fn draw_cashflow_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
                 v.label_styled("Net savings band (green) / shortfall band (red)", st_muted(mut v, look))
             }
         }
-        let reveal = v.spring("rv_flow", 1.0, motion.REFLOW)
+        let reveal = if s.animate { v.spring("rv_flow", 1.0, motion.REFLOW) } else { 1.0 }
         v.canvas("c", ui.Size { w: w, h: 176.0 }) { mut c, _ =>
             c.set_clip(ui.Rect.new(0.0, 0.0, w * reveal + 1.0, 180.0))
             paint_cashflow_core(s, mut c, w, 176.0, look)
@@ -322,7 +322,7 @@ fn draw_taxes_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
                 }
             }
         }
-        let reveal = v.spring("rv_tax", 1.0, motion.REFLOW)
+        let reveal = if s.animate { v.spring("rv_tax", 1.0, motion.REFLOW) } else { 1.0 }
         v.canvas("c", ui.Size { w: w, h: 164.0 }) { mut c, _ =>
             c.set_clip(ui.Rect.new(0.0, 0.0, w * reveal + 1.0, 170.0))
             paint_taxes_core(s, mut c, w, 164.0, look)
@@ -404,7 +404,7 @@ fn draw_bracket_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
                 }
             }
         }
-        let reveal = v.spring("rv_bracket", 1.0, motion.REFLOW)
+        let reveal = if s.animate { v.spring("rv_bracket", 1.0, motion.REFLOW) } else { 1.0 }
         v.canvas("c", ui.Size { w: w, h: 150.0 }) { mut c, _ =>
             c.set_clip(ui.Rect.new(0.0, 0.0, w * reveal + 1.0, 156.0))
             paint_bracket_core(s, mut c, w, 150.0, look)
@@ -770,7 +770,7 @@ fn draw_mc_fan(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, loo
                 v.label_styled("Bankrupt", st_muted(mut v, look))
             }
         }
-        let reveal = v.spring("rv_mc", 1.0, motion.REFLOW)
+        let reveal = if s.animate { v.spring("rv_mc", 1.0, motion.REFLOW) } else { 1.0 }
         v.canvas("c", ui.Size { w: w, h: 196.0 }) { mut c, _ =>
             c.set_clip(ui.Rect.new(0.0, 0.0, w * reveal + 1.0, 200.0))
             paint_mc_fan_core(s, mc, mut c, w, 196.0, look)

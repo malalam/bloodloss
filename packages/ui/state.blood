@@ -42,6 +42,9 @@ pub struct State {
     pub has_chart: bool = false,
     /// Portfolio chart in today's dollars (ChartData.net_worth_real) instead of nominal.
     pub real_mode: bool = false
+    /// Chart grow-in reveal springs. Native leaves this on (ui motion snaps it under reduced
+    /// motion); the browser build turns it off so idle/hover frames are cheap.
+    pub animate: bool = true
     /// Open form sections (bit `i` = section `i` expanded).
     pub open_sections: u64 = 0x1FFu64
     /// Key of the open dropdown select, "" when none.
