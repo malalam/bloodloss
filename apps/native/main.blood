@@ -131,6 +131,9 @@ pub fn main() -> u8 {
             .None => {}
         }
         write_session(s)
+        // Native-only: run the brand sheen once on launch (BrandTick ~20 times via the shell
+        // timer), then it rests at 1.0 and no timer is declared — idle stays 0 frames.
+        s.brand_sweep = 0.0
         let r = ui.app.Runner.open<ui.app.Main, planner.ui.Msg>()
         defer r.close()
         r.set_quit_policy(.Ask)
@@ -144,6 +147,9 @@ pub fn main() -> u8 {
                     })
                     sh.on_close(planner.ui.Msg.CloseRequested)
                     sh.on_quit(planner.ui.Msg.QuitRequested)
+                    if st.brand_sweep < 1.0 {
+                        sh.every("brand_sheen", std.time.millis(16), planner.ui.Msg.BrandTick)
+                    }
                 },
                 |_id, st, mut v| { planner.ui.draw(st, mut v) },
                 |mut st, move msg, mut cmds| { on_native(mut st, move msg, mut cmds) })

@@ -107,7 +107,7 @@ fn paint_portfolio_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Lo
         peak = row_peak_balance(rows).to_f32()
     }
     let maxv = if peak > 0.0 { peak } else { 1.0 }
-    let idxs = sample_n(n, 17)
+    let idxs = sample_n(n, s.chart_points)
     let k = idxs.len()
     let g = grid_stroke(look)
     c.line(click_pt(left, base), click_pt(right, base), g)
@@ -199,7 +199,7 @@ fn paint_cashflow_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Loo
         if r.expenses_cents > peak { peak = r.expenses_cents }
     }
     let maxv = peak.to_f32()
-    let idxs = sample_n(n, 17)
+    let idxs = sample_n(n, s.chart_points)
     let k = idxs.len()
     let g = grid_stroke(look)
     c.line(click_pt(left, base), click_pt(right, base), g)
@@ -212,19 +212,23 @@ fn paint_cashflow_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Loo
     let spacing = if k <= 1u64 { (right - left) } else { (right - left) / (k - 1u64).to_f32() }
     let bw = spacing * 0.32
     let half = if bw > 16.0 { 8.0 } else if bw < 2.0 { 1.0 } else { bw * 0.5 }
-    // net-savings band between the two bar tops (income above spending = green, else red)
+    // net-savings band between the two bar tops (income above spending = green, else red). Only
+    // consecutive samples with the same sign are joined: across a sign flip (retirement) the
+    // quad would stretch into a misleading wedge, so that seam is left open.
     if k >= 2u64 {
         for j in 0..(k - 1u64) {
             let r0 = rows[idxs[j]]
             let r1 = rows[idxs[j + 1u64]]
+            let pos0 = r0.income_cents >= r0.expenses_cents
+            let pos1 = r1.income_cents >= r1.expenses_cents
+            if pos0 != pos1 { continue }
             let x0 = ch_x(left, right, j, k)
             let x1 = ch_x(left, right, j + 1u64, k)
             let yi0 = ch_y(base, top, r0.income_cents.to_f32(), maxv)
             let yi1 = ch_y(base, top, r1.income_cents.to_f32(), maxv)
             let ye0 = ch_y(base, top, r0.expenses_cents.to_f32(), maxv)
             let ye1 = ch_y(base, top, r1.expenses_cents.to_f32(), maxv)
-            let pos = r0.income_cents >= r0.expenses_cents
-            let fill = if pos { ok.with_alpha(0.16) } else { danger.with_alpha(0.14) }
+            let fill = if pos0 { ok.with_alpha(0.16) } else { danger.with_alpha(0.07) }
             c.tri(click_pt(x0, yi0), click_pt(x1, yi1), click_pt(x1, ye1), fill, fill, fill, 0u32)
             c.tri(click_pt(x0, yi0), click_pt(x1, ye1), click_pt(x0, ye0), fill, fill, fill, 0u32)
         }
@@ -321,7 +325,7 @@ fn paint_taxes_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Look) 
         if mr > marg_top { marg_top = mr }
     }
     let maxv = peak.to_f32()
-    let idxs = sample_n(n, 17)
+    let idxs = sample_n(n, s.chart_points)
     let k = idxs.len()
     let g = grid_stroke(look)
     c.line(click_pt(left, base), click_pt(right, base), g)
@@ -418,7 +422,7 @@ fn paint_mc_fan_core(s: State, mc: planner.core.MultiSummary, mut c: ui.canvas.C
         if y.mean_balance_cents > peak { peak = y.mean_balance_cents }
     }
     let maxv = peak.to_f32()
-    let idxs = sample_n(n, 17)
+    let idxs = sample_n(n, s.chart_points)
     let k = idxs.len()
     let g = grid_stroke(look)
     c.line(click_pt(left, base), click_pt(right, base), g)
@@ -718,7 +722,7 @@ fn paint_bracket_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Look
     let n = s.projection.rows.len()
     if n == 0u64 || !s.has_chart || cd.ordinary_taxable_income.values.len() != n { return }
     let maxv = bracket_max(s)
-    let idxs = sample_n(n, 17)
+    let idxs = sample_n(n, s.chart_points)
     let k = idxs.len()
     let g = grid_stroke(look)
     c.line(click_pt(left, base), click_pt(right, base), g)

@@ -97,10 +97,11 @@ fn draw_plan_issues(s: State, mut v: ui.View<Msg>, look: Look) {
     }
 }
 
-/// The brand mark: a stylised blood drop with a pulse line, in the palette accent, and a faint
-/// static half-ring. Everything here is static on purpose: a drifting (animated) stroke keeps
-/// the window asking for frames forever, which pegs the browser's Canvas 2D host at 60 fps idle.
-pub fn paint_brand_mark(mut c: ui.canvas.Ctx, look: Look) {
+/// The brand mark: a stylised blood drop with a pulse line, in the palette accent, inside a
+/// faint ring. `sweep` < 1.0 (native one-shot, ~20 ticks after launch) runs a short sheen along
+/// the ring and fades it out; at 1.0 everything is static. Nothing here drifts forever: a
+/// perpetual canvas drift would keep the window asking for frames and peg idle CPU.
+pub fn paint_brand_mark(mut c: ui.canvas.Ctx, look: Look, sweep: f32) {
     let acc = accent_color(look)
     let hi = accent_hover(look)
     let top = ui.canvas.Pt.new(11.0, 2.6)
@@ -114,18 +115,26 @@ pub fn paint_brand_mark(mut c: ui.canvas.Ctx, look: Look) {
     c.line(ui.canvas.Pt.new(10.6, 9.0), ui.canvas.Pt.new(12.6, 14.8), pulse)
     c.line(ui.canvas.Pt.new(12.6, 14.8), ui.canvas.Pt.new(14.4, 12.2), pulse)
     c.line(ui.canvas.Pt.new(14.4, 12.2), ui.canvas.Pt.new(15.8, 12.2), pulse)
-    // Static half-ring accent: a drifting (spinning) stroke would keep the window asking for
-    // frames forever and burn idle CPU (especially in the browser's Canvas 2D host).
-    let sheen = ui.canvas.StrokeStyle { width: 1.2, ink: acc.with_alpha(0.55), caps: ui.CAP_ROUND }
-    c.arc(ui.canvas.Pt.new(11.0, 11.4), 10.5, 0.0, 1.15, sheen)
+    let ring = ui.canvas.Pt.new(11.0, 11.4)
+    // the resting half-ring accent
+    let base = ui.canvas.StrokeStyle { width: 1.2, ink: acc.with_alpha(0.55), caps: ui.CAP_ROUND }
+    c.arc(ring, 10.5, 0.0, 1.15, base)
+    if sweep < 1.0 {
+        let t = if sweep < 0.0 { 0.0 } else { sweep }
+        let a = -0.6 + 6.2832 * t
+        let fade = 1.0 - t * 0.5
+        let sheen = ui.canvas.StrokeStyle { width: 1.6, ink: hi.with_alpha(0.9 * fade), caps: ui.CAP_ROUND }
+        c.arc(ring, 10.5, a - 0.55, a + 0.55, sheen)
+    }
 }
 
 /// The brand lockup: animated mark + wordmark (the wordmark drops out on narrow windows).
 fn draw_brand(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme, vp: ui.Size) {
     let _ = tk
     v.row("brand", ui.Box { h: .Hug, w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        let sweep = s.brand_sweep
         v.canvas("brand_mark", ui.Size { w: 22.0, h: 22.0 }) { mut c, _ =>
-            paint_brand_mark(mut c, look)
+            paint_brand_mark(mut c, look, sweep)
         }
         if vp.w >= 960.0 {
             v.text("brand_text", "BloodLoss", st_brand(mut v, look))

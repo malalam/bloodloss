@@ -18,7 +18,7 @@ pub fn apply(mut s: State, move msg: Msg) {
         | .SelectToggle(_) | .DrillTrial(_) | .DrillBack | .DrillPercentile(_) | .TrialSort(_) | .TrialDir
         | .ToggleSeries(_) | .ToggleReal | .AppearanceToggle | .AppearanceClose | .MoreToggle | .MoreClose
         | .ResetAsk | .ResetCancel | .CancelClose | .CancelImport | .RecalcNow | .RunMonteCarlo
-        | .CloseRequested | .QuitRequested
+        | .CloseRequested | .QuitRequested | .BrandTick
     match move msg {
         .Set(key, value) => set_field(mut s, key, value)
         .Toggle(key) => toggle_field(mut s, key)
@@ -133,6 +133,10 @@ pub fn apply(mut s: State, move msg: Msg) {
         .ExplainClose => s.explain = .None
         .Palette(ix) => s.palette = if ix > 4u64 { 0u64 } else { ix }
         .ThemeChoice(d) => s.dark = d
+        .BrandTick => {
+            let next = s.brand_sweep + 0.05
+            s.brand_sweep = if next >= 1.0 { 1.0 } else { next }
+        }
         .Hover(chart, row) => { s.hover_chart = chart; s.hover_row = row }
         .HoverLeave(chart) => { if s.hover_chart == chart { s.hover_chart = 0u64; s.hover_row = 0u64 } }
         .ToggleSeries(bit) => s.series_hidden = s.series_hidden ^ (1u64 << bit)

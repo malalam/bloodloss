@@ -10,6 +10,8 @@ pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
     // Browser build: no chart grow-in springs (keeps hover/idle frames cheap in Canvas 2D;
     // reduced motion is the default there).
     m.animate = false
+    // Cheaper chart curves in the browser Canvas 2D host; native keeps the smooth 31-point curves.
+    m.chart_points = 17
     std.hot.box_new<State>(State { model: m, surface: ui.web.Surface.open<planner.ui.Msg>(width, height, reduced) })
 }
 

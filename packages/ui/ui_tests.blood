@@ -1866,3 +1866,28 @@ test "the UI settles to idle: grow-in springs stop and nothing animates forever"
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
     assert scene.step_with(s, mut shell, ui.OutlineText {}, draw) is ui.engine.FrameKind.Idle
 }
+
+test "brand sheen sweep is one-shot: BrandTick advances to rest at 1.0 without bumping rev" {
+    let s = demo_state()
+    assert s.brand_sweep == 1.0
+    assert s.chart_points == 31u64
+    s.brand_sweep = 0.0
+    let rev0 = s.rev
+    apply(mut s, .BrandTick)
+    assert s.brand_sweep > 0.0 && s.brand_sweep < 1.0
+    for _ in 0..25u64 { apply(mut s, .BrandTick) }
+    assert s.brand_sweep == 1.0
+    assert s.rev == rev0
+    // mid-sweep and at rest both draw cleanly; the web's 17-point sampling also draws cleanly
+    let shell = ui.Window.headless(.Dark)
+    s.brand_sweep = 0.35
+    s.tab = .Results
+    s.chart_points = 17u64
+    let scene = ui.Scene.open<Msg>(32768, 1200.0, 900.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    assert scene.rect_of(ui.key("root").child("main").child("topbar").child("brand").child("brand_mark")) is .Some(_)
+    s.brand_sweep = 1.0
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    assert scene.rect_of(ui.key("root").child("main").child("body").child("results").child("chart_worth")) is .Some(_)
+}

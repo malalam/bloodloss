@@ -45,6 +45,12 @@ pub struct State {
     /// Chart grow-in reveal springs. Native leaves this on (ui motion snaps it under reduced
     /// motion); the browser build turns it off so idle/hover frames are cheap.
     pub animate: bool = true
+    /// Native-only one-shot sheen sweep over the brand mark: 0.0 → 1.0 in ~20 BrandTick steps
+    /// (native shell timer), then it rests at 1.0 (static ring). The web build leaves it at 1.0
+    /// and never sends BrandTick, so nothing animates there.
+    pub brand_sweep: f32 = 1.0
+    /// Chart curve sampling points: 31 on native (smooth wide GPU charts), 17 in the browser.
+    pub chart_points: u64 = 31
     /// Open form sections (bit `i` = section `i` expanded).
     pub open_sections: u64 = 0x1FFu64
     /// Key of the open dropdown select, "" when none.
@@ -154,6 +160,8 @@ pub enum Msg {
     ResetAsk,
     ResetConfirm,
     ResetCancel,
+    /// One step of the native brand sheen sweep (sent by the native shell timer until it ends).
+    BrandTick,
     /// The window was asked to close (native close button / Cmd+Q / Cmd+W).
     CloseRequested,
     /// Quit the app (native app-level quit).
