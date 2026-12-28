@@ -668,6 +668,14 @@ ignored for Single/HOH), `TaxFacts.pre_tax_deferrals_cents` = household total,
 `planner.us.payroll_tax_household_cents(wages, spouse_wages, status, inflation_index)` (6.2% wage
 base per person, 1.45% all wages, 0.9% Additional Medicare on combined wages over the threshold).
 Chart income parts gain `salary_spouse` (`income:salary_spouse`, label "Spouse salary").
+Contribution rules run while the owner of the account is working (owner 1 → until the spouse's
+`retirement_age`), employer flat%/match and salary-linked limits use the owner's salary/wages,
+catch-up limits and the Canada 18% earned-income cap use the owner's age/wages;
+`Account.contribution_end_age` remains the primary's age. `TimePoint.LifeExpectancy` / `.Retirement`
+/ `.Age`, the retirement phase, the spending target, withdrawal order and the 59½ / 60+ age checks
+all refer to the primary (`YearRow.age` stays the primary's age); rows continue to the later life
+expectancy; `Lifelong` streams run to the household horizon (owner is not lifetime logic). US
+`spouse_65_plus` adds the MFJ $1,650 (both 65+ $3,300); CA age amounts use the 65+ flags too.
 Simplifications: no survivor benefit step-up, spending unchanged after a death, filing status
 unchanged, no dual-entitlement offset. Income presets are plain `IncomeStream`s:
 `TaxFree` `OneTime` at `Age 65` 5,000,000 cents (inheritance / windfall) and `TaxFree` `Yearly`

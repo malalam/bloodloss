@@ -151,12 +151,17 @@ assets, rules) an **Off** toggle that disables the item without deleting it.
   always remains).
   - **How a two-member household runs**: the primary retires at the plan's retirement strategy
     age; the **spouse keeps working until their own Retirement age** even after the primary
-    retires. Each member's salary and benefits (salary, SS, CPP, OAS) **stop at that member's
-    Life expectancy**; the simulation runs to the **longer** life expectancy. RMD / RRIF minimums
-    use the **account owner's** age; US joint taxes combine both members (spouse wages count on
-    Married filing jointly only; Social Security payroll cap applies per person; the age-65+
-    standard-deduction add-on applies per member 65+; the 0.9% Additional Medicare surtax uses
-    combined wages).
+    retires, and contribution rules on the spouse's accounts keep running until then (employer
+    match and salary-linked limits use the owner's salary; **Stop contributions at age** still
+    uses Member 1's age). Each member's salary and benefits (salary, SS, CPP, OAS) **stop at that
+    member's Life expectancy**; the simulation runs to the **longer** life expectancy and all
+    Results charts/tables cover the whole household (the Age column stays Member 1's age;
+    Retirement / Life expectancy time points and withdrawal-order age checks refer to Member 1;
+    lifelong income streams run to the household horizon). RMD / RRIF minimums use the **account
+    owner's** age; US joint taxes combine both members (spouse wages count on Married filing
+    jointly only; Social Security payroll cap applies per person; the age-65+ standard-deduction
+    add-on applies per member 65+, $1,650 each on a joint return; the 0.9% Additional Medicare
+    surtax uses combined wages over $250k MFJ).
   - **Simplifications**: **no automatic survivor benefit step-up** (the survivor keeps only their
     own benefit — add extra income streams to model more), **retirement spending is unchanged
     after a death**, and the **filing status is unchanged**. See methodology §2.2a.

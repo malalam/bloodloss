@@ -155,8 +155,12 @@ from `members[0]` — `cpp_amount_at_65_cents` / `cpp_start_age`,
 
 - **Ages and horizon**: each member's age at an absolute month is measured from their own birth
   year/month (`member_age_at_abs`). The simulation runs to the **latest modelled member's life
-  expectancy** (`end_abs = max(primary_end_abs, spouse_end_abs)`). The primary's own life
-  expectancy remains the `LifeExpectancy` time point for primary-referenced time points.
+  expectancy** (`end_abs = max(primary_end_abs, spouse_end_abs)`); rows continue past the
+  primary's life expectancy, and `YearRow.age` stays the **primary's** age. `TimePoint.LifeExpectancy`
+  / `.Retirement` / `.Age` refer to the **primary**; the retirement phase and the spending target
+  start at the primary's retirement; the withdrawal order and age checks (59½ early-penalty
+  convention, 60+ retirement order) use the primary's age. `Lifelong` income streams (no end)
+  run to the household horizon — `IncomeStream.owner` does not change lifetime logic.
 - **Work and salary**: the primary works until the strategy retires (`st.retired`, §2.2); a
   spouse works until their **own `retirement_age`** and while alive (`abs < member_end_abs`), so a
   working spouse keeps earning — and their accounts keep attracting contributions — after the
@@ -176,20 +180,28 @@ from `members[0]` — `cpp_amount_at_65_cents` / `cpp_start_age`,
   deferrals) and counts **only on a joint return** (MFJ; ignored for Single/HOH). `settle` taxes
   the **combined** wages and income on the filing status's brackets and standard deduction —
   including `spouse_65_plus` in the age-65+ additional deduction when `members[1]` is 65+ that
-  year. `pre_tax_deferrals_cents` is the **household total** (both spouses) reducing combined
+  year (MFJ 2026: $1,650 each for `filer_65_plus` and `spouse_65_plus`, $3,300 when both are 65+;
+  `filer_65_plus` = primary 65+ in the tax year). Canada's age amounts likewise use the members'
+  65+ flags (couple even-split still `TaxSettings.income_splitting`; no payroll tax in `planner.ca`). `pre_tax_deferrals_cents` is the **household total** (both spouses) reducing combined
   taxable wages. Payroll tax (`payroll_tax_household_cents(wages, spouse_wages, status, idx)`)
   applies 6.2% Social Security up to the wage base **per person** (IRC 3121(a)(1)), 1.45%
   Medicare on all wages, and 0.9% Additional Medicare on the **combined** Medicare wages above
   the filing-status threshold ($250k MFJ, $200k Single/HOH; IRC 3101(b)(2)(A), Form 8959 Part II).
-- **Contribution rules**: limits are checked against the **account owner's** annualized wages
-  (`owner_wages_ytd`: primary wages for owner 0, spouse wages for owner 1) when a rule links to
-  salary (§5.2).
+- **Contribution rules**: a rule runs while the **owner of its account is working** — `Account.owner`
+  1 = spouse → until the spouse's `retirement_age`; 0 = primary → until the strategy retirement.
+  Employer flat % / match formulas use the **owner's** salary; limits are checked against the
+  **account owner's** annualized wages (`owner_wages_ytd`: primary wages for owner 0, spouse wages
+  for owner 1); catch-up limits and the Canada 18% earned-income cap use the **owner's** age/wages.
+  `Account.contribution_end_age` remains the **primary's** age (§5.2).
 - **Chart parts**: a spouse's salary is reported as its own income part `salary_spouse`
   (`income:salary_spouse`, label "Spouse salary") next to the primary's `salary`.
 - **Simplifications (documented, by design)**: **no automatic survivor benefit step-up** — the
   survivor keeps only their own benefit (model extra streams for more); retirement **spending is
   unchanged after a death**; the **filing status is unchanged** (a surviving spouse keeps the
-  plan's filing status); no dual-entitlement offset; one shared household spending target.
+  plan's filing status); no dual-entitlement offset; one shared household spending target;
+  `IncomeStream.owner` is not used for lifetime logic (streams run to the household horizon);
+  `TimePoint.LifeExpectancy`/`.Retirement`/`.Age` and age-based withdrawal checks refer to the
+  primary.
 - **Income presets (`72da1f6`)**: **Add inheritance / windfall** = one-time `TaxFree` stream at
   `Age 65`, $50,000 (5,000,000 cents), inflation-adjusted; **Add supportive income** = yearly
   `TaxFree` stream from `Start`, $12,000/yr (1,200,000 cents), inflation-adjusted. Both are
