@@ -176,13 +176,23 @@ pick up the new bundle.
 
 **Pitfall — vendored web JS must match the compiler's `ui` package (`1dc42ef`)**: the JS/`ui.wgsl`
 in `apps/web/js` assume the layout the **v0.0.25** `ui` package emits (`size_milli` in 1/16 pt, no
-`targetPx`). Vendoring `pkg/ui/web` JS from a newer Blood checkout made every text run render at
-1/4 size (half size, blurry at DPR 2) and mismatched the WebGPU bindings. Keep `abi.js`, `editor.js`,
-`host.js`, `render.js`, `trap.js`, `window.js` and `ui.wgsl` from the compiler's locked
-`ui.web`/`ui` packages (re-apply the local pointermove-coalescing patch in `host.js`), and remember
-`host.js` **auto-starts on import** — `index.html` must only import `./js/host.js` (otherwise the
-app boots twice with two Surface instances and stale inputs). Verified legible at DPR 1, 1.5 and 2
-with hover crosshair under the pointer and idle 0 rAF.
+`targetPx`). Vendoring `pkg/ui/web` JS from a newer Blood checkout (HEAD) makes every text run
+render at 1/4 size (half size, blurry at DPR 2) and mismatches the WebGPU bindings (`size_milli`
+1/16 pt vs 1/64, the `targetPx` binding). **Re-copy `apps/web/js/{abi,editor,host,render,trap,window}.js`
++ `ui.wgsl` from the compiler's locked `ui.web`/`ui` packages whenever the Blood toolchain version
+changes** — in `~/.cache/blood/v1/pkgs/<hash>/js` and `~/.cache/blood/v1/pkgs/<hash>/linux/shaders.wgsl.inc`
+— then re-apply the two local patches:
+- `host.js`: the pointer-move coalescing (≤ 1 hover dispatch per animation frame);
+- `render.js`, in `paintRun` (~line 1229): widen the run-box clip by `slack = 0.75 * size + 6`.
+  The wasm lays text out with `ui.web`'s fixed-advance `OutlineText`, which under-estimates real
+  browser fonts by 10–20% (bold digits/capitals); clipping at the estimated width cut the last
+  glyphs (`$24,273` → `$24,27`). Container bounds still bound the overflow.
+
+And remember `host.js` **auto-starts on import** — `index.html` must **only import
+`./js/host.js`** (a second `start()` call boots the app twice: two Surface instances, duplicate
+inputs, stale DOM controls, every event stepped and painted twice). Verified legible at DPR 1, 1.5
+and 2 with hover crosshair under the pointer and idle 0 rAF (QA re-check: 1 surface, 13 Plan inputs
+/ 1 on Results-Help-Report-Methodology, wasm 1,275,346 B, suite 408/408).
 
 ## 7. Documentation workflow
 
