@@ -33,21 +33,21 @@ blood run planner.cli.main -- example > /tmp/demo.json && blood run planner.cli.
 
 ## Verification snapshot
 
-Snapshot at `f602b58` (engine 98bb41a opt-in Medicare/ACA + e2adc76 country-dispatched penalties + bcc843b Roth conversions + 87c30fd limit breaches/SS benefits; `planner.us`/`planner.ca` f602b58 chart ladder data; core income_splitting/glide_path/province; UI `0a45899` gear Appearance menu + redesigned top bar (brand lockup, fixed tabs slot, Save/⋯/⚙ actions, bottom-right status toast) + Reset confirmation) plus QA commits (CLI --scenario + country-aware labels; 13-province wiring; ca-oas-clawback; CA penalty dispatch; bracket-ladder oracles) — on Blood 0.0.25, 2026-12-27:
+Snapshot at `1d73921` (engine 0b73bab chart_data + 98bb41a opt-in Medicare/ACA + e2adc76 country-dispatched penalties + bcc843b Roth conversions + 87c30fd limit breaches/SS benefits; `planner.us`/`planner.ca` f602b58 chart ladder data; core income_splitting/glide_path/province; UI `0a45899` gear Appearance menu + redesigned top bar + Reset confirmation) plus QA commits (CLI --scenario + country-aware labels; 13-province wiring; ca-oas-clawback; CA penalty dispatch; bracket-ladder + chart_data oracles) — on Blood 0.0.25, 2026-12-27:
 
 | Suite | Result |
 |---|---|
 | `blood check` (workspace) | ok |
-| `blood test` (whole workspace) | 369 picked · **369 passed · 0 failed · 0 skipped** |
+| `blood test` (whole workspace) | 374 picked · **374 passed · 0 failed · 0 skipped** |
 | `blood test packages/cli` | 36 passed, 0 failed |
-| `blood test packages/qa` | 82 passed, 0 failed, 0 skipped |
+| `blood test packages/qa` | 83 passed, 0 failed, 0 skipped |
 | `blood test packages/ui` (headless UI, thing3) | 58 passed, 0 failed |
 | `blood run planner.cli.main -- run fixtures/zero-return-savings-drawdown/plan.json` | exact: 5 rows, $20,000/yr, balances 80k/60k/40k/20k/0, success yes |
 | `blood run planner.cli.main -- example` / `validate` / `--json` / `--csv` / `export-csv` | works (manual) |
 | `blood run planner.cli.main -- mc example --sims 500 --seed 9521` | works: 59.0% (295/500), chance of bankruptcy 36.0%, median final $3,081,278, P10..P90 $0..$25,004,908; 0.79 s wall incl. process start |
 | single fixed projection of the 56-year demo plan (`run --json`) | 0.12 s wall incl. process start |
-| native build (`scripts/build-native.sh`, UI 0a45899) | ok: `bloodloss-native`, Mach-O 64-bit arm64, 2,664,461 bytes; launches and stays running (window opens); creates/updates `~/bloodloss-session.json` (keys schema_version, plan, dark, palette, unsaved; fresh launch: Minimal plan, dark true, palette 0 = Red, unsaved false); a crafted unsaved session (plan "QA Unsaved Probe", palette 2, dark false, unsaved true) survived a launch + `kill -9` unchanged (restore path runs without crashing; the pre-smoke session file was restored afterwards) |
-| web build (`scripts/build-web.sh` + `serve-web.sh`, UI 0a45899) | ok: `apps/web/surface.wasm` 1,949,967 bytes; index.html (2,356 B), js/host.js, js/render.js, js/abi.js, js/window.js, js/editor.js, js/trap.js, js/ui.wgsl, manifest.webmanifest (554 B), sw.js (1,535 B), icon-192.png (737 B), icon-512.png (2,825 B) and the wasm all HTTP 200; page loads in headless Chrome with no JS error (error box hidden, 0 uncaught exceptions); DOM has manifest link, theme-color #8B5CF6, apple-touch-icon; index.html registers ./sw.js whose precache list names index/manifest/icons/js/ui.wgsl/surface.wasm; manifest parses (name, standalone, 192x192 + 512x512 icons) |
+| native build (`scripts/build-native.sh`, UI 0a45899 + engine 0b73bab) | ok: `bloodloss-native`, Mach-O 64-bit arm64, 2,664,477 bytes; launches and stays running (window opens); creates/updates `~/bloodloss-session.json` (keys schema_version, plan, dark, palette, unsaved; fresh launch: Minimal plan, dark true, palette 0 = Red, unsaved false); a crafted unsaved session (plan "QA Unsaved Probe", palette 2, dark false, unsaved true) survived a launch + `kill -9` unchanged (restore path runs without crashing; the pre-smoke session file was restored afterwards) |
+| web build (`scripts/build-web.sh` + `serve-web.sh`, UI 0a45899 + engine 0b73bab) | ok: `apps/web/surface.wasm` 1,952,814 bytes; index.html (2,356 B), js/host.js, js/render.js, js/abi.js, js/window.js, js/editor.js, js/trap.js, js/ui.wgsl, manifest.webmanifest (554 B), sw.js (1,535 B), icon-192.png (737 B), icon-512.png (2,825 B) and the wasm all HTTP 200; page loads in headless Chrome with no JS error (error box hidden, 0 uncaught exceptions); DOM has manifest link, theme-color #8B5CF6, apple-touch-icon; index.html registers ./sw.js whose precache list names index/manifest/icons/js/ui.wgsl/surface.wasm; manifest parses (name, standalone, 192x192 + 512x512 icons) |
 | headless screenshot of the web UI | **not verifiable here**: headless Chrome has no usable WebGPU adapter ("GPU state invalid"), canvas stays blank; needs a real GPU browser window |
 
 QA tests that pass today:
@@ -144,6 +144,19 @@ QA tests that pass today:
   765,000 FICA) and employer_contributions_roth keeps it in the Roth account (balance
   1,699,996); TaxSettings.prior_year_income_cents drives the year-1 OAS clawback (98,190c ->
   total 216,222c) while later years use the settled net income (118,032c, no clawback).
+- **Chart data series — engine 0b73bab (pass, 1 test over all 14 fixtures):** chart_data(plan, proj)
+  reconciles with the year rows for every fixture: years/ages mirror the rows; net_worth_total ==
+  total_balance_cents; the net_worth_by_account stack (one series per enabled account + Extra
+  savings when present) and the 4-series net_worth_by_category stack both sum to the total;
+  net_worth_real == nominal / inflation_index (within 0.01); income_total == income_cents ==
+  sum(income_components); spending_total == expenses_cents == sum(spending_components);
+  tax_components (federal, capital gains, NIIT, state/provincial, payroll, penalties, OAS
+  clawback) sum to total_tax_cents; taxes_cumulative is the running sum; contributions_employee /
+  employer / growth equal the per-account sums; withdrawals, shortfall, taxable/ordinary/AGI,
+  aca_credit, effective/marginal/savings/withdrawal rates and returns copy the row fields;
+  net_cash_flow = income - expenses - tax; real_cagr = (real[i]/real[0])^(1/i) - 1 (0 in the first
+  row); series ids use the canonical prefixes (acct:, cat:, income:, spending:, tax:); every
+  series has one value per row.
 - **Chart ladder data — thing2 f602b58 (pass, 2 tests):** US bracket_ladder for Single/MFJ/HOH:
   contiguous 7-band ordinary ladder 10/12/22/24/32/35/37% with the 2026 breakpoints (Single
   12,400 ... 640,600; MFJ 24,800 ... 768,700; HOH 17,700 ... 640,600 with 201,750), 3-band
@@ -251,10 +264,10 @@ QA tests that pass today:
 | Check | Result |
 |---|---|
 | `blood test packages/ui` (headless UI tests, 9dadb62) | 56 passed, 0 failed — new: "palettes: default is Red, switching recolours through the Look roles"; "dirty flag: edits dirty the plan, Save/templates/imports clean it"; "close prompt: clean closes at once, dirty prompts and Save/Discard/Cancel behave"; "session round-trip restores unsaved work and prefs; a clean session restores prefs only". Earlier names: the Report tab renders a light print-friendly report (FR-153); the Report tab lays out every year row with no inner scroll; printable HTML report is self-contained and uses the shared report text (FR-153); opening the explain dialog moves keyboard focus to its Close button (FR-164); Tab traverses focus and the explain dialog keeps focus inside (FR-164); Escape closes the explain and import dialogs; Canada even income split toggle, province chrome and CPP/OAS breakdown; Canadian prior-year income feeds the OAS clawback field; Medicare premiums opt-in and ACA premium tax credit fields (US); Roth conversion rules add, edit, toggle and remove (FR-079); US Social Security fields on the member form (FR-035/103); a contribution-limit overage raises the Contribution limits callout (FR-027/137); withdrawal order strategies and the custom order field (FR-073); bond glide path toggle and fields (FR-029); account contribution end age and Roth employer match toggle (FR-013, FR-026); return scenario is view-only and shifts the projection (FR-124); MC trials sort/drill/back; MC region label; templates/clone/rename/open/delete (FR-006/140/002); native title-bar insets; plus the earlier violet/explain/chrome/settlement/MC-table tests |
-| `scripts/build-native.sh` | ok — `bloodloss-native` (Mach-O arm64, 2,664,461 bytes, UI 0a45899); native session file `~/bloodloss-session.json` created on launch and an unsaved session restored across a force-kill |
+| `scripts/build-native.sh` | ok — `bloodloss-native` (Mach-O arm64, 2,664,477 bytes, UI 0a45899 + engine 0b73bab); native session file `~/bloodloss-session.json` created on launch and an unsaved session restored across a force-kill |
 | native launch | window opens and the process stays alive; interactive flows (typing, save/load, tabs) not automatable here — reported to thing3 as untested by QA |
-| `scripts/build-web.sh` | ok — `apps/web/surface.wasm` 1,949,967 bytes compiled to wasm32-unknown-unknown (UI 0a45899) |
-| `scripts/serve-web.sh` + HTTP fetch (shell b2c7daf) | index.html 200 (2,356 B; theme-color #EF4444, manifest link; manifest background_color #141012 / theme_color #EF4444, parses), surface.wasm 200 (1,949,967 B), js/host.js 200, js/render.js 200, js/abi.js 200, js/window.js 200, js/editor.js 200 (7,425 B), js/trap.js 200 (1,241 B), js/ui.wgsl 200 (35,119 B), manifest.webmanifest 200 (554 B), sw.js 200 (1,535 B), icon-192.png 200, icon-512.png 200 |
+| `scripts/build-web.sh` | ok — `apps/web/surface.wasm` 1,952,814 bytes compiled to wasm32-unknown-unknown (UI 0a45899 + engine 0b73bab) |
+| `scripts/serve-web.sh` + HTTP fetch (shell b2c7daf) | index.html 200 (2,356 B; theme-color #EF4444, manifest link; manifest background_color #141012 / theme_color #EF4444, parses), surface.wasm 200 (1,952,814 B), js/host.js 200, js/render.js 200, js/abi.js 200, js/window.js 200, js/editor.js 200 (7,425 B), js/trap.js 200 (1,241 B), js/ui.wgsl 200 (35,119 B), manifest.webmanifest 200 (554 B), sw.js 200 (1,535 B), icon-192.png 200, icon-512.png 200 |
 | headless Chrome load of `index.html` | no JS error (the `#error` box stays hidden), `start()` resolves |
 | real screenshot attempt | failed on this host: headless Chrome (shell and full Chromium `--headless=new`) logs "GPU state invalid" (no WebGPU adapter); launching Brave in a fresh profile and using `screencapture -x` fails ("could not create image from display" — no screen-recording access from this process). Rendering was verified by thing3 via `ui.Window(.Headless)` + `read_pixels`. **Visual rendering is NOT verified by QA.** |
 
@@ -434,7 +447,7 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 | FR-126 | P2 | Editable volatility/correlation assumptions (the references hard-code them). | ⬜ not started | P2. |
 | FR-130 | P0 | Single-run key metrics: success, retirement age, years to retirement, portfolio at retirement, final … | ◐ partial | planner.cli.metrics_of delegates to planner.engine.analyze and is verified against the hand-worked sample and pinned by all 10 fixtures (retirement age, years to retirement, portfolio at retirement, final balance, bankruptcy age, lifetime taxes/penalties/growth/contributions/withdrawals, shortfall, retirement spending); required portfolio / sustainable withdrawal not started. |
 | FR-131 | P1 | Multi-run metrics: probability of success (success definition stated, denominator stated), means, chance of … | ◐ partial | MultiSummary verified: runs denominator, probability_of_success = successes/runs, chance_of_retiring/bankruptcy in [0,1], median/P10/P90 final balance, per-year P10<=P25<=P50<=P75<=P90 bands, bankruptcy-age stats, tax-residual runs, country + province (CA Alberta batch -> .Ca/Some(.Alberta); US -> .Us/None); printed by planner.cli mc (500 runs in 0.79 s incl. process start). Absolute values not hand-checked against an independent distribution oracle. |
-| FR-132 | P0 (core 3–4 charts) / P1 (rest) | Charts (selectable views, time range 10/20/30/full, reference lines): net worth/portfolio over time (stacked … | ◐ partial | chart data: bracket ladders verified (planner.us/planner.ca.bracket_ladder == settle at boundaries, all 13 CA provinces, IRMAA tiers, SS thresholds; see oracle bullet). UI has portfolio / income-vs-spending / tax charts + MC fan chart (58 headless UI tests); the big chart upgrade (gradients, hover crosshair/tooltips, bracket overlays, MC fan bands, animated transitions) and engine chart-series data (thing1) have NOT landed yet — pending the next pass; rendering not visually verified by QA (headless has no WebGPU adapter). |
+| FR-132 | P0 (core 3–4 charts) / P1 (rest) | Charts (selectable views, time range 10/20/30/full, reference lines): net worth/portfolio over time (stacked … | ◐ partial | chart data verified: engine chart_data series reconcile with the rows for all 14 fixtures (net worth by account/category == total_balance, income/spending/tax components == row totals, rates, real CAGR) and bracket ladders == settle at boundaries for US Single/MFJ/HOH and all 13 CA provinces (IRMAA tiers, SS thresholds). UI has portfolio / income-vs-spending / tax charts + MC fan chart (58 headless UI tests); the big chart upgrade (gradient area/bar charts, hover crosshair/tooltips, bracket overlays, MC fan bands, animated transitions) has NOT landed yet — pending the next pass; rendering not visually verified by QA (headless has no WebGPU adapter). |
 | FR-133 | P0 (single-run yearly) / P1 (rest) | Tables: single-run year-by-year tables by category (net worth, cash flow, taxes, returns, contributions, … | ◐ partial | CLI yearly table + CSV verified exactly; UI year-by-year table (now with a Roth conv column, 5d7c7c7) + MC all-simulations and band tables + the Report tab tables exist (headless UI tests), category tabs/footers not QA-verified. |
 | FR-134 | P1 | Monte Carlo exploration: sort runs by final value / retirement age / bankruptcy age / mean stock return / … | ◐ partial | UI 5d9d5ac adds the All-simulations table (sort tabs, High/Low toggle, P10/P50/P90 run buttons, clickable rows) and a trial drill-down with a back breadcrumb, built on planner.core.TrialStats (trial index reproduces the path via project_stochastic(plan, seed, trial)); 28 headless UI tests pass; QA has not exercised it interactively. |
 | FR-135 | P0 (headline "today's dollars") / P1 (full) | Real vs nominal: every figure produced in nominal dollars; real ("today's dollars") equivalent for headline … | ◐ partial | today's-dollars lines in the CLI report and Real + Inflation Factor CSV columns verified; UI real columns pending. |
@@ -505,10 +518,7 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
 
 When these push, QA will verify and record evidence here:
 
-1. **Engine chart series (thing1)**: series lengths == projection rows; net-worth-by-account /
-   tax-category series sum to `total_balance_cents` per row; cash-flow components (income,
-   expenses, contributions, withdrawals) reconcile with the row fields; tax components sum to
-   `total_tax_cents` (incl. `oas_clawback_cents`); rate series consistent with the market rows.
+1. ✅ **Engine chart series (thing1 0b73bab) — DONE** (1 QA test over all fixtures): lengths == rows; net-worth stacks == total_balance; income/spending/tax components == row totals; contributions/growth/withdrawals/shortfall/rates/real CAGR reconciled.
 2. ✅ **Bracket ladders (thing2 f602b58) — DONE** (2 QA tests): US Single/MFJ/HOH ladders equal settle at every boundary + mid-band, preferential ladder == LTCG tax, marginal_rate_at, SS thresholds, IRMAA tiers; CA federal (Alberta + Quebec abatement) and all 13 provincial ladders == settle basic tax.
 3. **Chart/data-viz upgrade (thing3)**: headless UI render tests draw without trap, non-empty
    geometry, hover crosshair/tooltip math (chart x -> year, y -> value); gradient area/bar charts,
