@@ -1459,9 +1459,15 @@ federal ordinary brackets for the filing status, CA = federal brackets, from
 standard deduction + the age-65 additional amount applied that year; CA = federal BPA maximum,
 phase-out not reflected). All-zero components are omitted. QA added chart_data invariants over
 all fixtures (`1d73921`: lengths = rows, stacks sum to totals, components sum to row totals incl.
-OAS clawback, real CAGR, net cash flow). The chart upgrade that renders
-gradient area/bar marks, hover crosshair/tooltips, tax-bracket / NIIT / LTCG overlay lines and MC
-percentile-band fans is in flight in the UI; the data above has landed with unit tests.
+OAS clawback, real CAGR, net cash flow). The UI chart upgrade (`6a3ec18`,
+`packages/ui/charts.blood`) renders these series as gradient area/bar marks, smooth curves,
+hover-crosshair nearest-year caption readouts, clickable legend chips (session-only), stacked tax
+component bars with an effective-rate line, and MC P10–P90 / P25–P75 bands with P50 glow and a
+mean line. **Still pending in the UI** (data already present): drawing the bracket-top /
+deduction-allowance overlay lines (plus a marginal-rate step) from `bracket_tops`,
+`deduction_allowance` and `marginal_rate`, and a Nominal/Real chart toggle. QA pins the
+`chart_data` invariants (`1d73921`) and the bracket-overlay values against the ladders
+(`0ae87bf`).
 
 ## 13. Sources and verification
 

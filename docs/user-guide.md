@@ -348,9 +348,10 @@ moving off restores the normal caption. **Legend chips are clickable** to show/h
   Hover readout: total tax, federal, capital gains and the effective rate; the caption notes ACA
   credits and the OAS clawback when present.
 
-*(Chart-ready overlay series for bracket/NIIT/LTCG lines — `ChartData.bracket_tops` and
-`deduction_allowance`, plus `bracket_ladder` — exist in the engine/API; drawing those overlay
-lines on the chart is still pending in the UI.)*
+**Still coming from the UI work (not yet on `main`):** bracket-top and deduction overlay lines
+drawn from `ChartData.bracket_tops` / `deduction_allowance` (plus a marginal-rate step line) and a
+**Nominal / Real** toggle for the charts. The data behind them already exists in the engine/API
+(`planner.engine.chart_data`, `planner.us` / `planner.ca` `bracket_ladder`).
 
 All amounts are nominal.
 

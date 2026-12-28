@@ -4,7 +4,7 @@
 > written in Blood, with a deterministic monthly projection engine and annual tax settlement, US
 > federal and Canadian federal/provincial estimates, seeded stochastic/Monte Carlo analysis, a shared
 > native and browser/Wasm UI, CLI, chart/table drill-down and printable report. Native plans save
-> locally; the browser is in-memory only by decision. All 373 workspace tests pass (at commit `92579ef`; counts move as the chart wave lands). Estimates are
+> locally; the browser is in-memory only by decision. All 380 workspace tests pass (at commit `0ae87bf`). Estimates are
 > educational, not tax/legal/investment advice. Full multi-member couple planning, historical
 > backtests pending licensed data, 50-state taxes, advanced pension/health/budgeting features, true
 > scenario comparison and parallel Monte Carlo are deferred.
@@ -13,7 +13,7 @@
 
 BloodLoss is a local-first retirement planner written entirely in [Blood](https://github.com/anomalyco/blood):
 one pure deterministic engine (US + Canada), a native desktop app (macOS; Windows experimental in Blood),
-a browser build (Wasm, installable PWA) and a CLI. 352 tests pass; QA's independent verification record
+a browser build (Wasm, installable PWA) and a CLI. 380 tests pass (core 14, engine 97, us 53, ca 35, qa 85, cli 36, ui 60); QA's independent verification record
 (`docs/qa/feature-status.md`) shows 33 requirements verified, 64 partial (implemented, headless/limited
 evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
 
@@ -31,16 +31,29 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
 - Canada: federal + 13 provincial/territorial tables, age amounts, 50% inclusion, CPP/OAS with deferral,
   the 10% OAS bump at 75 and clawback (prior-year income), RRIF/LIRA/LIF/RRSP/FHSA minimums, TFSA,
   even-split couple via `income_splitting`.
+- Chart-ready series (`planner.engine.chart_data` -> `ChartData`): net worth by account/category
+  (incl. real net worth), income and spending components, contributions, growth, withdrawals, taxes
+  total/components/cumulative, taxable/ordinary taxable income, AGI, effective and marginal rates,
+  savings/withdrawal rates, returns, inflation, real CAGR, plus bracket overlay series (`bracket_tops`
+  from the ladder tables, `deduction_allowance`); ladder/threshold APIs `bracket_ladder`,
+  `irmaa_tiers`, `ss_provisional_thresholds`, `marginal_rate_at` (`planner.us` / `planner.ca`).
 - Contribution waterfall (dollar / % of surplus / unlimited, max-balance cap, income link, employer flat
   + tiered match + cap, Roth employer sub-account, contribution end age, per-account salary override).
 
 ### Apps
-- `packages/ui` (52 headless tests): Plan (9 sections), Results (cards, explain dialogs, scenario switch,
-  charts, Monte Carlo fan/bands/trial drill-down, year table), Methodology, Help, Report tab (print-friendly;
-  Save report writes a self-contained HTML file), templates/clone/session saved plans, import preview,
-  validation + warnings (prep checklist, run-out suggestions, contribution limits).
-- `apps/native`: macOS window (violet palette, macOS title-bar safe inset), Save/Load `~/bloodloss-plan.json`,
-  Save report `~/bloodloss-report.html`. Windows target is experimental in Blood.
+- `packages/ui` (60 headless tests): red-default look with 5 palettes and a ⚙ Appearance popover
+  (theme + palette), animated BloodLoss brand lockup, primary Save + ⋯ actions menu (Save report · Load
+  plan… · Reset plan… with confirm), bottom-right toasts, Plan (9 sections; split layout ≥1080 pt),
+  Results (cards, explain dialogs, scenario switch, year table, **upgraded charts** — gradient
+  area/bar marks, smooth curves, hover crosshair with nearest-year caption readout, clickable legend
+  chips, stacked 7-component tax bars + effective-rate line, Monte Carlo fan with P10–P90 / P25–P75
+  bands, P50 glow and mean line), Monte Carlo cards/bands table/trial drill-down, Methodology, Help,
+  Report tab (print-friendly; Save report writes a self-contained HTML file), templates/clone/session
+  saved plans, import preview, validation + warnings (prep checklist, run-out suggestions,
+  contribution limits).
+- `apps/native`: macOS window (red-default palette, macOS title-bar safe inset), Save/Load
+  `~/bloodloss-plan.json` (atomic) with temporary session file and unsaved-changes prompt, Save report
+  `~/bloodloss-report.html`. Windows target is experimental in Blood.
 - `apps/web`: the same screens as Wasm; PWA manifest + service worker shell; no browser persistence
   (native-only by decision).
 
