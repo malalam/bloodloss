@@ -891,6 +891,88 @@ pub fn early_penalty_rate(kind: planner.core.AccountKind, age: u8) -> f64 {
 }
 
 // ---------------------------------------------------------------------------------------
+// Chart ladder data (FR-132/136): pure, indexed copies of the tables settle() uses so the UI
+// can draw bracket / threshold overlays. `year` is reserved (the 2026 table set is scaled by
+// inflation_index, exactly as settle() does); thresholds are indexed to the nearest dollar.
+// ---------------------------------------------------------------------------------------
+
+/// One bracket band in cents: income above `lower_cents` and up to `upper_cents`
+/// (`upper_cents == 0` means unbounded) is taxed at `rate` (decimal).
+@derive(Copy, Eq, Show)
+pub struct Bracket {
+    pub lower_cents: i64 = 0,
+    pub upper_cents: i64 = 0,
+    pub rate: f64 = 0.0,
+}
+
+/// Bracket ladder for charts: federal and provincial/territorial brackets plus key thresholds
+/// and credits in cents, all indexed like settle().
+@derive(Show)
+pub struct BracketLadder {
+    pub federal: Vec<Bracket> = [],
+    pub provincial: Vec<Bracket> = [],
+    /// Federal BPA maximum (before the high-income BPAF phase-out), indexed.
+    pub federal_bpa_cents: i64 = 0,
+    /// Provincial/territorial BPA maximum (Manitoba BPAMB and Yukon BPAYT phase out at high
+    /// income; this is the un-reduced amount), indexed.
+    pub provincial_bpa_cents: i64 = 0,
+    /// Federal age amount maximum (before the 15% phase-out), indexed.
+    pub federal_age_amount_cents: i64 = 0,
+    /// Federal age amount phase-out threshold (net income), indexed.
+    pub federal_age_threshold_cents: i64 = 0,
+    /// Provincial/territorial age amount maximum (before the 15% phase-out), indexed.
+    pub provincial_age_amount_cents: i64 = 0,
+    /// Provincial/territorial age amount phase-out threshold, indexed.
+    pub provincial_age_threshold_cents: i64 = 0,
+    /// OAS recovery tax (clawback) threshold on prior-year income, indexed.
+    pub oas_clawback_threshold_cents: i64 = 0,
+    /// Maximum CPP retirement pension at age 65 (annual), indexed.
+    pub cpp_max_at_65_cents: i64 = 0,
+    /// Maximum OAS pension at age 65 (annual, before the +10% age-75 increase), indexed.
+    pub oas_max_at_65_cents: i64 = 0,
+}
+
+/// Convert an 8-slot threshold/rate table (0 threshold = unused, last finite threshold is the
+/// top bracket's lower bound) into bracket bands.
+priv fn brackets_from(thresholds: [i64; 8], rates: [f64; 8]) -> Vec<Bracket> {
+    let out = Vec.new<Bracket>()
+    let lower: i64 = 0
+    let top_rate: f64 = rates[0]
+    for i in 0..8 {
+        let top = thresholds[i]
+        if top > lower {
+            out.push(Bracket { lower_cents: lower, upper_cents: top, rate: rates[i] })
+            lower = top
+            if i < 7 { top_rate = rates[i + 1] }
+        }
+    }
+    out.push(Bracket { lower_cents: lower, upper_cents: 0, rate: top_rate })
+    out
+}
+
+/// Bracket ladder for a province/territory (2026 federal table + that jurisdiction's table,
+/// scaled by inflation_index) — the exact tables `settle` uses, plus the main credit amounts
+/// and thresholds for chart overlays.
+pub fn bracket_ladder(province: planner.core.Province, year: i32, inflation_index: f64) -> BracketLadder {
+    let _ = year
+    let idx = inflation_index
+    let age_base: (i64, i64) = provincial_age_amount_base(province)
+    BracketLadder {
+        federal: brackets_from(federal_thresholds(idx), federal_rates()),
+        provincial: brackets_from(provincial_thresholds(province, idx), provincial_rates(province)),
+        federal_bpa_cents: index_cents(1_645_200, idx),
+        provincial_bpa_cents: index_cents(provincial_bpa_base(province), idx),
+        federal_age_amount_cents: index_cents(920_800, idx),
+        federal_age_threshold_cents: index_cents(4_643_200, idx),
+        provincial_age_amount_cents: index_cents(age_base.0, idx),
+        provincial_age_threshold_cents: index_cents(age_base.1, idx),
+        oas_clawback_threshold_cents: index_cents(OAS_RECOVERY_THRESHOLD_2026_CENTS, idx),
+        cpp_max_at_65_cents: cpp_max_at_65_cents(idx),
+        oas_max_at_65_cents: oas_max_at_65_cents(idx),
+    }
+}
+
+// ---------------------------------------------------------------------------------------
 // Bracket engine and numeric helpers
 // ---------------------------------------------------------------------------------------
 

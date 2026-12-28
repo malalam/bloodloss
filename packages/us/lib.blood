@@ -900,6 +900,117 @@ pub fn aca_premium_tax_credit_cents(household_income_cents: i64, family_size: u8
 }
 
 // ---------------------------------------------------------------------------------------
+// Chart ladder data (FR-132/136): pure, indexed copies of the tables settle() uses so the UI
+// can draw bracket / threshold overlays. `year` is reserved (the 2026 table set is scaled by
+// inflation_index, exactly as settle() does); thresholds are indexed to the nearest dollar.
+// ---------------------------------------------------------------------------------------
+
+/// One bracket band in cents: income above `lower_cents` and up to `upper_cents`
+/// (`upper_cents == 0` means unbounded) is taxed at `rate` (decimal).
+@derive(Copy, Eq, Show)
+pub struct Bracket {
+    pub lower_cents: i64 = 0,
+    pub upper_cents: i64 = 0,
+    pub rate: f64 = 0.0,
+}
+
+/// Bracket ladder for charts: ordinary income brackets, preferential (LTCG/qualified dividend)
+/// brackets and the basic standard deduction in cents.
+@derive(Show)
+pub struct BracketLadder {
+    pub ordinary: Vec<Bracket> = [],
+    pub preferential: Vec<Bracket> = [],
+    /// Basic standard deduction (same as standard_deduction(status, inflation_index); excludes
+    /// the age-65+ additional amount, which depends on the filer's age).
+    pub standard_deduction_cents: i64 = 0,
+}
+
+/// Bracket ladder for a filing status (2026 tables, Rev. Proc. 2025-32 §§4.01/4.03/4.14,
+/// scaled by inflation_index) — the exact tables `settle` uses.
+pub fn bracket_ladder(status: planner.core.FilingStatus, year: i32, inflation_index: f64) -> BracketLadder {
+    let _ = year
+    let ordinary = Vec.new<Bracket>()
+    let th = ordinary_thresholds(status, inflation_index)
+    let rates = ordinary_rates()
+    let lower: i64 = 0
+    for i in 0..6 {
+        ordinary.push(Bracket { lower_cents: lower, upper_cents: th[i], rate: rates[i] })
+        lower = th[i]
+    }
+    ordinary.push(Bracket { lower_cents: lower, upper_cents: 0, rate: rates[6] })
+
+    let preferential = Vec.new<Bracket>()
+    let (zero_top, fifteen_top) = ltcg_thresholds(status, inflation_index)
+    preferential.push(Bracket { lower_cents: 0, upper_cents: zero_top, rate: 0.0 })
+    preferential.push(Bracket { lower_cents: zero_top, upper_cents: fifteen_top, rate: 0.15 })
+    preferential.push(Bracket { lower_cents: fifteen_top, upper_cents: 0, rate: 0.20 })
+
+    BracketLadder {
+        ordinary,
+        preferential,
+        standard_deduction_cents: standard_deduction(status, inflation_index),
+    }
+}
+
+/// Social Security provisional-income thresholds (IRC 86(c), NOT indexed): base amount and
+/// adjusted base amount in cents. Provisional income <= base -> 0% taxable; between base and
+/// adjusted -> up to 50%; above adjusted -> up to 85%.
+pub fn ss_provisional_thresholds(status: planner.core.FilingStatus) -> (i64, i64) {
+    ss_thresholds(status)
+}
+
+/// Medicare IRMAA tier for charts (2026 CMS brackets, scaled by inflation_index). Tier 0
+/// applies up to `upper_cents`; tiers 1..4 apply above `lower_cents` and up to `upper_cents`;
+/// the top tier has `upper_cents == 0` (unbounded) and applies at or above `lower_cents`.
+/// Surcharges are monthly cents added to the Part B standard premium and Part D base premium.
+@derive(Copy, Eq, Show)
+pub struct IrmaaTier {
+    pub lower_cents: i64 = 0,
+    pub upper_cents: i64 = 0,
+    pub part_b_surcharge_cents: i64 = 0,
+    pub part_d_surcharge_cents: i64 = 0,
+}
+
+/// The six 2026 IRMAA tiers for a filing status (Single/HOH individual thresholds, MFJ joint
+/// thresholds), scaled by inflation_index; same table as irmaa_part_b_cents/irmaa_part_d_cents.
+pub fn irmaa_tiers(filing_status: planner.core.FilingStatus, year: i32, inflation_index: f64) -> Vec<IrmaaTier> {
+    let _ = year
+    let base: [i64; 5] = match filing_status {
+        .MarriedFilingJointly => [21_800_000, 27_400_000, 34_200_000, 41_000_000, 75_000_000],
+        .Single | .HeadOfHousehold => [10_900_000, 13_700_000, 17_100_000, 20_500_000, 50_000_000],
+    }
+    let b = part_b_irmaa_table()
+    let d = part_d_irmaa_table()
+    let out = Vec.new<IrmaaTier>()
+    let lower: i64 = 0
+    for i in 0..5 {
+        let upper = index_cents(base[i], inflation_index)
+        out.push(IrmaaTier {
+            lower_cents: lower,
+            upper_cents: upper,
+            part_b_surcharge_cents: scale_cents(b[i], inflation_index),
+            part_d_surcharge_cents: scale_cents(d[i], inflation_index),
+        })
+        lower = upper
+    }
+    out.push(IrmaaTier {
+        lower_cents: lower,
+        upper_cents: 0,
+        part_b_surcharge_cents: scale_cents(b[5], inflation_index),
+        part_d_surcharge_cents: scale_cents(d[5], inflation_index),
+    })
+    out
+}
+
+/// Marginal ordinary bracket rate at a given ordinary taxable income (cents) — convenience
+/// for the chart's marginal-rate step; same rule as TaxResult.marginal_rate (lower bracket at
+/// an exact boundary, 0.0 at zero income).
+pub fn marginal_rate_at(ordinary_taxable_income_cents: i64, status: planner.core.FilingStatus, year: i32, inflation_index: f64) -> f64 {
+    let _ = year
+    marginal_bracket_rate(status, ordinary_taxable_income_cents, inflation_index)
+}
+
+// ---------------------------------------------------------------------------------------
 // Numeric helpers
 // ---------------------------------------------------------------------------------------
 

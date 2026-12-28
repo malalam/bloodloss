@@ -600,3 +600,101 @@ test "couple split with one or two seniors" {
     assert none.federal_age_credit_cents == 0
     assert none.provincial_age_credit_cents == 0
 }
+
+
+// --- Chart ladder data: planner.ca.bracket_ladder ----------------------------------------
+
+test "ca bracket ladder 2026 ontario" {
+    let l = planner.ca.bracket_ladder(.Ontario, 2026, 1.0)
+    assert l.federal.len() == 5
+    assert l.federal[0].lower_cents == 0 && l.federal[0].upper_cents == 5_852_300 && l.federal[0].rate == 0.14
+    assert l.federal[1].lower_cents == 5_852_300 && l.federal[1].upper_cents == 11_704_500 && l.federal[1].rate == 0.205
+    assert l.federal[2].lower_cents == 11_704_500 && l.federal[2].upper_cents == 18_144_000 && l.federal[2].rate == 0.26
+    assert l.federal[3].lower_cents == 18_144_000 && l.federal[3].upper_cents == 25_848_200 && l.federal[3].rate == 0.29
+    assert l.federal[4].lower_cents == 25_848_200 && l.federal[4].upper_cents == 0 && l.federal[4].rate == 0.33
+    assert l.provincial.len() == 5
+    assert l.provincial[0].lower_cents == 0 && l.provincial[0].upper_cents == 5_389_100 && l.provincial[0].rate == 0.0505
+    assert l.provincial[1].upper_cents == 10_778_500 && l.provincial[1].rate == 0.0915
+    assert l.provincial[2].upper_cents == 15_000_000 && l.provincial[2].rate == 0.1116
+    assert l.provincial[3].upper_cents == 22_000_000 && l.provincial[3].rate == 0.1216
+    assert l.provincial[4].lower_cents == 22_000_000 && l.provincial[4].upper_cents == 0 && l.provincial[4].rate == 0.1316
+    assert l.federal_bpa_cents == 1_645_200
+    assert l.provincial_bpa_cents == 1_298_900
+    assert l.federal_age_amount_cents == 920_800
+    assert l.federal_age_threshold_cents == 4_643_200
+    assert l.provincial_age_amount_cents == 634_200
+    assert l.provincial_age_threshold_cents == 4_721_000
+    assert l.oas_clawback_threshold_cents == 9_345_400
+    assert l.cpp_max_at_65_cents == 1_809_180
+    assert l.oas_max_at_65_cents == 915_000
+}
+
+test "ca bracket ladder alberta and quebec" {
+    let a = planner.ca.bracket_ladder(.Alberta, 2026, 1.0)
+    assert a.provincial.len() == 6
+    assert a.provincial[0].lower_cents == 0 && a.provincial[0].upper_cents == 6_120_000 && a.provincial[0].rate == 0.08
+    assert a.provincial[1].lower_cents == 6_120_000 && a.provincial[1].upper_cents == 15_425_900 && a.provincial[1].rate == 0.10
+    assert a.provincial[4].upper_cents == 37_022_000 && a.provincial[4].rate == 0.14
+    assert a.provincial[5].lower_cents == 37_022_000 && a.provincial[5].upper_cents == 0 && a.provincial[5].rate == 0.15
+    assert a.provincial_bpa_cents == 2_276_900
+    assert a.provincial_age_amount_cents == 634_500
+    assert a.provincial_age_threshold_cents == 4_723_400
+    assert a.federal.len() == 5
+
+    let q = planner.ca.bracket_ladder(.Quebec, 2026, 1.0)
+    assert q.provincial.len() == 4
+    assert q.provincial[0].upper_cents == 5_434_500 && q.provincial[0].rate == 0.14
+    assert q.provincial[1].lower_cents == 5_434_500 && q.provincial[1].upper_cents == 10_868_000 && q.provincial[1].rate == 0.19
+    assert q.provincial[2].lower_cents == 10_868_000 && q.provincial[2].upper_cents == 13_224_500 && q.provincial[2].rate == 0.24
+    assert q.provincial[3].lower_cents == 13_224_500 && q.provincial[3].upper_cents == 0 && q.provincial[3].rate == 0.2575
+    assert q.provincial_bpa_cents == 1_895_200
+    assert q.provincial_age_amount_cents == 398_600
+    assert q.provincial_age_threshold_cents == 4_295_500
+}
+
+test "ca bracket ladder other provinces" {
+    // Newfoundland and Labrador: 8 brackets, top 21.8% above 1,141,275
+    let n = planner.ca.bracket_ladder(.NewfoundlandAndLabrador, 2026, 1.0)
+    assert n.provincial.len() == 8
+    assert n.provincial[0].upper_cents == 4_467_800 && n.provincial[0].rate == 0.087
+    assert n.provincial[6].upper_cents == 114_127_500 && n.provincial[6].rate == 0.213
+    assert n.provincial[7].lower_cents == 114_127_500 && n.provincial[7].upper_cents == 0 && n.provincial[7].rate == 0.218
+    assert n.provincial_bpa_cents == 1_309_400
+
+    // Manitoba: 3 brackets (47,000 / 100,000), BPAMB max 15,780, age 3,728 / 27,749
+    let m = planner.ca.bracket_ladder(.Manitoba, 2026, 1.0)
+    assert m.provincial.len() == 3
+    assert m.provincial[0].upper_cents == 4_700_000 && m.provincial[0].rate == 0.108
+    assert m.provincial[1].upper_cents == 10_000_000 && m.provincial[1].rate == 0.1275
+    assert m.provincial[2].lower_cents == 10_000_000 && m.provincial[2].upper_cents == 0 && m.provincial[2].rate == 0.174
+    assert m.provincial_bpa_cents == 1_578_000
+    assert m.provincial_age_amount_cents == 372_800
+    assert m.provincial_age_threshold_cents == 2_774_900
+
+    // Yukon: 5 brackets; BPAYT maximum equals the federal BPA maximum; age equals federal
+    let y = planner.ca.bracket_ladder(.Yukon, 2026, 1.0)
+    assert y.provincial.len() == 5
+    assert y.provincial[3].upper_cents == 50_000_000 && y.provincial[3].rate == 0.128
+    assert y.provincial[4].lower_cents == 50_000_000 && y.provincial[4].rate == 0.15
+    assert y.provincial_bpa_cents == 1_645_200
+    assert y.provincial_age_amount_cents == 920_800
+    assert y.provincial_age_threshold_cents == 4_643_200
+}
+
+test "ca bracket ladder indexed 2027 example" {
+    // inflation_index 1.02: thresholds to nearest dollar; ESDC's own indexed 93,454 -> 95,323
+    let l = planner.ca.bracket_ladder(.Ontario, 2027, 1.02)
+    assert l.federal[0].upper_cents == 5_969_300      // 58,523 x 1.02 = 59,693.46 -> 59,693
+    assert l.federal[1].upper_cents == 11_938_600     // 117,045 x 1.02 = 119,385.90 -> 119,386
+    assert l.federal[2].upper_cents == 18_506_900     // 181,440 x 1.02 = 185,068.80 -> 185,069
+    assert l.provincial[0].upper_cents == 5_496_900   // 53,891 x 1.02 = 54,968.82 -> 54,969
+    assert l.federal_bpa_cents == 1_678_100           // 16,452 x 1.02 = 16,781.04 -> 16,781
+    assert l.provincial_bpa_cents == 1_324_900        // 12,989 x 1.02 = 13,248.78 -> 13,249
+    assert l.federal_age_amount_cents == 939_200      // 9,208 x 1.02 = 9,392.16 -> 9,392
+    assert l.federal_age_threshold_cents == 4_736_100 // 46,432 x 1.02 = 47,360.64 -> 47,361
+    assert l.provincial_age_amount_cents == 646_900   // 6,342 x 1.02 = 6,468.84 -> 6,469
+    assert l.provincial_age_threshold_cents == 4_815_400 // 47,210 x 1.02 = 48,154.20 -> 48,154
+    assert l.oas_clawback_threshold_cents == 9_532_300 // 93,454 x 1.02 = 95,323.08 -> 95,323
+    assert l.cpp_max_at_65_cents == 1_845_364         // 1,809,180 x 1.02 = 1,845,363.6
+    assert l.oas_max_at_65_cents == 933_300           // 915,000 x 1.02
+}

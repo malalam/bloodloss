@@ -976,3 +976,106 @@ test "aca premium tax credit amounts" {
     assert planner.us.aca_premium_tax_credit_cents(3_000_000, 1, 0, 1.0) == 0
     assert planner.us.aca_premium_tax_credit_cents(-100_000, 1, 900_000, 1.0) == 0
 }
+
+
+// --- Chart ladder data: planner.us.bracket_ladder / ss_provisional_thresholds / irmaa_tiers /
+// marginal_rate_at -------------------------------------------------------------------------
+
+test "us bracket ladder 2026 single" {
+    let l = planner.us.bracket_ladder(.Single, 2026, 1.0)
+    assert l.ordinary.len() == 7
+    assert l.ordinary[0].lower_cents == 0 && l.ordinary[0].upper_cents == 1_240_000 && l.ordinary[0].rate == 0.10
+    assert l.ordinary[1].lower_cents == 1_240_000 && l.ordinary[1].upper_cents == 5_040_000 && l.ordinary[1].rate == 0.12
+    assert l.ordinary[2].lower_cents == 5_040_000 && l.ordinary[2].upper_cents == 10_570_000 && l.ordinary[2].rate == 0.22
+    assert l.ordinary[3].upper_cents == 20_177_500 && l.ordinary[3].rate == 0.24
+    assert l.ordinary[4].upper_cents == 25_622_500 && l.ordinary[4].rate == 0.32
+    assert l.ordinary[5].lower_cents == 25_622_500 && l.ordinary[5].upper_cents == 64_060_000 && l.ordinary[5].rate == 0.35
+    assert l.ordinary[6].lower_cents == 64_060_000 && l.ordinary[6].upper_cents == 0 && l.ordinary[6].rate == 0.37
+    assert l.preferential.len() == 3
+    assert l.preferential[0].lower_cents == 0 && l.preferential[0].upper_cents == 4_945_000 && l.preferential[0].rate == 0.0
+    assert l.preferential[1].lower_cents == 4_945_000 && l.preferential[1].upper_cents == 54_550_000 && l.preferential[1].rate == 0.15
+    assert l.preferential[2].lower_cents == 54_550_000 && l.preferential[2].upper_cents == 0 && l.preferential[2].rate == 0.20
+    assert l.standard_deduction_cents == 1_610_000
+}
+
+test "us bracket ladder 2026 mfj and hoh" {
+    let m = planner.us.bracket_ladder(.MarriedFilingJointly, 2026, 1.0)
+    assert m.ordinary.len() == 7
+    assert m.ordinary[0].upper_cents == 2_480_000 && m.ordinary[0].rate == 0.10
+    assert m.ordinary[1].upper_cents == 10_080_000 && m.ordinary[1].rate == 0.12
+    assert m.ordinary[2].upper_cents == 21_140_000
+    assert m.ordinary[3].upper_cents == 40_355_000
+    assert m.ordinary[4].upper_cents == 51_245_000
+    assert m.ordinary[5].upper_cents == 76_870_000
+    assert m.ordinary[6].lower_cents == 76_870_000 && m.ordinary[6].upper_cents == 0 && m.ordinary[6].rate == 0.37
+    assert m.preferential[0].upper_cents == 9_890_000
+    assert m.preferential[1].lower_cents == 9_890_000 && m.preferential[1].upper_cents == 61_370_000
+    assert m.preferential[2].lower_cents == 61_370_000 && m.preferential[2].rate == 0.20
+    assert m.standard_deduction_cents == 3_220_000
+
+    let h = planner.us.bracket_ladder(.HeadOfHousehold, 2026, 1.0)
+    assert h.ordinary.len() == 7
+    assert h.ordinary[0].upper_cents == 1_770_000
+    assert h.ordinary[1].upper_cents == 6_745_000
+    assert h.ordinary[2].upper_cents == 10_570_000
+    assert h.ordinary[3].upper_cents == 20_175_000      // HOH 4th threshold
+    assert h.ordinary[4].upper_cents == 25_620_000
+    assert h.ordinary[5].upper_cents == 64_060_000
+    assert h.preferential[0].upper_cents == 6_620_000
+    assert h.preferential[1].upper_cents == 57_960_000
+    assert h.standard_deduction_cents == 2_415_000
+}
+
+test "us bracket ladder 2027 indexed example" {
+    // inflation_index 1.03 (nearest-dollar rounding, ties away: 49,450 x 1.03 = 50,933.50 -> 50,934)
+    let l = planner.us.bracket_ladder(.Single, 2027, 1.03)
+    assert l.ordinary[0].upper_cents == 1_277_200     // 12,400 x 1.03 = 12,772
+    assert l.ordinary[1].upper_cents == 5_191_200     // 50,400 x 1.03 = 51,912
+    assert l.ordinary[5].upper_cents == 65_981_800    // 640,600 x 1.03 = 659,818
+    assert l.preferential[0].upper_cents == 5_093_400 // 49,450 x 1.03 = 50,933.50 -> 50,934
+    assert l.preferential[1].upper_cents == 56_186_500 // 545,500 x 1.03 = 561,865
+    assert l.standard_deduction_cents == 1_658_300    // 16,100 x 1.03 = 16,583
+}
+
+test "us thresholds for charts" {
+    // SS provisional income base / adjusted base (never indexed)
+    let s = planner.us.ss_provisional_thresholds(.Single)
+    assert s.0 == 2_500_000 && s.1 == 3_400_000
+    let h = planner.us.ss_provisional_thresholds(.HeadOfHousehold)
+    assert h.0 == 2_500_000 && h.1 == 3_400_000
+    let m = planner.us.ss_provisional_thresholds(.MarriedFilingJointly)
+    assert m.0 == 3_200_000 && m.1 == 4_400_000
+
+    // IRMAA tiers 2026 (Single)
+    let t = planner.us.irmaa_tiers(.Single, 2026, 1.0)
+    assert t.len() == 6
+    assert t[0].lower_cents == 0 && t[0].upper_cents == 10_900_000 && t[0].part_b_surcharge_cents == 0 && t[0].part_d_surcharge_cents == 0
+    assert t[1].lower_cents == 10_900_000 && t[1].upper_cents == 13_700_000 && t[1].part_b_surcharge_cents == 8_120 && t[1].part_d_surcharge_cents == 1_450
+    assert t[2].upper_cents == 17_100_000 && t[2].part_b_surcharge_cents == 20_290 && t[2].part_d_surcharge_cents ==3_750
+    assert t[3].upper_cents == 20_500_000 && t[3].part_b_surcharge_cents == 32_460 && t[3].part_d_surcharge_cents == 6_040
+    assert t[4].lower_cents == 20_500_000 && t[4].upper_cents == 50_000_000 && t[4].part_b_surcharge_cents == 44_630 && t[4].part_d_surcharge_cents == 8_330
+    assert t[5].lower_cents == 50_000_000 && t[5].upper_cents == 0 && t[5].part_b_surcharge_cents == 48_700 && t[5].part_d_surcharge_cents == 9_100
+
+    // IRMAA tiers MFJ: joint thresholds
+    let j = planner.us.irmaa_tiers(.MarriedFilingJointly, 2026, 1.0)
+    assert j[0].upper_cents == 21_800_000
+    assert j[1].lower_cents == 21_800_000 && j[1].upper_cents == 27_400_000 && j[1].part_b_surcharge_cents == 8_120
+    assert j[5].lower_cents == 75_000_000 && j[5].upper_cents == 0
+
+    // IRMAA tiers indexed 1.1
+    let x = planner.us.irmaa_tiers(.Single, 2027, 1.1)
+    assert x[0].upper_cents == 11_990_000
+    assert x[1].lower_cents == 11_990_000 && x[1].upper_cents == 15_070_000
+    assert x[1].part_b_surcharge_cents == 8_932 && x[1].part_d_surcharge_cents == 1_595
+    assert x[5].lower_cents == 55_000_000 && x[5].part_b_surcharge_cents == 53_570 && x[5].part_d_surcharge_cents == 10_010
+}
+
+test "us marginal rate at income" {
+    assert planner.us.marginal_rate_at(0, .Single, 2026, 1.0) == 0.0
+    assert planner.us.marginal_rate_at(5_000_000, .Single, 2026, 1.0) == 0.12
+    assert planner.us.marginal_rate_at(5_040_000, .Single, 2026, 1.0) == 0.12     // exact boundary: lower bracket
+    assert planner.us.marginal_rate_at(5_040_100, .Single, 2026, 1.0) == 0.22
+    assert planner.us.marginal_rate_at(80_000_000, .Single, 2026, 1.0) == 0.37
+    assert planner.us.marginal_rate_at(5_000_000, .MarriedFilingJointly, 2026, 1.0) == 0.12   // 24,800-100,800 band
+    assert planner.us.marginal_rate_at(2_000_000, .MarriedFilingJointly, 2026, 1.0) == 0.10
+}
