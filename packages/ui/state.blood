@@ -24,6 +24,11 @@ pub struct State {
     pub dirty: bool = false
     /// The "You have unsaved changes" prompt is showing (native close / quit request while dirty).
     pub close_prompt: bool = false
+    /// Top-bar popovers: the gear's "Appearance" menu and the "⋯" actions menu.
+    pub appearance_open: bool = false,
+    pub more_open: bool = false,
+    /// Reset confirmation dialog (from the actions menu's "Reset plan…").
+    pub confirm_reset: bool = false
     /// Open form sections (bit `i` = section `i` expanded).
     pub open_sections: u64 = 0x1FFu64
     /// Key of the open dropdown select, "" when none.
@@ -102,6 +107,17 @@ pub enum Msg {
     SaveReport,
     /// Pick a palette: 0 Red (default), 1 Violet, 2 Blue, 3 Emerald, 4 Amber.
     Palette(u64),
+    /// Pick the theme directly from the Appearance menu (true = dark).
+    ThemeChoice(bool),
+    /// Open/close the top-bar popovers.
+    AppearanceToggle,
+    AppearanceClose,
+    MoreToggle,
+    MoreClose,
+    /// Reset asks for confirmation first; ResetConfirm performs the reset, ResetCancel keeps the plan.
+    ResetAsk,
+    ResetConfirm,
+    ResetCancel,
     /// The window was asked to close (native close button / Cmd+Q / Cmd+W).
     CloseRequested,
     /// Quit the app (native app-level quit).

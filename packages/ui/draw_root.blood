@@ -10,7 +10,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(t.bg) })
     v.stack("root", ui.Box { h: .Fill, style: root }) { mut v =>
         v.col("main", ui.Box { h: .Fill, gap: 0.0 }) { mut v =>
-            draw_topbar(s, mut v, look, tk)
+            draw_topbar(s, mut v, look, tk, vp)
             ui_divider(mut v, "topdiv", look)
             v.col("body", ui.Box { h: .Fill, gap: 8.0, pad: ui.Insets { left: 16.0, right: 16.0, top: 12.0, bottom: 8.0 } }) { mut v =>
                 match s.tab {
@@ -23,6 +23,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             }
             draw_footer(s, mut v, look)
         }
+        if !s.status.is_empty() { draw_toast(s, mut v, look) }
+        if s.more_open { draw_more_menu(s, mut v, look) }
+        if s.appearance_open { draw_appearance_menu(s, mut v, look) }
+        if s.confirm_reset { draw_reset_confirm(s, mut v, look) }
         if s.pending is .Some(plan) { draw_import_dialog(s, plan, mut v, look, tk) }
         if s.explain is .Some(k) { draw_explain_dialog(s, k, mut v, look, tk) }
         if s.close_prompt { draw_close_prompt(s, mut v, look, tk) }
@@ -93,45 +97,195 @@ fn draw_plan_issues(s: State, mut v: ui.View<Msg>, look: Look) {
     }
 }
 
-fn draw_topbar(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
+/// The brand mark: a stylised blood drop with a pulse line, in the palette accent. A faint arc
+/// slowly orbits the drop (canvas Drift -> paints on its own frames without re-laying out).
+pub fn paint_brand_mark(mut c: ui.canvas.Ctx, look: Look) {
+    let acc = accent_color(look)
+    let hi = accent_hover(look)
+    let top = ui.canvas.Pt.new(11.0, 2.6)
+    let bottom = ui.canvas.Pt.new(11.0, 19.0)
+    let drop = ui.canvas.StrokeStyle { width: 1.7, ink: acc, caps: ui.CAP_ROUND }
+    c.quad_bezier(top, ui.canvas.Pt.new(3.2, 12.0), bottom, drop)
+    c.quad_bezier(top, ui.canvas.Pt.new(18.8, 12.0), bottom, drop)
+    let pulse = ui.canvas.StrokeStyle { width: 1.4, ink: hi, caps: ui.CAP_ROUND }
+    c.line(ui.canvas.Pt.new(6.2, 12.2), ui.canvas.Pt.new(8.8, 12.2), pulse)
+    c.line(ui.canvas.Pt.new(8.8, 12.2), ui.canvas.Pt.new(10.6, 9.0), pulse)
+    c.line(ui.canvas.Pt.new(10.6, 9.0), ui.canvas.Pt.new(12.6, 14.8), pulse)
+    c.line(ui.canvas.Pt.new(12.6, 14.8), ui.canvas.Pt.new(14.4, 12.2), pulse)
+    c.line(ui.canvas.Pt.new(14.4, 12.2), ui.canvas.Pt.new(15.8, 12.2), pulse)
+    let sheen = ui.canvas.StrokeStyle { width: 1.2, ink: acc.with_alpha(0.55), caps: ui.CAP_ROUND, drift: ui.canvas.Drift.Spin { rad_per_s: 1.1 } }
+    c.arc(ui.canvas.Pt.new(11.0, 11.4), 10.5, 0.0, 1.15, sheen)
+}
+
+/// The brand lockup: animated mark + wordmark (the wordmark drops out on narrow windows).
+fn draw_brand(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme, vp: ui.Size) {
+    let _ = tk
+    v.row("brand", ui.Box { h: .Hug, w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.canvas("brand_mark", ui.Size { w: 22.0, h: 22.0 }) { mut c, _ =>
+            paint_brand_mark(mut c, look)
+        }
+        if vp.w >= 960.0 {
+            v.text("brand_text", "BloodLoss", st_brand(mut v, look))
+        }
+    }
+}
+
+/// Fixed-width slot for the five tabs so they never shrink when other top-bar content changes.
+const TABS_SLOT_W: f32 = 376.0
+
+fn draw_topbar(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme, vp: ui.Size) {
     let _ = tk
     let row_st = st_bar(mut v, look)
     let pad = ui.Insets { left: 16.0 + s.inset_left, right: 16.0, top: 8.0 + s.inset_top, bottom: 8.0 }
     v.row("topbar", ui.Box { h: .Hug, style: row_st, align: .Center, gap: 12.0, pad }) { mut v =>
-        v.label_styled("BloodLoss", st_brand(mut v, look))
-        form_field_w(mut v, "plan_name", "Plan name", text_of(s, "plan.name", s.plan.name), 170.0, look, |move text| Msg.Set("plan.name".clone(), move text))
-        tab_strip(mut v, "tabs", TAB_LABELS, tab_index(s.tab), look, |ix| Msg.Tab(tab_at(ix)))
+        draw_brand(s, mut v, look, tk, vp)
+        form_field_w(mut v, "plan_name", "Plan name", text_of(s, "plan.name", s.plan.name), 150.0, look, |move text| Msg.Set("plan.name".clone(), move text))
+        v.col("tabs_slot", ui.Box { w: .Fixed { pt: TABS_SLOT_W }, h: .Hug, gap: 0.0 }) { mut v =>
+            tab_strip(mut v, "tabs", TAB_LABELS, tab_index(s.tab), look, |ix| Msg.Tab(tab_at(ix)))
+        }
         v.space()
-        if !s.status.is_empty() { v.label_styled(s.status, st_muted(mut v, look)) }
         if s.errors.len() > 0u64 {
             ui_badge(mut v, "field_errors", "${s.errors.len()} to fix", .Warn, look)
         }
         if s.issues.len() > 0u64 {
             ui_badge(mut v, "plan_issues", "${s.issues.len()} plan check", .Neutral, look)
         }
-        v.col("palette", ui.Box { w: .Fixed { pt: 112.0 }, h: .Hug, gap: 0.0 }) { mut v =>
-        v.row("dots", ui.Box { h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-            for k in 0..5u64 {
-                v.row_ix(k, ui.Box { h: .Hug, w: .Hug, align: .Center }) { mut v =>
-                    let sel = s.palette == k
-                    let id = v.scope_id().child("dot")
-                    let dot_st = v.style(ui.Style {
-                        bg: .Some(palette_swatch(palette_at(k), look.dark)), radius: 7.0,
-                        border_w: if sel { 2.0 } else { 1.0 },
-                        border: .Some(if sel { pal_of(look).text } else { pal_of(look).border }),
-                        hover_bg: .Some(palette_swatch(palette_at(k), look.dark)), focus_for: id,
+        v.row("actions", ui.Box { h: .Hug, w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            ui_button(mut v, "save", "Save", .Primary, .Sm, look, Msg.Save)
+            ui_icon_button(mut v, "more", "⋯", .Secondary, look, Msg.MoreToggle)
+            v.describe_click_label("More actions")
+            ui_icon_button(mut v, "gear", "⚙", .Ghost, look, Msg.AppearanceToggle)
+            v.describe_click_label("Appearance")
+        }
+    }
+}
+
+/// Transient status toast, bottom-right above the footer; never part of the top-bar layout.
+fn draw_toast(s: State, mut v: ui.View<Msg>, look: Look) {
+    let t = pal_of(look)
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false })
+    let card = v.style(ui.Style { bg: .Some(t.surface2), radius: 10.0, pad: ui.Insets.xy(14.0, 8.0) })
+    v.col("toast_layer", ui.Box {
+        h: .Fill, align: .End, justify: .End, style: layer,
+        pad: ui.Insets { left: 16.0, right: 16.0, top: 16.0, bottom: 36.0 },
+    }) { mut v =>
+        v.row("toast", ui.Box { style: card, w: .Hug, h: .Hug }) { mut v =>
+            v.label_styled(s.status, st_body(mut v, look))
+        }
+    }
+}
+
+/// The "⋯" actions menu: Save report, Load plan…, Reset plan… (with a confirmation).
+fn draw_more_menu(s: State, mut v: ui.View<Msg>, look: Look) {
+    let _ = s
+    let t = pal_of(look)
+    let backdrop = v.style(ui.Style { overlay: true, bg: .Some(ui.Color.clear()) })
+    let card = v.style(ui.Style {
+        bg: .Some(t.surface), radius: 12.0, pad: ui.Insets.all(6.0),
+        shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.4,
+    })
+    v.stack("more_backdrop", ui.Box { h: .Fill, style: backdrop }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.MoreClose)
+        let scrim_id = v.scope_id().child("scrim")
+        let scrim_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), focus_for: scrim_id })
+        v.button_box("scrim", "", .Fill, .Fill, scrim_st, Msg.MoreClose)
+        v.col("pop", ui.Box {
+            h: .Fill, w: .Fill, align: .End, justify: .Start,
+            pad: ui.Insets { left: 16.0, right: 16.0, top: 52.0 + s.inset_top, bottom: 16.0 },
+        }) { mut v =>
+            v.col("more_menu", ui.Box { w: .Fixed { pt: 196.0 }, h: .Hug, gap: 2.0, style: card }) { mut v =>
+                let items: [(str, str)] = [("report", "Save report"), ("load", "Load plan…"), ("reset", "Reset plan…")]
+                for i in 0..3u64 {
+                    let danger = i == 2u64
+                    let ink = if danger { t.danger } else { t.text }
+                    let id = v.scope_id().child(items[i].0)
+                    let item_st = v.style(ui.Style {
+                        bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.over_srgb(t.surface, if danger { t.danger } else { t.accent }, 0.14)),
+                        color: .Some(ink), radius: 8.0, pad: ui.Insets.xy(10.0, 7.0),
+                        font: ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Left), focus_for: id,
                     })
-                    v.button_box("dot", "", .Fixed { pt: 16.0 }, .Fixed { pt: 16.0 }, dot_st, Msg.Palette(k))
-                    v.describe_click_label("Palette ${PALETTE_LABELS[k]}")
+                    v.row_ix(i, ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                        v.button_box(items[i].0, items[i].1, .Fill, .Fixed { pt: 32.0 }, item_st, item_message(i))
+                    }
                 }
             }
         }
+    }
+}
+
+fn item_message(i: u64) -> Msg {
+    match i { 0u64 => Msg.SaveReport, 1u64 => Msg.Load, _ => Msg.ResetAsk }
+}
+
+/// The gear's "Appearance" popover: Theme (Dark / Light) and Palette (5 named swatch rows).
+fn draw_appearance_menu(s: State, mut v: ui.View<Msg>, look: Look) {
+    let t = pal_of(look)
+    let backdrop = v.style(ui.Style { overlay: true, bg: .Some(ui.Color.clear()) })
+    let card = v.style(ui.Style {
+        bg: .Some(t.surface), radius: 14.0, pad: ui.Insets.all(16.0),
+        shadow_blur: 28.0, shadow_dy: 8.0, shadow_alpha: 0.42,
+    })
+    v.stack("appearance_backdrop", ui.Box { h: .Fill, style: backdrop }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.AppearanceClose)
+        let scrim_id = v.scope_id().child("scrim")
+        let scrim_st = v.style(ui.Style { bg: .Some(ui.Color.clear()), focus_for: scrim_id })
+        v.button_box("scrim", "", .Fill, .Fill, scrim_st, Msg.AppearanceClose)
+        v.col("pop", ui.Box {
+            h: .Fill, w: .Fill, align: .End, justify: .Start,
+            pad: ui.Insets { left: 16.0, right: 16.0, top: 52.0 + s.inset_top, bottom: 16.0 },
+        }) { mut v =>
+            v.col("appearance_dialog", ui.Box { w: .Fixed { pt: 300.0 }, h: .Hug, gap: 10.0, style: card }) { mut v =>
+                v.label_styled("Appearance", st_h2(mut v, look))
+                v.label_styled("Theme", st_field_label(mut v, look))
+                v.row("theme_row", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+                    let dark_sel = look.dark
+                    ui_button(mut v, "theme_dark", "Dark", if dark_sel { .Primary } else { .Secondary }, .Sm, look, Msg.ThemeChoice(true))
+                    ui_button(mut v, "theme_light", "Light", if dark_sel { .Secondary } else { .Primary }, .Sm, look, Msg.ThemeChoice(false))
+                }
+                v.label_styled("Palette", st_field_label(mut v, look))
+                v.col("palettes", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                    for k in 0..5u64 {
+                        let sel = s.palette == k
+                        let pid = palette_at(k)
+                        let row_st = v.style(ui.Style {
+                            bg: .Some(if sel { t.accent_soft } else { ui.Color.clear() }),
+                            hover_bg: .Some(t.accent_soft),
+                            radius: 8.0, pad: ui.Insets.xy(8.0, 5.0),
+                        })
+                        v.row_ix(k, ui.Box { style: row_st, w: .Fill, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+                            v.on_click(Msg.Palette(k))
+                            v.describe_click_label("Palette ${PALETTE_LABELS[k]}")
+                            v.rect("swatch", ui.Box { style: st_dot(mut v, palette_swatch(pid, look.dark)), w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 } })
+                            let name_st = if sel { st_strong(mut v, look) } else { st_body(mut v, look) }
+                            v.label_styled(PALETTE_LABELS[k], name_st)
+                            v.space()
+                            if sel { v.label_styled("✓", st_ok(mut v, look)) }
+                        }
+                    }
+                }
+            }
         }
-        ui_button(mut v, "theme", if look.dark { "Light" } else { "Dark" }, .Ghost, .Sm, look, Msg.Theme)
-        ui_button(mut v, "save", "Save", .Secondary, .Sm, look, Msg.Save)
-        ui_button(mut v, "report", "Save report", .Ghost, .Sm, look, Msg.SaveReport)
-        ui_button(mut v, "load", "Load", .Secondary, .Sm, look, Msg.Load)
-        ui_button(mut v, "reset", "Reset", .Ghost, .Sm, look, Msg.Reset)
+    }
+}
+
+/// Reset confirmation: the destructive replace only happens after an explicit confirmation.
+fn draw_reset_confirm(s: State, mut v: ui.View<Msg>, look: Look) {
+    let t = pal_of(look)
+    let scrim = v.style(ui.Style { bg: .Some(t.scrim), overlay: true })
+    let card = v.style(ui.Style {
+        bg: .Some(t.surface), radius: 16.0, pad: ui.Insets.all(20.0),
+        shadow_blur: 32.0, shadow_dy: 10.0, shadow_alpha: 0.45,
+    })
+    v.col("reset_backdrop", ui.Box { h: .Fill, align: .Center, justify: .Center, style: scrim }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.ResetCancel)
+        v.col("reset_dialog", ui.Box { w: .Fixed { pt: 520.0 }, h: .Hug, gap: 10.0, style: card }) { mut v =>
+            v.label_styled("Start a new plan?", st_title(mut v, look))
+            v.label_styled("This replaces \"${s.plan.name}\" with a fresh Minimal plan (country and theme kept). Unsaved edits are lost.", st_body(mut v, look))
+            v.row("actions", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
+                ui_button(mut v, "reset_confirm", "Start new plan", .Danger, .Md, look, Msg.ResetConfirm)
+                ui_button(mut v, "reset_cancel", "Cancel", .Secondary, .Md, look, Msg.ResetCancel)
+            }
+        }
     }
 }
 
@@ -153,14 +307,14 @@ fn draw_footer(s: State, mut v: ui.View<Msg>, look: Look) {
 
 fn draw_plan_tab(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme, vp: ui.Size) {
     let _ = tk
-    if vp.w < 900.0 {
+    if vp.w < 1080.0 {
         v.scroll("stack", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
             v.col("inputs", ui.Box { h: .Hug, gap: 12.0 }) { mut v => draw_inputs(s, mut v, look, tk) }
             v.col("summary", ui.Box { h: .Hug, gap: 12.0 }) { mut v => draw_summary_column(s, mut v, look, tk, vp) }
         }
     } else {
         v.row("split", ui.Box { h: .Fill, gap: 16.0 }) { mut v =>
-            v.scroll("inputs", ui.Box { w: .Fixed { pt: 500.0 }, h: .Fill, gap: 12.0 }) { mut v => draw_inputs(s, mut v, look, tk) }
+            v.scroll("inputs", ui.Box { w: .Fixed { pt: 480.0 }, h: .Fill, gap: 12.0 }) { mut v => draw_inputs(s, mut v, look, tk) }
             v.scroll("summary", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }) { mut v => draw_summary_column(s, mut v, look, tk, vp) }
         }
     }

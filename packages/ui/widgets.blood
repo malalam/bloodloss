@@ -91,6 +91,29 @@ fn ui_button(mut v: ui.View<Msg>, key: str, label: str, kind: BtnKind, size: Btn
     v.button_box(key, label, .Hug, .Fixed { pt: h }, st, move msg)
 }
 
+/// A compact square-ish icon button (glyphs such as "⋯" and "⚙"), slightly larger glyph than a
+/// text button so the mark reads clearly.
+fn ui_icon_button(mut v: ui.View<Msg>, key: str, glyph: str, kind: BtnKind, look: Look, move msg: Msg) {
+    let t = pal_of(look)
+    let bg: ui.Color = match kind { .Primary => t.btn, .Secondary => t.surface2, .Ghost => ui.Color.clear(), .Danger => ui.Color.clear() }
+    let hover: ui.Color = match kind {
+        .Primary => t.btn_hover
+        .Secondary => ui.Color.over_srgb(t.surface2, t.text, 0.06)
+        .Ghost => ui.Color.over_srgb(t.surface, t.accent, 0.12)
+        .Danger => ui.Color.over_srgb(t.surface, t.danger, 0.12)
+    }
+    let fg: ui.Color = match kind { .Primary => t.on_accent, .Secondary => t.text, .Ghost => t.muted, .Danger => t.danger }
+    let border_w: f32 = if kind is .Secondary { 1.0 } else { 0.0 }
+    let border: ui.Color = if kind is .Secondary { t.border } else { ui.Color.clear() }
+    let id = v.scope_id().child(key)
+    let st = v.style(ui.Style {
+        bg: .Some(bg), hover_bg: .Some(hover), color: .Some(fg),
+        border_w, border: .Some(border), radius: 10.0, pad: ui.Insets.xy(8.0, 2.0),
+        font: ui.Font.aligned(15.0, ui.FACE_MEDIUM, .Center), focus_for: id,
+    })
+    v.button_box(key, glyph, .Hug, .Fixed { pt: 28.0 }, st, move msg)
+}
+
 /// Quiet destructive action: red text, no fill until hover.
 fn remove_button(mut v: ui.View<Msg>, key: str, label: str, look: Look, move msg: Msg) {
     ui_button(mut v, key, label, .Danger, .Sm, look, move msg)

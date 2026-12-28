@@ -11,7 +11,7 @@ pub fn apply(mut s: State, move msg: Msg) {
         | .AddExpense | .DelExpense(_) | .AddDebt | .DelDebt(_) | .AddAsset | .DelAsset(_)
         | .AddRule | .DelRule(_) | .AddStep | .DelStep(_) | .AddMember | .DelMember(_)
         | .AddConversion | .DelConversion(_) | .OpenPlan(_)
-    let cleans = msg is .Save | .SaveAndClose | .DiscardAndClose | .LoadDemo | .Reset | .Template(_) | .ConfirmImport
+    let cleans = msg is .Save | .SaveAndClose | .DiscardAndClose | .LoadDemo | .Reset | .ResetConfirm | .Template(_) | .ConfirmImport
     match move msg {
         .Set(key, value) => set_field(mut s, key, value)
         .Toggle(key) => toggle_field(mut s, key)
@@ -44,16 +44,17 @@ pub fn apply(mut s: State, move msg: Msg) {
             s.status = "Loaded the demo plan"
         }
         .Reset => {
-            // FR-006 reset defaults: fresh minimal plan, keeping the country and theme.
-            let country = s.plan.country
-            let p = planner.core.minimal_plan()
-            p.country = country
-            p.name = "My plan"
-            replace_plan(mut s, move p)
-            s.scenario = 1u64
-            s.tab = .Plan
-            s.status = "Started a new plan (country and theme kept)"
+            do_reset(mut s)
         }
+        .ResetAsk => {
+            s.confirm_reset = true
+            s.more_open = false
+        }
+        .ResetConfirm => {
+            s.confirm_reset = false
+            do_reset(mut s)
+        }
+        .ResetCancel => s.confirm_reset = false
         .Template(ix) => {
             let templates = planner.core.templates()
             if ix < templates.len() {
@@ -88,9 +89,9 @@ pub fn apply(mut s: State, move msg: Msg) {
                 s.status = "Deleted a saved plan"
             }
         }
-        .Save => s.status = "Saving is available in the desktop app"
-        .SaveReport => s.status = "Saving the report is available in the desktop app"
-        .Load => s.status = "Loading is available in the desktop app"
+        .Save => { s.status = "Saving is available in the desktop app"; s.more_open = false }
+        .SaveReport => { s.status = "Saving the report is available in the desktop app"; s.more_open = false }
+        .Load => { s.status = "Loading is available in the desktop app"; s.more_open = false }
         .ConfirmImport => {
             match std.mem.take(mut s.pending) {
                 .Some(plan) => {
@@ -117,6 +118,11 @@ pub fn apply(mut s: State, move msg: Msg) {
         .Explain(k) => s.explain = .Some(k)
         .ExplainClose => s.explain = .None
         .Palette(ix) => s.palette = if ix > 4u64 { 0u64 } else { ix }
+        .ThemeChoice(d) => s.dark = d
+        .AppearanceToggle => { s.appearance_open = !s.appearance_open; s.more_open = false }
+        .AppearanceClose => s.appearance_open = false
+        .MoreToggle => { s.more_open = !s.more_open; s.appearance_open = false }
+        .MoreClose => s.more_open = false
         .CloseRequested => { if s.dirty { s.close_prompt = true } }
         .QuitRequested => { if s.dirty { s.close_prompt = true } }
         .SaveAndClose => { s.close_prompt = false; s.status = "Saved" }
@@ -156,6 +162,20 @@ pub fn web_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<M
     apply(mut s, move msg)
     if wants_focus { cmds.focus(explain_close_id()) }
     move cmds
+}
+
+/// FR-006 reset defaults: fresh minimal plan, keeping the country and theme.
+fn do_reset(mut s: State) {
+    let country = s.plan.country
+    let p = planner.core.minimal_plan()
+    p.country = country
+    p.name = "My plan"
+    replace_plan(mut s, move p)
+    s.scenario = 1u64
+    s.tab = .Plan
+    s.more_open = false
+    s.appearance_open = false
+    s.status = "Started a new plan (country and theme kept)"
 }
 
 fn drop_feedback(mut s: State) {

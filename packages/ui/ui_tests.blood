@@ -288,15 +288,40 @@ test "headline metrics are exactly planner.engine.analyze of the projection" {
     assert s.metrics == planner.engine.analyze(s.plan, p2)
 }
 
-test "clicking the theme button flips the theme through the real view input path" {
+test "the gear opens the Appearance menu; Theme and Palette choices apply through the real input path" {
     let s = demo_state()
     let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
     scene.prefer(.Instant)
     let shell = ui.Window.headless(.Dark)
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
-    let id = ui.key("root").child("main").child("topbar").child("theme")
-    scene.input_with(mut s, .Activate { id }, draw, web_on)
+    assert scene.rect_of(ui.key("root").child("appearance_backdrop")) is .None
+    let gear = ui.key("root").child("main").child("topbar").child("actions").child("gear")
+    scene.input_with(mut s, .Activate { id: gear }, draw, web_on)
+    assert s.appearance_open
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(dlg) = scene.rect_of(ui.key("root").child("appearance_backdrop").child("pop").child("appearance_dialog")) else { assert false; return }
+    assert dlg.w >= 250.0
+    // Light choice
+    let light = ui.key("root").child("appearance_backdrop").child("pop").child("appearance_dialog").child("theme_row").child("theme_light")
+    scene.input_with(mut s, .Activate { id: light }, draw, web_on)
     assert !s.dark
+    // Palette row 2 (Blue)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let blue = ui.key("root").child("appearance_backdrop").child("pop").child("appearance_dialog").child("palettes").index(2u64)
+    scene.input_with(mut s, .Activate { id: blue }, draw, web_on)
+    assert s.palette == 2u64
+    // Escape closes the menu
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    scene.input_with(mut s, .Key { key: ui.KeyIn.Escape }, draw, web_on)
+    assert !s.appearance_open
+    // clicking the scrim (outside the card) closes too
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    scene.input_with(mut s, .Activate { id: gear }, draw, web_on)
+    assert s.appearance_open
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let scrim = ui.key("root").child("appearance_backdrop").child("scrim")
+    scene.input_with(mut s, .Activate { id: scrim }, draw, web_on)
+    assert !s.appearance_open
 }
 
 test "clicking a section header collapses the section" {
@@ -547,9 +572,9 @@ test "native title-bar insets push the top bar content below the traffic lights"
     assert bar.h >= 36.0 + 28.0
     let .Some(brand) = scene.rect_of(ui.key("root").child("main").child("topbar")) else { assert false; return }
     let _ = brand
-    // the brand label starts right of the left inset (78pt + 16pt padding)
-    let .Some(theme_btn) = scene.rect_of(ui.key("root").child("main").child("topbar").child("theme")) else { assert false; return }
-    assert theme_btn.x > 78.0
+    // the brand starts right of the left inset (78pt + 16pt padding)
+    let .Some(brand_mark) = scene.rect_of(ui.key("root").child("main").child("topbar").child("brand").child("brand_mark")) else { assert false; return }
+    assert brand_mark.x > 78.0
     // and without insets the bar stays compact
     let s2 = demo_state()
     let scene2 = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
@@ -1085,11 +1110,11 @@ test "Tab traverses focus and the explain dialog keeps focus inside (FR-164)" {
     assert p.explain == .Some(0u64)
     let _ = scene.step_with(p, mut shell, ui.OutlineText {}, draw)
     assert scene.focused() == explain_close_id()
-    // Tab cycles inside the dialog: never reaches the top-bar theme button behind it
-    let theme_id = ui.key("root").child("main").child("topbar").child("theme")
+    // Tab cycles inside the dialog: never reaches the top-bar Save button behind it
+    let save_id = ui.key("root").child("main").child("topbar").child("actions").child("save")
     for _ in 0..4u64 {
         scene.input_with(mut p, .Key { key: .Tab }, draw, web_on)
-        assert scene.focused() != theme_id
+        assert scene.focused() != save_id
     }
     scene.input_with(mut p, .Key { key: .Escape }, draw, web_on)
     assert p.explain is .None
@@ -1116,15 +1141,15 @@ test "palettes: default is Red, switching recolours through the Look roles" {
     assert !s.dirty
     apply(mut s, .Palette(9u64))
     assert s.palette == 0u64
-    // the top-bar palette dots render
+    // palette rows live in the Appearance menu (5 named swatches)
+    s.appearance_open = true
     let shell = ui.Window.headless(.Dark)
     let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
     scene.prefer(.Instant)
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
-    let .Some(row) = scene.rect_of(ui.key("root").child("main").child("topbar").child("palette")) else { assert false; return }
+    let .Some(row) = scene.rect_of(ui.key("root").child("appearance_backdrop").child("pop").child("appearance_dialog").child("palettes").index(0u64)) else { assert false; return }
     assert row.w >= 100.0
-    let .Some(dot) = scene.rect_of(ui.key("root").child("main").child("topbar").child("palette").child("dots").index(0u64).child("dot")) else { assert false; return }
-    assert dot.w >= 12.0
+    assert scene.rect_of(ui.key("root").child("appearance_backdrop").child("pop").child("appearance_dialog").child("palettes").index(4u64)) is .Some(_)
 }
 
 test "dirty flag: edits dirty the plan, Save/templates/imports clean it" {
@@ -1216,3 +1241,81 @@ test "session round-trip restores unsaved work and prefs; a clean session restor
     assert u.palette == 2u64
     assert !restore_session(mut u, "not json".clone())
 }
+
+test "top bar stays stable: tabs keep their width with dialogs open at 900 and 1200 (brand present text)" {
+    let shell = ui.Window.headless(.Dark)
+    let tabs = ui.key("root").child("main").child("topbar").child("tabs_slot").child("tabs")
+    for width in [900.0f32, 1200.0f32] {
+        // baseline
+        let scene = ui.Scene.open<Msg>(16384, width, 800.0)
+        scene.prefer(.Instant)
+        let _ = scene.step_with(demo_state(), mut shell, ui.OutlineText {}, draw)
+        let .Some(t0) = scene.rect_of(tabs) else { assert false; return }
+        assert t0.w >= 340.0
+        let .Some(slot) = scene.rect_of(ui.key("root").child("main").child("topbar").child("tabs_slot")) else { assert false; return }
+        assert slot.x + slot.w <= width
+        assert scene.rect_of(ui.key("root").child("main").child("topbar").child("tabs_slot").child("tabs").index(4u64).child("tab")) is .Some(_)
+        assert scene.rect_of(ui.key("root").child("main").child("topbar").child("brand").child("brand_mark")) is .Some(_)
+        if width >= 1200.0 { assert scene.rect_of(ui.key("root").child("main").child("topbar").child("brand").child("brand_text")) is .Some(_) }
+        // import preview dialog open: tabs unchanged
+        let s1 = ui.Scene.open<Msg>(16384, width, 800.0)
+        s1.prefer(.Instant)
+        let t = demo_state()
+        stage_import(mut t, encode_plan(planner.core.minimal_plan()))
+        let _ = s1.step_with(t, mut shell, ui.OutlineText {}, draw)
+        let .Some(t1) = s1.rect_of(tabs) else { assert false; return }
+        assert t1.w == t0.w && t1.x == t0.x
+        assert s1.rect_of(ui.key("root").child("import_backdrop").child("import_dialog")) is .Some(_)
+        // reset confirmation open: tabs unchanged
+        let s2 = ui.Scene.open<Msg>(16384, width, 800.0)
+        s2.prefer(.Instant)
+        let u = demo_state()
+        apply(mut u, .ResetAsk)
+        let _ = s2.step_with(u, mut shell, ui.OutlineText {}, draw)
+        let .Some(t2) = s2.rect_of(tabs) else { assert false; return }
+        assert t2.w == t0.w && t2.x == t0.x
+        assert s2.rect_of(ui.key("root").child("reset_backdrop").child("reset_dialog")) is .Some(_)
+        // long status text sits in the toast, not the top bar: tabs still unchanged
+        let s3 = ui.Scene.open<Msg>(16384, width, 800.0)
+        s3.prefer(.Instant)
+        let v2 = demo_state()
+        v2.status = "Restored your unsaved session — Save to keep it as ~/bloodloss-plan.json"
+        let _ = s3.step_with(v2, mut shell, ui.OutlineText {}, draw)
+        let .Some(t3) = s3.rect_of(tabs) else { assert false; return }
+        assert t3.w == t0.w && t3.x == t0.x
+        assert s3.rect_of(ui.key("root").child("toast_layer").child("toast")) is .Some(_)
+    }
+}
+
+test "actions menu: Save report / Load / Reset (with confirmation) and palette reset" {
+    let s = demo_state()
+    apply(mut s, .Set("plan.name".clone(), "Work".clone()))
+    apply(mut s, .MoreToggle)
+    assert s.more_open
+    apply(mut s, .ResetAsk)
+    assert !s.more_open
+    assert s.confirm_reset
+    assert s.dirty
+    assert s.plan.name == "Work"
+    apply(mut s, .ResetCancel)
+    assert !s.confirm_reset
+    assert s.plan.name == "Work"
+    assert s.dirty
+    apply(mut s, .ResetAsk)
+    apply(mut s, .ResetConfirm)
+    assert !s.confirm_reset
+    assert s.plan.name == "My plan"
+    assert !s.dirty
+    assert s.scenario == 1u64
+    // the actions menu renders with its three items
+    let t = demo_state()
+    t.more_open = true
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(t, mut shell, ui.OutlineText {}, draw)
+    let .Some(m) = scene.rect_of(ui.key("root").child("more_backdrop").child("pop").child("more_menu")) else { assert false; return }
+    assert m.h > 60.0
+    assert scene.rect_of(ui.key("root").child("more_backdrop").child("pop").child("more_menu").index(2u64).child("reset")) is .Some(_)
+}
+
