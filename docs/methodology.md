@@ -1421,7 +1421,7 @@ deterministic for the same path; fails with `EngineError` (`UnsupportedCountry`,
 
 ---
 
-## 13.1 Chart ladder data (for the tax-overlay lines) **[implemented — data `f602b58`; chart UI in flight]**
+## 13.1 Chart ladder data (for the tax-overlay lines) **[implemented — data `f602b58`/`fc73ea2`; UI charts `6a3ec18` + `fcb877d`]**
 
 The overlay lines drawn over the tax charts come from the same tables `settle` uses — no literals in
 the UI:

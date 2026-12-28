@@ -52,6 +52,18 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
   Report tab (print-friendly; Save report writes a self-contained HTML file), templates/clone/session
   saved plans, import preview, validation + warnings (prep checklist, run-out suggestions,
   contribution limits).
+- Charts (`6a3ec18` + `fcb877d`, `packages/ui/charts.blood` + `draw_results.blood`), all
+  `ChartData`-driven: portfolio (gradient area + account lines with glow total, legend = every net-worth
+  account up to 6, `Real (today's $)` nominal/real switch, hover year·age·total·accounts), income vs
+  spending (paired gradient bars + green/red net band), taxes (stacked from `tax_components` with per-id
+  colours, effective-rate line + `Marginal rate (step)` line, hover total/federal/capital gains/effective
+  rate), **Taxable income vs bracket tops** (ordinary taxable income area/line against toggleable
+  `bracket_tops` threshold lines, US federal / CA federal ladder, hover year·age·ordinary taxable
+  income·deduction allowance·marginal rate·next bracket top), MC fan (P10–P90 + P25–P75 bands, P50 glow,
+  mean line); smooth curves, gridlines, compact ticks, hover crosshair with nearest-year caption,
+  clickable legend chips (session-only). Not built: the P1 chart types (time-range selector,
+  returns/contributions/withdrawals charts with RMD marker, phase distribution, donut, NIIT/SS
+  reference lines).
 - `apps/native`: macOS window (red-default palette, macOS title-bar safe inset), Save/Load
   `~/bloodloss-plan.json` (atomic) with temporary session file and unsaved-changes prompt, Save report
   `~/bloodloss-report.html`. Windows target is experimental in Blood.
