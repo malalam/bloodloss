@@ -4,7 +4,7 @@
 /// ~0.21 s release / ~1.9 s dev; chart_data ~0.02 ms; planner.us.settle ~0.03 µs release.
 namespace planner.engine_bench
 
-priv fn timed() -> () needs { std.sys.Clock, std.sys.Host } fails { std.sys.IoError } {
+priv fn timed() -> () needs { std.sys.Clock, std.sys.Host } {
     let plan = planner.core.demo_us()
     let _warm = planner.engine.project_fixed(plan)
     // project_fixed: 5 runs must finish well under 1 s (even in a dev build).
@@ -27,5 +27,5 @@ priv fn timed() -> () needs { std.sys.Clock, std.sys.Host } fails { std.sys.IoEr
 }
 
 test "engine hot paths stay within budget" {
-    provide { std.sys.Host } { timed()? }
+    provide { std.sys.Host } { timed() }
 }
