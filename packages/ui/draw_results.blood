@@ -547,7 +547,7 @@ pub fn draw_help_tab(s: State, mut v: ui.View<Msg>, look: Look) {
         v.col("help", ui.Box { style: st, gap: 8.0 }) { mut v =>
             v.label_styled("Help", st_title(mut v, look))
             v.label_styled("Getting started", st_h2(mut v, look))
-            bullet(mut v, "h1", "The demo plan loads on start. Load demo restores it; Reset starts an empty single-member plan.", look)
+            bullet(mut v, "h1", "The app starts with the Minimal plan. The row above the Plan inputs starts a new plan from a template (Standard is the demo plan, plus Early retirement and Minimal); the ⋯ menu has Save report, Load plan… and Reset plan… (Reset starts a fresh Minimal plan and keeps your country and theme).", look)
             bullet(mut v, "h2", "The Plan tab has inputs on the left and headline results on the right. Click a section header to expand or collapse it; use Add … and Remove to change list rows.", look)
             bullet(mut v, "h3", "The Results tab shows the metric cards, portfolio, income-vs-spending and tax charts, and the year-by-year table. With simulation mode Stochastic it shows one seeded trial; with Monte Carlo it shows probability of success, chance of bankruptcy, a P10–P90 band chart and the yearly band table.", look)
             bullet(mut v, "h4", "Save writes the whole plan as pretty JSON atomically (desktop app: ~/bloodloss-plan.json). Load reads the file, shows an import preview (name, country, counts, primary age), and only replaces the plan when you press Replace plan.", look)
