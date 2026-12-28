@@ -4,7 +4,7 @@ How to use the BloodLoss app: every screen, control and flow.
 
 Status at commit `eb86ee2` (engine **0.0.1**): the shared screens (`packages/ui`), the native
 desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm, installable PWA) are on
-`main`; `blood check` passes; `blood test` → 395 picked, 395 passed, 0 failed, 0 skipped.
+`main`; `blood check` passes; `blood test` → 396 picked, 396 passed, 0 failed, 0 skipped.
 
 **Palette (`9dadb62`, switcher moved to the Appearance popover in `0a45899`)** — the default
 palette is **Red** (classic crimson), one of **five** palettes chosen from the **⚙ gear button's
