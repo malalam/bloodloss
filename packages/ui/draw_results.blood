@@ -536,6 +536,7 @@ pub fn draw_methodology_tab(s: State, mut v: ui.View<Msg>, look: Look) {
             para(mut v, "m8", runline, look)
             para(mut v, "m9", "Headline cards and totals come from planner.engine.analyze(plan, projection); the Plan check list comes from planner.core.validate(plan). The UI adds up no financial figures of its own.", look)
             para(mut v, "m10", "Not modelled in this build: historical return data, estate and gift tax, AMT, and state-by-state tax detail beyond the flat state rate (Canadian plans use the member's province).", look)
+            para(mut v, "m11", "Two-member households: members[0] is the primary, members[1] the spouse. The simulation runs to the later life expectancy; the spouse's salary and spouse-owned contributions continue to the spouse's retirement age, per-member Social Security / CPP / OAS stop at that member's life expectancy, and RMD/RRIF minimums follow the account owner's age. Simplifications: no survivor benefit step-up, spending and filing status unchanged after a death, income streams run to the household horizon, withdrawal-order age checks use the primary.", look)
         }
     }
 }
@@ -561,6 +562,8 @@ pub fn draw_help_tab(s: State, mut v: ui.View<Msg>, look: Look) {
             bullet(mut v, "h10", "Projects are for planning and education only — not tax, legal or investment advice.", look)
             bullet(mut v, "h11", "The browser build has no file save/load and no local persistence; nothing leaves your machine either way.", look)
             bullet(mut v, "h12", "Country (Profile & timeline) switches tax rules: United States (planner.us) or Canada (planner.ca; set the member's province, CPP and OAS). Account types follow the country — Plan check flags mismatches.", look)
+            bullet(mut v, "h13", "Household: Add spouse adds a second member with the same fields; accounts and income streams can be owned by Member 1 or the Spouse. The projection runs to the later life expectancy; the spouse's salary and owner-1 contributions continue until the spouse retires, and RMD/RRIF minimums use the account owner's age.", look)
+            bullet(mut v, "h14", "Household simplifications: no survivor benefit step-up; spending and filing status stay unchanged after a death; income streams run to the household horizon regardless of owner; withdrawal-order age checks use the primary member.", look)
         }
     }
 }
