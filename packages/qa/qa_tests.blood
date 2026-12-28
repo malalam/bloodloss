@@ -1869,6 +1869,71 @@ test "CA penalty dispatch: US early withdrawal pays the 10% penalty, a Canadian 
     assert planner.engine.penalty_rate(ca.clone(), .Traditional401k, 40) == 0.0
 }
 
+// ───────────────────────────── chart bracket overlay series (engine fc73ea2) ─────────────────────────────
+
+/// The tax-bracket overlay series for the charts: bracket_tops has one series per CLOSED bracket
+/// of the ladder (US: federal ordinary bands for the filing status; CA: federal bands), id
+/// "bracket:<rate percent>", values = the indexed upper bound for each row's year; the unbounded
+/// top bracket is omitted; deduction_allowance = standard deduction + age-65 additional (US) or
+/// the federal BPA (CA) for that year, indexed like the settlement.
+test "FR-132 chart data: bracket overlay series match the ladder for every row" {
+    provide { std.sys.Host } {
+        for name in planner.qa.fixture_names() {
+            let plan_text = std.sys.Fs.read_text("fixtures/${name}/plan.json")?
+            let plan = std.json.decode<planner.core.Plan>(plan_text)?
+            let proj = planner.engine.project_fixed(plan.clone())
+            let cd = planner.engine.chart_data(plan.clone(), proj.clone())
+            let n = proj.rows.len()
+            assert cd.deduction_allowance.values.len() == n
+            if plan.country == planner.core.Country.Us {
+                assert cd.bracket_tops.len() == 6          // 10/12/22/24/32/35 (37% band is unbounded)
+            } else {
+                assert cd.bracket_tops.len() == 4          // 14/20.5/26/29 (33% band is unbounded)
+            }
+            for sr in cd.bracket_tops {
+                assert sr.id.starts_with("bracket:")
+                assert sr.values.len() == n
+            }
+            for i in 0..n {
+                let r = proj.rows[i]
+                if plan.country == planner.core.Country.Us {
+                    let idx = std.f64.pow(1.0 + plan.market.inflation, (r.year - planner.us.RULES_YEAR).to_f64())
+                    let lad = planner.us.bracket_ladder(plan.tax.filing_status, r.year, idx)
+                    let k: u64 = 0
+                    for b in 0..lad.ordinary.len() {
+                        if lad.ordinary[b].upper_cents == 0 { continue }
+                        let pct = planner.core.round_decimals(lad.ordinary[b].rate * 100.0, 2)
+                        let pct_s = if pct == planner.core.round_decimals(pct, 0) { std.text.show(pct.to_i64()) } else { std.text.show(pct) }
+                        let want_id = "bracket:"
+                        want_id.push(pct_s)
+                        assert cd.bracket_tops[k].id == want_id
+                        assert cd.bracket_tops[k].values[i] == lad.ordinary[b].upper_cents.to_f64()
+                        k += 1
+                    }
+                    let age65 = plan.members.len() > 0 && (r.year - plan.members[0].birth_year) >= 65
+                    let allowance = lad.standard_deduction_cents + planner.us.additional_standard_deduction(plan.tax.filing_status, age65, false, idx)
+                    assert cd.deduction_allowance.values[i] == allowance.to_f64()
+                } else {
+                    let idx = std.f64.pow(1.0 + plan.market.inflation, (r.year - planner.ca.RULES_YEAR).to_f64())
+                    let lad = planner.ca.bracket_ladder(plan.members[0].province, r.year, idx)
+                    let k: u64 = 0
+                    for b in 0..lad.federal.len() {
+                        if lad.federal[b].upper_cents == 0 { continue }
+                        let pct = planner.core.round_decimals(lad.federal[b].rate * 100.0, 2)
+                        let pct_s = if pct == planner.core.round_decimals(pct, 0) { std.text.show(pct.to_i64()) } else { std.text.show(pct) }
+                        let want_id = "bracket:"
+                        want_id.push(pct_s)
+                        assert cd.bracket_tops[k].id == want_id
+                        assert cd.bracket_tops[k].values[i] == lad.federal[b].upper_cents.to_f64()
+                        k += 1
+                    }
+                    assert cd.deduction_allowance.values[i] == lad.federal_bpa_cents.to_f64()
+                }
+            }
+        }
+    }
+}
+
 // ───────────────────────────── chart ladder data (thing2 f602b58): ladders == settle ─────────────────────────────
 
 priv fn lmin(a: i64, b: i64) -> i64 { if a < b { a } else { b } }
