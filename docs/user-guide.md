@@ -461,12 +461,21 @@ taxes.
 
 - **Methodology** — how a projection runs (monthly ledger, annual tax settlement Jan–Dec;
   allocation returns; contribution rules; withdrawals and income; spending modes; US rule tables;
-  fixed returns only), dollars-and-rates conventions, a **"This run"** line (years, ages,
-  retirement age, rules id, engine version), what is not modelled, and the note that the metrics
-  come from `planner.engine.analyze` and the check list from `planner.core.validate`. The full
-  reference with sources is [`methodology.md`](methodology.md).
+  fixed returns only), **two-member household notes** (`8b9356e`: Add spouse gives a second member
+  the same fields; accounts/income can be owned by Member 1 or the Spouse; the projection runs to
+  the later life expectancy; the spouse's salary and spouse-owned contributions continue to the
+  spouse's retirement age; per-member Social Security / CPP / OAS stop at that member's own life
+  expectancy; RMD/RRIF minimums follow the account owner's age; simplifications: no survivor
+  benefit step-up, spending and filing status stay unchanged after a death, income streams run to
+  the household horizon regardless of owner, withdrawal-order age checks use the primary member),
+  dollars-and-rates conventions, **"Build constants"** (engine version, rules ids, `return
+  scenario: Pessimistic = returns −2 pts, Average = returns as entered`), a **"This run"** line
+  (years, ages, retirement age, rules id, engine version), what is not modelled, and the note that
+  the metrics come from `planner.engine.analyze` and the check list from `planner.core.validate`.
+  The full reference with sources is [`methodology.md`](methodology.md).
 - **Help** — getting started, field formats and notes (planning and education only — not advice;
-  the browser build has no save/load and no persistence; nothing leaves your machine either way).
+  the browser build has no save/load and no persistence; nothing leaves your machine either way),
+  plus the same two-member household notes (`8b9356e`).
 
 ## 5a. The Report tab (print-friendly report view)
 

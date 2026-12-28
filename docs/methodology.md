@@ -425,8 +425,8 @@ stochastic and Monte Carlo alike). There are **two** scenarios only:
 | `Conservative` | **Pessimistic** | every return assumption shifted **down** by the conservative spread (default 2 percentage points) |
 | `Expected` | **Average** | the plan's own expected assumptions, unchanged — **explicitly the optimistic / best case shown** |
 
-There is deliberately **no upward scenario** (no Optimistic/+2 pts) and no scenario shifts
-returns up.
+There is deliberately **no upward / above-plan scenario** — Average is the most optimistic case
+shown, and no scenario shifts returns up.
 
 - `ReturnScenario { Conservative, Expected }`; `DEFAULT_SCENARIO_SPREAD = 0.02` (2 percentage
   points).
@@ -449,9 +449,12 @@ returns up.
   block carries `# scenario: <Pessimistic|Average>` after `# rules_id`. (The spread itself, 2.0
   pts default, is documented, not stamped as a number.)
 
-**Performance (`286e541`)**: the bracket-fill Roth conversion uses a **secant solver** on settle
-taxable income instead of a linear search (release build: `project_fixed` on the demo plan
-1.07 ms → 0.35 ms; Monte Carlo 500 runs 0.46 s → 0.21 s). A light perf guard test pins it.
+**Performance (`286e541`, `391baf6`)**: the bracket-fill Roth conversion (US 12% bracket / Canada
+first federal bracket) is solved by a **secant step on the settle-reported taxable income with an
+exact bisection finish** (cent-identical results) instead of a linear search. Measured on the
+demo plan, release build: `project_fixed` 1.07 → 0.35 ms; `project_many(500)` 0.46 → 0.21 s;
+`chart_data` 0.028 → 0.019 ms; `planner.us.settle` 0.03 µs. A light perf guard test (*"engine hot
+paths stay within budget"*, `packages/engine/bench_tests.blood`) pins it.
 ---
 
 ## 4. Inflation and real dollars

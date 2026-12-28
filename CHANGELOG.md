@@ -21,7 +21,7 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
 - Monthly ledger with annual tax settlement; tax reserve pays the year's tax first; iterative settlement
   (≤10 passes, $1 tolerance) with per-year notes; deterministic from `(plan, returns, seed)`.
 - Fixed-age and sticky SWR-target retirement triggers; Fixed, seedable Stochastic and Monte Carlo
-  (`project_many`, Philox4x32-10, 500 runs ≈ 0.2 s release build / ~0.8 s CLI wall incl. process start, deterministic per seed); return scenarios **Pessimistic / Average** only (Pessimistic = returns −2 pts, Average = plan assumptions, the optimistic/best case shown; view-only); bracket-fill secant solver (project_fixed demo 1.07→0.35 ms, MC 500 0.46→0.21 s).
+  (`project_many`, Philox4x32-10, 500 runs ≈ 0.2 s release build / ~0.8 s CLI wall incl. process start, deterministic per seed); return scenarios **Pessimistic / Average** only (Pessimistic = returns −2 pts, Average = plan assumptions, the optimistic/best case shown; view-only); bracket-fill secant solver with exact bisection finish (cent-identical; project_fixed demo 1.07→0.35 ms, MC 500 0.46→0.21 s, chart_data 0.028→0.019 ms; perf guard test `bench_tests.blood`).
 - US: tax-aware withdrawal order with 12% bracket fill, pre-59½ order, RMDs (SECURE 2.0, Uniform Lifetime
   Table), cost-basis pro-rata gains, early-withdrawal penalties, Roth conversions (fixed or fill-bracket),
   glide path, US Social Security claim-age benefit (retired worker / spouse / survivor helpers),
@@ -97,7 +97,7 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
   (native-only by decision).
 
 ### CLI (`planner.cli`)
-`example`, `validate`, `run [--json|--csv] [--scenario pessimistic|average]`, `export-csv [--scenario pessimistic|average]` (aliases conservative/expected; optimistic rejected exit 2), `mc
+`example`, `validate`, `run [--json|--csv] [--scenario pessimistic|average]`, `export-csv [--scenario pessimistic|average]` (aliases conservative/expected; no upward scenario; `optimistic` rejected exit 2), `mc
 [--sims N] [--seed S] [--json]`, `version`, `help`. Country-aware CSV headers (US: AGI / State Tax;
 CA: Net Income / Provincial Tax) and scenario stamps (Pessimistic / Average) in text and CSV metadata.
 

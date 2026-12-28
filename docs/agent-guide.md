@@ -146,7 +146,7 @@ payload. Defaults are in parentheses.
 | `SimulationMode` (`FixedReturns`) | `FixedReturns`, `StochasticReturns`, `HistoricalReturns`, `MonteCarloStochastic`, `MonteCarloHistorical` |
 | `Phase` (`Accumulation`, output) | `Accumulation`, `Retirement`, `Bankrupt` |
 | `ContributionAmount` | `{"DollarAmount":{"cents"}}`, `{"PercentRemaining":{"percent"}}`, `"Unlimited"` |
-| Engine outputs | `ReturnScenario`: `Conservative` (label "Pessimistic") / `Expected` (label "Average"); no optimistic/upward scenario (`286e541`); `EngineError`: `UnsupportedCountry`/`UnsupportedMode`/`{"ShortRatePath":{"need","got"}}` |
+| Engine outputs | `ReturnScenario`: `Conservative` (label "Pessimistic") / `Expected` (label "Average"); no upward/above-plan scenario (`286e541`); `EngineError`: `UnsupportedCountry`/`UnsupportedMode`/`{"ShortRatePath":{"need","got"}}` |
 
 ### 2.3 Annotated example
 
