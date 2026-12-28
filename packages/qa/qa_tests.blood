@@ -603,44 +603,42 @@ test "FR-048: savings_rate and withdrawal_rate per row" {
     assert r.total_balance_cents == 500_000
 }
 
-/// FR-124: Conservative / Expected / Optimistic shift the plan's returns by the spread
-/// (default 2 points), floor returns at -99%, cap yields at the shifted return and >= 0,
-/// leave inflation alone, and never modify the caller's plan.
-test "FR-124: return scenarios shift returns with a -99% floor and yield cap" {
+/// FR-124: the product offers TWO return scenarios only — Pessimistic (= Conservative, every
+/// return assumption shifted down by the spread) and Average (= Expected, the plan's own
+/// assumptions, the most optimistic case shown). No optimistic/above-plan scenario exists.
+/// Shifts floor returns at -99%, cap yields at the shifted return (>= 0), leave inflation
+/// alone, and never modify the caller's plan.
+test "FR-124: two return scenarios (Pessimistic / Average) shift returns down only, -99% floor and yield cap" {
     let plan = planner.core.Plan { name: "Scenario probe" }   // default market: 7%/4%/3%, yields 1.5%/3.5%, inflation 2.5%
-    let cons = planner.engine.with_return_scenario(plan.clone(), .Conservative, planner.engine.DEFAULT_SCENARIO_SPREAD, planner.engine.DEFAULT_SCENARIO_SPREAD)
+    let cons = planner.engine.with_return_scenario(plan.clone(), .Conservative, planner.engine.DEFAULT_SCENARIO_SPREAD)
     assert cons.market.stock_return > 0.04999 && cons.market.stock_return < 0.05001
     assert cons.market.stock_yield > 0.01499 && cons.market.stock_yield < 0.01501
     assert cons.market.bond_return > 0.01999 && cons.market.bond_return < 0.02001
     assert cons.market.bond_yield > 0.01999 && cons.market.bond_yield < 0.02001   // capped at the shifted 2% return
     assert cons.market.cash_return > 0.00999 && cons.market.cash_return < 0.01001
     assert cons.market.inflation > 0.02499 && cons.market.inflation < 0.02501
-    let opt = planner.engine.with_return_scenario(plan.clone(), .Optimistic, 0.02, 0.02)
-    assert opt.market.stock_return > 0.08999 && opt.market.stock_return < 0.09001
-    assert opt.market.bond_yield > 0.03499 && opt.market.bond_yield < 0.03501
-    assert opt.market.cash_return > 0.04999 && opt.market.cash_return < 0.05001
-    let exp = planner.engine.with_return_scenario(plan.clone(), .Expected, 0.02, 0.02)
+    let exp = planner.engine.with_return_scenario(plan.clone(), .Expected, 0.02)
     assert exp.market.stock_return > 0.06999 && exp.market.stock_return < 0.07001
+    assert exp.market.bond_yield > 0.03499 && exp.market.bond_yield < 0.03501
     // extreme conservative spread: returns floor at -99%, yields fall to 0
-    let floor = planner.engine.with_return_scenario(plan.clone(), .Conservative, 2.0, 0.02)
+    let floor = planner.engine.with_return_scenario(plan.clone(), .Conservative, 2.0)
     assert floor.market.stock_return > -0.99001 && floor.market.stock_return < -0.98999
     assert floor.market.bond_return > -0.99001 && floor.market.bond_return < -0.98999
     assert floor.market.cash_return > -0.99001 && floor.market.cash_return < -0.98999
     assert floor.market.stock_yield == 0.0 && floor.market.bond_yield == 0.0
     // the caller's plan is untouched (view-only)
     assert plan.market.stock_return > 0.06999 && plan.market.stock_return < 0.07001
-    assert planner.engine.scenario_label(.Conservative) == "Conservative"
-    assert planner.engine.scenario_label(.Expected) == "Expected"
-    assert planner.engine.scenario_label(.Optimistic) == "Optimistic"
-    assert planner.engine.scenario_shift(.Conservative, 0.02, 0.02) == -0.02
-    assert planner.engine.scenario_shift(.Expected, 0.02, 0.02) == 0.0
-    assert planner.engine.scenario_shift(.Optimistic, 0.02, 0.02) == 0.02
-    // separate conservative / optimistic spreads, and the defaults helper (2 points each way)
-    let asym = planner.engine.with_return_scenario(plan.clone(), .Optimistic, 0.04, 0.01)
-    assert asym.market.stock_return > 0.07999 && asym.market.stock_return < 0.08001
+    // provenance labels: Pessimistic / Average (never Optimistic)
+    assert planner.engine.scenario_label(.Conservative) == "Pessimistic"
+    assert planner.engine.scenario_label(.Expected) == "Average"
+    assert planner.engine.scenario_shift(.Conservative, 0.02) == -0.02
+    assert planner.engine.scenario_shift(.Expected, 0.02) == 0.0
+    // a configurable spread: -1 point for Pessimistic; Average ignores it
+    let mild = planner.engine.with_return_scenario(plan.clone(), .Conservative, 0.01)
+    assert mild.market.stock_return > 0.05999 && mild.market.stock_return < 0.06001
     let def_cons = planner.engine.with_default_scenario(plan.clone(), .Conservative)
     assert def_cons.market.stock_return > 0.04999 && def_cons.market.stock_return < 0.05001
-    // project_scenario(.Expected) is the plan's own projection; Conservative <= Expected <= Optimistic
+    // project_scenario(.Expected) is the plan's own projection; Pessimistic <= Average (down only)
     let growth = planner.core.Plan {
         name: "Scenario order"
         start_year: 2026, start_month: 1
@@ -652,11 +650,9 @@ test "FR-124: return scenarios shift returns with a -99% floor and yield cap" {
     let ps = planner.engine.project_single(growth.clone())
     assert std.json.encode(pe.clone()) == std.json.encode(ps)
     let pc = planner.engine.project_scenario(growth.clone(), .Conservative)
-    let po = planner.engine.project_scenario(growth.clone(), .Optimistic)
     let n = pe.rows.len()
     assert pc.rows[n - 1].total_balance_cents <= pe.rows[n - 1].total_balance_cents
-    assert pe.rows[n - 1].total_balance_cents <= po.rows[n - 1].total_balance_cents
-    // a scenario changes the projected outcome (optimistic grows faster than conservative)
+    // a scenario changes the projected outcome (Average grows faster than Pessimistic)
     let sp = planner.core.Plan {
         name: "Scenario outcome"
         start_year: 2026, start_month: 1
@@ -664,8 +660,8 @@ test "FR-124: return scenarios shift returns with a -99% floor and yield cap" {
         accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }]
         spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
     }
-    let lo = planner.engine.project_fixed(planner.engine.with_return_scenario(sp.clone(), .Conservative, 0.02, 0.02))
-    let hi = planner.engine.project_fixed(planner.engine.with_return_scenario(sp.clone(), .Optimistic, 0.02, 0.02))
+    let lo = planner.engine.project_fixed(planner.engine.with_default_scenario(sp.clone(), .Conservative))
+    let hi = planner.engine.project_fixed(sp.clone())
     assert hi.rows[2].total_balance_cents > lo.rows[2].total_balance_cents
     assert lo.rows[2].total_balance_cents > 10_000_000
 }
