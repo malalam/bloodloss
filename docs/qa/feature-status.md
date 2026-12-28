@@ -38,7 +38,7 @@ FINAL release snapshot (re-cut at `2f9d8d7`) — **version 0.0.1** (engine 0.0.1
 | Suite | Result |
 |---|---|
 | `blood check` (workspace) | ok |
-| `blood test` (whole workspace) | 382 picked · **382 passed · 0 failed · 0 skipped** |
+| `blood test` (whole workspace) | 385 picked · **385 passed · 0 failed · 0 skipped** |
 | `blood test packages/cli` | 36 passed, 0 failed |
 | `blood test packages/qa` | 85 passed, 0 failed, 0 skipped |
 | `blood test packages/ui` (headless UI, thing3) | 62 passed, 0 failed |
