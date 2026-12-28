@@ -71,3 +71,7 @@ Carlo (sequential by decision); browser persistence; formal screen-reader pass.
 ### Verified limitations
 Headless-only checks: native title-bar placement, offline service-worker activation, interactive print
 output and screen-reader behaviour could not be exercised in this environment.
+Chart scope at v0.0.1: P0 core charts are verified; P1 chart types (additional views), the bracket-top /
+deduction overlay lines with a marginal-rate step, and a Nominal/Real chart toggle are not yet built (their
+chart data — `bracket_tops`, `deduction_allowance`, `ordinary_taxable_income`, `marginal_rate` — is in
+`ChartData`).
