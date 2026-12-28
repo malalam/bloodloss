@@ -13,7 +13,7 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
 > Last review: commit `98bb41a` (engine: opt-in Medicare/IRMAA + ACA credit, MultiSummary
 > country/province) on QA `e1d7e94`; `us-federal-2026.v1`, `ca-2026.v1`. `blood check` ok;
-> `blood test` → **373 picked: 373 passed, 0 failed, 0 skipped** at `92579ef`.
+> `blood test` → **376 picked: 376 passed, 0 failed, 0 skipped** at `fc73ea2`.
 > Engine version **0.0.1**. CSV export labels are country-aware (Canada `Net Income (cents)` /
 > `Provincial Tax (cents)`).
 > Implemented: `planner.core` (Province + Canada member fields incl. `ss_*`, `GlidePath`,
@@ -1450,8 +1450,16 @@ withdrawals, taxes total and `tax_components` (`tax:federal`, `tax:capital_gains
 `taxes_cumulative`, `taxable_income`, `ordinary_taxable_income` (from `TaxYear.
 ordinary_taxable_income_cents`), `agi`, `effective_rate`, `marginal_rate`, `aca_credit`,
 `savings_rate`, `withdrawal_rate`, `stock_return`, `bond_return`, `cash_return`, `inflation`,
-`shortfall`, `net_cash_flow`, and `real_cagr` (cumulative today's-dollar CAGR of the total
-portfolio from the first row). All-zero components are omitted. The chart upgrade that renders
+`shortfall`, `net_cash_flow`, `real_cagr` (cumulative today's-dollar CAGR of the total portfolio
+from the first row), and the **tax-overlay series** (`fc73ea2`): `bracket_tops` — one `Series` per
+closed ordinary bracket (`bracket:<rate percent>` e.g. `bracket:12`, `bracket:20.5`; values = the
+bracket's upper bound in taxable-income cents for that year, indexed like settlement; US =
+federal ordinary brackets for the filing status, CA = federal brackets, from
+`planner.us/ca.bracket_ladder`, unbounded top bracket omitted) and `deduction_allowance` (US =
+standard deduction + the age-65 additional amount applied that year; CA = federal BPA maximum,
+phase-out not reflected). All-zero components are omitted. QA added chart_data invariants over
+all fixtures (`1d73921`: lengths = rows, stacks sum to totals, components sum to row totals incl.
+OAS clawback, real CAGR, net cash flow). The chart upgrade that renders
 gradient area/bar marks, hover crosshair/tooltips, tax-bracket / NIIT / LTCG overlay lines and MC
 percentile-band fans is in flight in the UI; the data above has landed with unit tests.
 

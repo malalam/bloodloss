@@ -565,8 +565,15 @@ What a projection returns — the contract the CLI and UI read. All are `std.Jso
   tax:penalties, tax:oas_clawback — sum = taxes_total), taxes_cumulative, taxable_income,
   ordinary_taxable_income, agi, effective_rate, marginal_rate, aca_credit, savings_rate,
   withdrawal_rate, stock_return, bond_return, cash_return, inflation,
-  real_cagr (cumulative today's-dollar CAGR of the total portfolio from the first row) }` — one
-  `Series` per component in canonically ordered groups; all-zero components are omitted. Built by
+  real_cagr (cumulative today's-dollar CAGR of the total portfolio from the first row),
+  bracket_tops (one `Series` per closed ordinary bracket in ascending order: id `bracket:<rate
+  percent>` e.g. `bracket:12`, `bracket:20.5`, label `<rate>% bracket top`, values = the bracket's
+  upper bound in **taxable-income cents** for that year, indexed like settlement — US: federal
+  ordinary brackets for the filing status; CA: federal brackets; the unbounded top bracket is
+  omitted; from `planner.us/ca.bracket_ladder`), deduction_allowance (US = standard deduction +
+  age-65 additional amount applied that year; CA = federal BPA maximum, phase-out not reflected)
+  }` — one `Series` per component in canonically ordered groups; all-zero components are omitted.
+  Built by
   `planner.engine.chart_data(plan, projection) -> planner.core.ChartData` (`packages/engine/
   charts.blood`; uses `preprocess_plan` so account series include the extra-savings bucket and
   generated Roth-employer sub-accounts).
@@ -947,7 +954,7 @@ Cancel).
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace (373 picked, **373 passed, 0 failed, 0 skipped** at `92579ef`).
+  the whole workspace (376 picked, **376 passed, 0 failed, 0 skipped** at `fc73ea2`).
   `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
   `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests
   and return-scenario tests) + `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`,
