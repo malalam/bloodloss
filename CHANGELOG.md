@@ -4,7 +4,7 @@
 > written in Blood, with a deterministic monthly projection engine and annual tax settlement, US
 > federal and Canadian federal/provincial estimates, seeded stochastic/Monte Carlo analysis, a shared
 > native and browser/Wasm UI, CLI, chart/table drill-down and printable report. Native plans save
-> locally; the browser is in-memory only by decision. All 407 workspace tests pass (at commit `191f728`). Estimates are
+> locally; the browser is in-memory only by decision. All 408 workspace tests pass (at commit `9a11e`). Estimates are
 > educational, not tax/legal/investment advice. Full multi-member couple planning, historical
 > backtests pending licensed data, 50-state taxes, advanced pension/health/budgeting features, true
 > scenario comparison and parallel Monte Carlo are deferred.
@@ -13,7 +13,7 @@
 
 BloodLoss is a local-first retirement planner written entirely in [Blood](https://github.com/anomalyco/blood):
 one pure deterministic engine (US + Canada), a native desktop app (macOS; Windows experimental in Blood),
-a browser build (Wasm, installable PWA) and a CLI. 407 tests pass (core 15, engine 106, us 56, ca 35, qa 91, cli 36, ui 68); QA's independent verification record
+a browser build (Wasm, installable PWA) and a CLI. 408 tests pass (core 15, engine 106, us 56, ca 35, qa 91, cli 36, ui 69); QA's independent verification record
 (`docs/qa/feature-status.md`) shows 35 requirements verified, 62 partial (implemented, headless/limited
 evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
 
@@ -60,7 +60,7 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
   accounts and income streams when two members exist.
 
 ### Apps
-- `packages/ui` (68 headless tests): red-default look with 5 palettes and a ⚙ Appearance popover
+- `packages/ui` (69 headless tests): red-default look with 5 palettes and a ⚙ Appearance popover
   (theme + palette), animated BloodLoss brand lockup, primary Save + ⋯ actions menu (Save report · Load
   plan… · Reset plan… with confirm), bottom-right toasts, Plan (9 sections; split layout ≥1080 pt),
   Results (cards, explain dialogs, two-tab scenario switch Pessimistic/Average default Average, year table, **upgraded charts** — gradient
@@ -98,9 +98,16 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
   (`surface.wasm` ~1.27 MB, was ~2.03 MB; `191f728`); charts appear instantly (no grow-in reveal;
   native keeps it), the brand mark is static (idle 2 s main-thread time 532 ms → 0.6 ms), pointer
   moves are coalesced to ≤ 1 hover update per animation frame (300-move burst → 4 sends) and the
-  page is idle (no frames) when nothing moves; charts sample ≤ 17 points (≤ 14 segments);
-  service-worker cache bumped to `bloodloss-shell-v2` so a rebuilt bundle replaces a cached v1 shell
-  (`dcc86a9`; hard-reload or wait for the new SW to activate).
+  page is idle (no frames) when nothing moves; charts sample 17 points in the browser (native 31);
+  service-worker cache `bloodloss-shell-v2` (`dcc86a9`), then **`bloodloss-shell-v3`** (`1dc42ef`).
+  **HiDPI fix (`1dc42ef`)**: vendored host JS/`ui.wgsl` matched to the compiler's v0.0.25 `ui`
+  package — text renders at the correct size at DPR 1, 1.5 and 2 (was 1/4 size), the app boots once
+  (no duplicate surface/inputs), glyph clip slack; one reload picks up the v3 shell if a browser
+  showed the old tiny-text page. Native polish (`46c4e18`): one-shot brand sheen sweep (`BrandTick`)
+  then static, native curve sampling 31 points, income-vs-spending net band no longer bridges a
+  sign flip, shorter member benefit labels ("Social Security at FRA $/yr" / "CPP $/yr at 65" with
+  `0 = none` hints; Claim age and Benefit type on separate rows, `1dc42ef`). Help text updated to
+  the current start flow (`d6d4dd4`: starts with the Minimal plan; templates row; ⋯ menu).
 - Demo media (`32888c8`): `docs/media/demo.mp4`, `screenshot.png`, `screenshot-light.png` (README
   embeds them; built with `tools/capture` + Bloodshot).
 

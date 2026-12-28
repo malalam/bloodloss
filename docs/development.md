@@ -165,12 +165,24 @@ git-ignored (`*.wasm`, `apps/web/dist/`). The browser build keeps the plan in me
 `docs/guide/ui.md` (iOS/Web: `ui.App<Msg>` + `ui.web.Surface<Msg>`) and `pkg/ui/examples`.
 
 **Browser build performance (`191f728`, `dcc86a9`)**: the brand mark is static (no perpetual
-frame requests — idle 2 s main-thread time 532 ms → 0.6 ms), chart grow-in reveal is off in the
-browser (`State.animate = false` set in `apps/web/surface.blood`; the native app keeps it), pointer
-moves are coalesced to at most one hover dispatch per animation frame (a 300-move burst sends 4
-messages), and chart curves sample ≤ 17 points (≤ 14 segments). The service-worker cache was bumped
-to **`bloodloss-shell-v2`** so a cached old shell is replaced. After rebuilding, reload (a hard
-reload, or wait for the v2 service worker to activate and take over) to pick up the new bundle.
+frame requests — idle 2 s main-thread time 532 ms → 0.6 ms; native plays a one-shot sheen sweep via
+`BrandTick`, `46c4e18`), chart grow-in reveal is off in the browser (`State.animate = false` set in
+`apps/web/surface.blood`; the native app keeps it), pointer moves are coalesced to at most one
+hover dispatch per animation frame (a 300-move burst sends 4 messages), and chart curves sample
+17 points in the browser (native 31, `State.chart_points`, `46c4e18`). The service-worker cache is
+**`bloodloss-shell-v3`** (`1dc42ef`; v2 was `dcc86a9`) so a cached old shell is replaced. After
+rebuilding, reload (a hard reload, or wait for the new service worker to activate and take over) to
+pick up the new bundle.
+
+**Pitfall — vendored web JS must match the compiler's `ui` package (`1dc42ef`)**: the JS/`ui.wgsl`
+in `apps/web/js` assume the layout the **v0.0.25** `ui` package emits (`size_milli` in 1/16 pt, no
+`targetPx`). Vendoring `pkg/ui/web` JS from a newer Blood checkout made every text run render at
+1/4 size (half size, blurry at DPR 2) and mismatched the WebGPU bindings. Keep `abi.js`, `editor.js`,
+`host.js`, `render.js`, `trap.js`, `window.js` and `ui.wgsl` from the compiler's locked
+`ui.web`/`ui` packages (re-apply the local pointermove-coalescing patch in `host.js`), and remember
+`host.js` **auto-starts on import** — `index.html` must only import `./js/host.js` (otherwise the
+app boots twice with two Surface instances and stale inputs). Verified legible at DPR 1, 1.5 and 2
+with hover crosshair under the pointer and idle 0 rAF.
 
 ## 7. Documentation workflow
 

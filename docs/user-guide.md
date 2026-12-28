@@ -2,9 +2,9 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `191f728` (engine **0.0.1**): the shared screens (`packages/ui`), the native
+Status at commit `9a11e` (engine **0.0.1**; code `46c4e18`/`1dc42ef`): the shared screens (`packages/ui`), the native
 desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm, installable PWA) are on
-`main`; `blood check` passes; `blood test` → 407 picked, 407 passed, 0 failed, 0 skipped.
+`main`; `blood check` passes; `blood test` → 408 picked, 408 passed, 0 failed, 0 skipped.
 
 **Palette (`9dadb62`, switcher moved to the Appearance popover in `0a45899`)** — the default
 palette is **Red** (classic crimson), one of **five** palettes chosen from the **⚙ gear button's
@@ -19,8 +19,8 @@ there is no OS-follow "System" mode yet, and the browser does not persist them. 
 follows the Red default palette (`b2c7daf`): `theme-color` `#EF4444`, manifest background and page
 background `#141012`.
 
-**Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
-and flows below are unchanged; the look is:
+**Visual pass (`44827be`, from thing3's notes — historical, superseded by the Red-default look
+above; no control or label renames)** — screens, labels and flows below are unchanged; the look was:
 
 - **Colours — violet primary.** Dark theme: accent `#8B5CF6` (hover `#A78BFA`, button fill
   `#7C3AED`, accent text / active tabs `#C4B5FD`), page background `#14121F`, cards `#1E1B2E`,
@@ -90,7 +90,7 @@ memory for the session only** — there is no file save/load and no persistence 
 
 | Area | What it does |
 |---|---|
-| **Top bar** (`0a45899`, `191f728`) | Left: the **brand lockup** (blood-drop mark + the **BloodLoss** wordmark; the mark is **static** since `191f728` — the drifting sheen arc was removed so an idle window asks for no frames; under 960 pt only the mark shows) · the **Plan name** field (edits `plan.name` live) · the five tabs **Plan · Results · Methodology · Help · Report** in a fixed-width slot (they never shrink when dialogs open) · **"N to fix"** / **"N plan check"** badges. Right: the primary **Save** button · a **⋯** menu (**Save report** · **Load plan…** · **Reset plan…**) · a **⚙** button opening the **Appearance** popover (Theme Dark/Light + the five palette rows; closes on Escape or a click outside). Status feedback appears as a **transient toast in the bottom-right**, not in the bar, so the bar never reflows |
+| **Top bar** (`0a45899`, `191f728`, `46c4e18`) | Left: the **brand lockup** (blood-drop mark + the **BloodLoss** wordmark; the drift-forever sheen arc was removed so an idle window asks for no frames — on **native** the mark plays a **one-shot sheen sweep** (~20 `BrandTick` steps from the native shell timer, then static; 0% CPU after settle) and in the **browser** it is static (`191f728`, `46c4e18`); under 960 pt only the mark shows) · the **Plan name** field (edits `plan.name` live) · the five tabs **Plan · Results · Methodology · Help · Report** in a fixed-width slot (they never shrink when dialogs open) · **"N to fix"** / **"N plan check"** badges. Right: the primary **Save** button · a **⋯** menu (**Save report** · **Load plan…** · **Reset plan…**) · a **⚙** button opening the **Appearance** popover (Theme Dark/Light + the five palette rows; closes on Escape or a click outside). Status feedback appears as a **transient toast in the bottom-right**, not in the bar, so the bar never reflows |
 | **Body** | The active tab; notes/callouts (Plan check, Prepare your simulation, Runs short, Contribution limits, settlement line) sit below the top bar in the content area; **modal dialogs** (import preview, Reset confirmation, unsaved changes, explain) are centred overlays that reserve no layout |
 | **Footer** | "Planning estimates only — not tax, legal or investment advice.  Nominal dollars ($)  ·  United States [· Province]  ·  Start 2026-1  ·  <Fixed returns | Stochastic (seed S) | Monte Carlo (N runs, seed S)>  ·  Scenario <Pessimistic | Average>  ·  Rules <rules_id>" (Canada adds the province; rules id `us-federal-2026.v1` or `ca-2026.v1`) |
 
@@ -147,10 +147,11 @@ assets, rules) an **Off** toggle that disables the item without deleting it.
   `72da1f6`): **Add spouse** adds a second member card titled **Spouse / Partner** (hidden once
   there are two; the plan supports up to two members). Each card carries **Name**, **Birth
   year**, **Birth month**, **Retirement age**, **Life expectancy**, **Salary $/yr** (today's
-  dollars), **Real raise %/yr**; for US plans also **Social Security $/yr at FRA (0 = none)**,
-  **SS claim age (62-70)** and **Benefit type** (Retired worker / Spouse / Survivor); for
-  Canadian plans **CPP $/yr at 65 (0 = none)**, **CPP start age (60-70)**, **OAS $/yr at 65
-  (0 = none)**, **OAS start age (65-70)**, with **Province (Dec 31, household)** on Member 1 only
+  dollars), **Real raise %/yr**; for US plans also **Social Security at FRA $/yr** (hint
+  `0 = none`), **Claim age (62-70)** on one row with **Benefit type** (Retired worker / Spouse /
+  Survivor) under it; for Canadian plans **CPP $/yr at 65** (hint `0 = none`),
+  **CPP start age (60-70)**, **OAS $/yr at 65** (hint `0 = none`), **OAS start age (65-70)**,
+  with **Province (Dec 31, household)** on Member 1 only
   (the province is household-level). **Remove** / **Remove spouse** deletes a member (one member
   always remains).
   - **How a two-member household runs**: the primary retires at the plan's retirement strategy
@@ -372,9 +373,10 @@ plot (mouse/trackpad) draws a crosshair and **replaces the caption with that yea
 moving off restores the normal caption. **Legend chips are clickable** to show/hide a series
 (session-only, not saved). On the **native desktop build** each chart plays a one-shot **grow-in
 reveal** when drawn (spring + clip; under reduced motion it snaps to the final frame with no
-timers); the **browser build draws charts instantly** (`191f728`, `State.animate = false`). Curves
-sample **≤ 17 points (≤ 14 segments)** (`191f728`, ~20% fewer strokes/triangles per frame). Four
-chart cards appear above the year-by-year table:
+timers); the **browser build draws charts instantly** (`191f728`, `State.animate = false`). Curve
+sampling (`State.chart_points`, `46c4e18`): **native 31 points**, **browser 17 points** (≤ 14
+segments, ~20% fewer strokes/triangles per frame). Four chart cards appear above the
+year-by-year table:
 
 - **Portfolio balance over time** (`fcb877d` legend) — gradient area under the total balance,
   smooth curves with glow on the total line, coloured account lines for every net-worth account
@@ -384,9 +386,10 @@ chart cards appear above the year-by-year table:
   dollars)` basis) instead of the nominal peak. Hover readout: `year · age · total · each shown
   account`.
 - **Income vs spending by year** — paired gradient bars (income blue, spending amber) with a
-  band between the bar tops: **green** when income covers spending, **red** for a shortfall.
-  Hover readout: year, income, expenses and net; the caption also notes lifetime Medicare
-  premiums when Medicare is included.
+  band between the bar tops: **green** when income covers spending, **red** for a shortfall (the
+  band no longer bridges a sign flip — no wedge at retirement — and the shortfall fill is softer,
+  `46c4e18`). Hover readout: year, income, expenses and net; the caption also notes lifetime
+  Medicare premiums when Medicare is included.
 - **Taxes by year** (`fcb877d`) — **stacked bars** split by the engine's tax components:
   **Federal income tax · Capital gains tax · NIIT · State / provincial tax · Payroll tax ·
   Penalties · OAS clawback** (each with a clickable legend chip, coloured per component id),
@@ -477,7 +480,11 @@ taxes.
   The full reference with sources is [`methodology.md`](methodology.md).
 - **Help** — getting started, field formats and notes (planning and education only — not advice;
   the browser build has no save/load and no persistence; nothing leaves your machine either way),
-  plus the same two-member household notes (`8b9356e`).
+  plus the same two-member household notes (`8b9356e`). The start-flow bullet describes the
+  current app (`d6d4dd4`): it **starts with the Minimal plan**; the row above the Plan inputs
+  starts a new plan from a template (Standard = the demo plan, plus Early retirement and Minimal);
+  the **⋯** menu has Save report, Load plan… and Reset plan… (Reset starts a fresh Minimal plan and
+  keeps your country and theme).
 
 ## 5a. The Report tab (print-friendly report view)
 
@@ -573,9 +580,15 @@ announce their on/off state to assistive technology; Escape closes dialogs.
   brand mark is static (idle page requests no frames — idle 2 s main-thread time 532 ms → 0.6 ms),
   and hovering a chart is coalesced to **at most one hover update per animation frame** (immediate
   only while dragging; a 300-move burst sends 4 messages) — when nothing moves the app is idle, so
-  idle CPU is negligible. Curves sample ≤ 17 points (≤ 14 segments).
-- **After a rebuild (`dcc86a9`)**: the service-worker cache is **`bloodloss-shell-v2`**; hard-reload
-  the page (or wait for the v2 service worker to activate) to replace a cached old shell.
+  idle CPU is negligible. Curves sample **17 points** (≤ 14 segments; native samples 31, `46c4e18`).
+- **HiDPI / Retina text (`1dc42ef`)**: the browser build renders text at the correct size at
+  **DPR 1, 1.5 and 2** (the vendored host JS and `ui.wgsl` shader now match the compiler's v0.0.25
+  `ui` package; previously text rendered at 1/4 size — half size, tiny/blurry, at DPR 2) and the
+  app **boots once** (host auto-starts; `index.html` only imports `./js/host.js` — no duplicate
+  surface/inputs).
+- **Service-worker cache**: currently **`bloodloss-shell-v3`** (`1dc42ef`; was v2 `dcc86a9`). If a
+  browser showed the old tiny-text page, **one reload** picks up the new shell; after a rebuild,
+  hard-reload or wait for the new service worker to activate.
 - **Installable PWA / offline shell (FR-165, `3968e1d`)**: `apps/web/manifest.webmanifest`
   (name BloodLoss, theme colour `#EF4444`, background `#141012`, `standalone` display, icons 192/512 — aligned with the Red default, `b2c7daf`; page background `#141012`) and `apps/web/sw.js`
   cache the app shell — `index.html`, `js/*`, `js/ui.wgsl` and `surface.wasm` — with network-first
