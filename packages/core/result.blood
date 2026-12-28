@@ -386,4 +386,15 @@ pub struct ChartData {
     /// Cumulative real (today's-dollar) CAGR of the total portfolio from the first row's
     /// balance to each year (0 in the first row and when undefined).
     pub real_cagr: Series = Series {},
+    // Bracket overlay for the tax-bracket chart (planner.us / planner.ca bracket ladders).
+    /// Ordinary-income bracket tops, one Series per closed bracket in ascending order: id
+    /// "bracket:<rate percent>" (e.g. "bracket:12", "bracket:20.5"), label "<rate>% bracket
+    /// top", values = the bracket's upper bound in TAXABLE-INCOME cents for that year (indexed
+    /// like the settlement). US plans: federal ordinary brackets for the filing status; CA
+    /// plans: federal brackets. The unbounded top bracket is omitted.
+    pub bracket_tops: Vec<Series> = [],
+    /// Deduction allowance that turns income into taxable income for the bracket chart:
+    /// US = standard deduction + the age-65 additional amount applied that year;
+    /// CA = federal basic personal amount (maximum, phase-out not reflected).
+    pub deduction_allowance: Series = Series {},
 }

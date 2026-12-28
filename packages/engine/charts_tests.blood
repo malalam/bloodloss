@@ -224,3 +224,68 @@ test "chart data account series include sub-account and extra savings bucket" {
     assert has_series(cd2.income_components, "income:tax_free")
     assert series_at(cd2.income_components, "income:tax_free", 0) == 100_000.0
 }
+
+// Bracket overlay (US): the federal ordinary bracket tops for the filing status, indexed like
+// the settlement, and the deduction allowance (standard deduction + the age-65 additional
+// amount once the primary is 65+).
+test "chart data bracket overlay us" {
+    let plan = mixed_plan()
+    let proj = planner.engine.project_fixed(plan)
+    let cd = planner.engine.chart_data(plan, proj)
+    let rows = proj.rows
+    assert cd.bracket_tops.len() == 6
+    assert has_series(cd.bracket_tops, "bracket:10")
+    assert has_series(cd.bracket_tops, "bracket:12")
+    assert has_series(cd.bracket_tops, "bracket:22")
+    assert has_series(cd.bracket_tops, "bracket:24")
+    assert has_series(cd.bracket_tops, "bracket:32")
+    assert has_series(cd.bracket_tops, "bracket:35")
+    // 2026 (idx 1.0): top of the 10% bracket 12,400; 12% 50,400; 22% 105,700.
+    assert series_at(cd.bracket_tops, "bracket:10", 0) == 1_240_000.0
+    assert series_at(cd.bracket_tops, "bracket:12", 0) == 5_040_000.0
+    assert series_at(cd.bracket_tops, "bracket:22", 0) == 10_570_000.0
+    // Each later year matches planner.us.bracket_ladder at that year's inflation index.
+    for r in 1..rows.len() {
+        let idx = std.f64.pow(1.025, (rows[r].year - 2026).to_f64())
+        let lad = planner.us.bracket_ladder(.Single, rows[r].year, idx)
+        assert series_at(cd.bracket_tops, "bracket:10", r) == lad.ordinary[0].upper_cents.to_f64()
+        assert series_at(cd.bracket_tops, "bracket:35", r) == lad.ordinary[5].upper_cents.to_f64()
+        // deduction allowance: standard deduction, plus 2,050 (indexed) once age 65+.
+        let age_year = rows[r].year - 1968
+        let age65 = age_year >= 65
+        let add = planner.us.additional_standard_deduction(.Single, age65, false, idx)
+        assert near_f(cd.deduction_allowance.values[r], (lad.standard_deduction_cents + add).to_f64())
+    }
+    assert near_f(cd.deduction_allowance.values[0], 1_610_000.0)
+    // labels: "<rate>% bracket top"
+    let label_found = false
+    for k in 0..cd.bracket_tops.len() { if cd.bracket_tops[k].label == "10% bracket top" { label_found = true } }
+    assert label_found
+}
+
+// Bracket overlay (Canada, Ontario, zero inflation): federal brackets 14% to 58,523 ->
+// 5,852,300; 20.5% -> 11,704,500; 26% -> 18,144,000; 29% -> 25,848,200; the 33% top bracket
+// is open-ended and omitted. Deduction allowance = federal BPA maximum 16,452 -> 1,645,200.
+// Bracket ids carry fractional rates ("bracket:20.5").
+test "chart data bracket overlay canada" {
+    let plan = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1959, birth_month: 1, retirement_age: 65, life_expectancy: 69, province: .Ontario }],
+        accounts: [planner.core.Account { id: "t", name: "TFSA", kind: .Tfsa, balance_cents: 5_000_000 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 1_000_000 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let cd = planner.engine.chart_data(plan, proj)
+    assert cd.bracket_tops.len() == 4
+    assert has_series(cd.bracket_tops, "bracket:14")
+    assert has_series(cd.bracket_tops, "bracket:20.5")
+    assert has_series(cd.bracket_tops, "bracket:26")
+    assert has_series(cd.bracket_tops, "bracket:29")
+    assert series_at(cd.bracket_tops, "bracket:14", 0) == 5_852_300.0
+    assert series_at(cd.bracket_tops, "bracket:20.5", 0) == 11_704_500.0
+    assert series_at(cd.bracket_tops, "bracket:26", 0) == 18_144_000.0
+    assert series_at(cd.bracket_tops, "bracket:29", 0) == 25_848_200.0
+    assert series_at(cd.bracket_tops, "bracket:14", 1) == 5_852_300.0
+    assert cd.deduction_allowance.values[0] == 1_645_200.0
+}

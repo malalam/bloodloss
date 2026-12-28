@@ -192,6 +192,48 @@ pub fn chart_data(plan: planner.core.Plan, proj: planner.core.Projection) -> pla
         }
     }
 
+    // Bracket overlay: per-year indexed bracket tops + deduction allowance from the country's
+    // bracket ladder (planner.us / planner.ca), indexed like the settlement:
+    //   idx = (1 + plan.market.inflation)^(year - RULES_YEAR).
+    let ladder_series: Vec<Vec<f64>> = []
+    let bracket_rates: Vec<f64> = []
+    let ded: Vec<f64> = Vec.with_capacity(n)
+    let nb: u64 = 0
+    for r in 0..n {
+        let idx = std.f64.pow(1.0 + plan.market.inflation, (rows[r].year - rules_year(plan)).to_f64())
+        let uppers: Vec<i64> = []
+        let rts: Vec<f64> = []
+        let allowance: i64 = 0
+        if plan.country == planner.core.Country.Us {
+            let lad = planner.us.bracket_ladder(plan.tax.filing_status, rows[r].year, idx)
+            for b in 0..lad.ordinary.len() {
+                uppers.push(lad.ordinary[b].upper_cents)
+                rts.push(lad.ordinary[b].rate)
+            }
+            let age65 = primary_age_year(plan, rows[r].year) >= 65
+            allowance = lad.standard_deduction_cents + planner.us.additional_standard_deduction(plan.tax.filing_status, age65, false, idx)
+        } else {
+            let lad = planner.ca.bracket_ladder(ca_province(plan), rows[r].year, idx)
+            for b in 0..lad.federal.len() {
+                uppers.push(lad.federal[b].upper_cents)
+                rts.push(lad.federal[b].rate)
+            }
+            allowance = lad.federal_bpa_cents
+        }
+        if r == 0 {
+            nb = uppers.len()
+            for k in 0..nb {
+                ladder_series.push(Vec.with_capacity(n))
+                bracket_rates.push(rts[k])
+            }
+        }
+        for k in 0..nb {
+            let up: i64 = if k < uppers.len() { uppers[k] } else { 0 }
+            ladder_series[k].push(up.to_f64())
+        }
+        ded.push(allowance.to_f64())
+    }
+
     // Assemble grouped series (all-zero components omitted).
     cd.net_worth_by_account = acct_series
     cd.net_worth_by_category.push(mk_series("cat:cash", "Cash", c0, 0))
@@ -244,5 +286,15 @@ pub fn chart_data(plan: planner.core.Plan, proj: planner.core.Projection) -> pla
     cd.cash_return = mk_series("cash_return", "Cash return", csh_ret, 2)
     cd.inflation = mk_series("inflation", "Inflation", infl, 3)
     cd.real_cagr = mk_series("real_cagr", "Real CAGR of total portfolio", cagr, 0)
+    for k in 0..nb {
+        if !any_nonzero(ladder_series[k]) { continue }
+        let pct = planner.core.round_decimals(bracket_rates[k] * 100.0, 2)
+        // "14" for whole rates, "20.5" for fractional ones.
+        let pct_s = if pct == planner.core.round_decimals(pct, 0) { std.text.show(pct.to_i64()) } else { std.text.show(pct) }
+        let id = "bracket:"
+        id.push(pct_s)
+        cd.bracket_tops.push(mk_series(id, "${pct_s}% bracket top", ladder_series[k].clone(), (k % 6).to_u8()))
+    }
+    cd.deduction_allowance = mk_series("deduction_allowance", "Standard deduction / basic personal amount", ded, 0)
     cd
 }
