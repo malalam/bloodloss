@@ -2227,6 +2227,139 @@ test "FR-132 chart data: every series reconciles with the year rows (all fixture
     }
 }
 
+// ───────────────────────────── ladder data: exact field oracle (thing2 f602b58) ─────────────────────────────
+
+/// Exact band/threshold values of the chart ladders (thing2's field list): US Single/MFJ/HOH
+/// bands, the 1.03 indexing case, IRMAA tiers (1.0 and 1.1); CA Ontario/Alberta/Quebec/NL/MB/YT
+/// bands + credit constants and the 1.02 indexed Ontario ladder. (The integration against
+/// settle is covered by the two ladder tests above.)
+test "ladder data: exact bands, constants and indexed values (US + CA)" {
+    // US Single
+    let s1 = planner.us.bracket_ladder(.Single, 2026, 1.0)
+    assert s1.ordinary.len() == 7
+    assert s1.ordinary[0].lower_cents == 0 && s1.ordinary[0].upper_cents == 1_240_000 && s1.ordinary[0].rate == 0.10
+    assert s1.ordinary[1].lower_cents == 1_240_000 && s1.ordinary[1].upper_cents == 5_040_000 && s1.ordinary[1].rate == 0.12
+    assert s1.ordinary[2].upper_cents == 10_570_000 && s1.ordinary[2].rate == 0.22
+    assert s1.ordinary[3].upper_cents == 20_177_500 && s1.ordinary[3].rate == 0.24
+    assert s1.ordinary[4].upper_cents == 25_622_500 && s1.ordinary[4].rate == 0.32
+    assert s1.ordinary[5].lower_cents == 25_622_500 && s1.ordinary[5].upper_cents == 64_060_000 && s1.ordinary[5].rate == 0.35
+    assert s1.ordinary[6].lower_cents == 64_060_000 && s1.ordinary[6].upper_cents == 0 && s1.ordinary[6].rate == 0.37
+    assert s1.preferential.len() == 3
+    assert s1.preferential[0].lower_cents == 0 && s1.preferential[0].upper_cents == 4_945_000 && s1.preferential[0].rate == 0.0
+    assert s1.preferential[1].lower_cents == 4_945_000 && s1.preferential[1].upper_cents == 54_550_000 && s1.preferential[1].rate == 0.15
+    assert s1.preferential[2].lower_cents == 54_550_000 && s1.preferential[2].upper_cents == 0 && s1.preferential[2].rate == 0.20
+    assert s1.standard_deduction_cents == 1_610_000
+    // MFJ / HOH breakpoints
+    let mj = planner.us.bracket_ladder(.MarriedFilingJointly, 2026, 1.0)
+    let mj_up: Vec<i64> = [2_480_000, 10_080_000, 21_140_000, 40_355_000, 51_245_000, 76_870_000]
+    for i in 0..6 { assert mj.ordinary[i].upper_cents == mj_up[i] }
+    assert mj.ordinary[6].lower_cents == 76_870_000 && mj.ordinary[6].rate == 0.37
+    assert mj.preferential[0].upper_cents == 9_890_000 && mj.preferential[1].upper_cents == 61_370_000
+    assert mj.standard_deduction_cents == 3_220_000
+    let hh = planner.us.bracket_ladder(.HeadOfHousehold, 2026, 1.0)
+    let hh_up: Vec<i64> = [1_770_000, 6_745_000, 10_570_000, 20_175_000, 25_620_000, 64_060_000]
+    for i in 0..6 { assert hh.ordinary[i].upper_cents == hh_up[i] }
+    assert hh.preferential[0].upper_cents == 6_620_000 && hh.preferential[1].upper_cents == 57_960_000
+    assert hh.standard_deduction_cents == 2_415_000
+    // indexed 1.03 (Single; 50,933.5 rounds up to 50,934)
+    let idx = planner.us.bracket_ladder(.Single, 2026, 1.03)
+    assert idx.ordinary[0].upper_cents == 1_277_200
+    assert idx.ordinary[1].upper_cents == 5_191_200
+    assert idx.ordinary[5].upper_cents == 65_981_800
+    assert idx.preferential[0].upper_cents == 5_093_400
+    assert idx.preferential[1].upper_cents == 56_186_500
+    assert idx.standard_deduction_cents == 1_658_300
+    // IRMAA tiers exact (Single 1.0 and 1.1; MFJ 1.0)
+    let t = planner.us.irmaa_tiers(.Single, 2026, 1.0)
+    assert t.len() == 6
+    assert t[0].lower_cents == 0 && t[0].upper_cents == 10_900_000 && t[0].part_b_surcharge_cents == 0 && t[0].part_d_surcharge_cents == 0
+    assert t[1].lower_cents == 10_900_000 && t[1].upper_cents == 13_700_000 && t[1].part_b_surcharge_cents == 8_120 && t[1].part_d_surcharge_cents == 1_450
+    assert t[2].upper_cents == 17_100_000 && t[2].part_b_surcharge_cents == 20_290 && t[2].part_d_surcharge_cents == 3_750
+    assert t[3].upper_cents == 20_500_000 && t[3].part_b_surcharge_cents == 32_460 && t[3].part_d_surcharge_cents == 6_040
+    assert t[4].lower_cents == 20_500_000 && t[4].upper_cents == 50_000_000 && t[4].part_b_surcharge_cents == 44_630 && t[4].part_d_surcharge_cents == 8_330
+    assert t[5].lower_cents == 50_000_000 && t[5].upper_cents == 0 && t[5].part_b_surcharge_cents == 48_700 && t[5].part_d_surcharge_cents == 9_100
+    let tm = planner.us.irmaa_tiers(.MarriedFilingJointly, 2026, 1.0)
+    assert tm[0].upper_cents == 21_800_000
+    assert tm[1].lower_cents == 21_800_000 && tm[1].upper_cents == 27_400_000 && tm[1].part_b_surcharge_cents == 8_120 && tm[1].part_d_surcharge_cents == 1_450
+    assert tm[5].lower_cents == 75_000_000
+    let ti = planner.us.irmaa_tiers(.Single, 2026, 1.1)
+    assert ti[0].upper_cents == 11_990_000
+    assert ti[1].lower_cents == 11_990_000 && ti[1].upper_cents == 15_070_000 && ti[1].part_b_surcharge_cents == 8_932 && ti[1].part_d_surcharge_cents == 1_595
+    assert ti[5].lower_cents == 55_000_000 && ti[5].upper_cents == 0 && ti[5].part_b_surcharge_cents == 53_570 && ti[5].part_d_surcharge_cents == 10_010
+    // marginal_rate_at
+    assert planner.us.marginal_rate_at(0, .Single, 2026, 1.0) == 0.0
+    assert planner.us.marginal_rate_at(5_000_000, .Single, 2026, 1.0) == 0.12
+    assert planner.us.marginal_rate_at(5_040_000, .Single, 2026, 1.0) == 0.12
+    assert planner.us.marginal_rate_at(5_040_100, .Single, 2026, 1.0) == 0.22
+    assert planner.us.marginal_rate_at(80_000_000, .Single, 2026, 1.0) == 0.37
+    assert planner.us.marginal_rate_at(5_000_000, .MarriedFilingJointly, 2026, 1.0) == 0.12
+    assert planner.us.marginal_rate_at(2_000_000, .MarriedFilingJointly, 2026, 1.0) == 0.10
+
+    // CA Ontario exact bands
+    let on = planner.ca.bracket_ladder(.Ontario, 2026, 1.0)
+    assert on.federal.len() == 5
+    assert on.federal[0].lower_cents == 0 && on.federal[0].upper_cents == 5_852_300 && on.federal[0].rate == 0.14
+    assert on.federal[1].lower_cents == 5_852_300 && on.federal[1].upper_cents == 11_704_500 && on.federal[1].rate == 0.205
+    assert on.federal[2].lower_cents == 11_704_500 && on.federal[2].upper_cents == 18_144_000 && on.federal[2].rate == 0.26
+    assert on.federal[3].lower_cents == 18_144_000 && on.federal[3].upper_cents == 25_848_200 && on.federal[3].rate == 0.29
+    assert on.federal[4].lower_cents == 25_848_200 && on.federal[4].upper_cents == 0 && on.federal[4].rate == 0.33
+    assert on.provincial.len() == 5
+    assert on.provincial[0].lower_cents == 0 && on.provincial[0].upper_cents == 5_389_100 && on.provincial[0].rate == 0.0505
+    assert on.provincial[1].lower_cents == 5_389_100 && on.provincial[1].upper_cents == 10_778_500 && on.provincial[1].rate == 0.0915
+    assert on.provincial[2].lower_cents == 10_778_500 && on.provincial[2].upper_cents == 15_000_000 && on.provincial[2].rate == 0.1116
+    assert on.provincial[3].lower_cents == 15_000_000 && on.provincial[3].upper_cents == 22_000_000 && on.provincial[3].rate == 0.1216
+    assert on.provincial[4].lower_cents == 22_000_000 && on.provincial[4].upper_cents == 0 && on.provincial[4].rate == 0.1316
+    // other provinces' ladders + credit constants
+    let ab = planner.ca.bracket_ladder(.Alberta, 2026, 1.0)
+    assert ab.provincial.len() == 6
+    assert ab.provincial[0].lower_cents == 0 && ab.provincial[0].upper_cents == 6_120_000 && ab.provincial[0].rate == 0.08
+    assert ab.provincial[1].lower_cents == 6_120_000 && ab.provincial[1].upper_cents == 15_425_900 && ab.provincial[1].rate == 0.10
+    assert ab.provincial[5].lower_cents == 37_022_000 && ab.provincial[5].upper_cents == 0 && ab.provincial[5].rate == 0.15
+    assert ab.provincial_bpa_cents == 2_276_900
+    assert ab.provincial_age_amount_cents == 634_500 && ab.provincial_age_threshold_cents == 4_723_400
+    let qc = planner.ca.bracket_ladder(.Quebec, 2026, 1.0)
+    assert qc.provincial.len() == 4
+    assert qc.provincial[0].lower_cents == 0 && qc.provincial[0].upper_cents == 5_434_500 && qc.provincial[0].rate == 0.14
+    assert qc.provincial[1].lower_cents == 5_434_500 && qc.provincial[1].upper_cents == 10_868_000 && qc.provincial[1].rate == 0.19
+    assert qc.provincial[2].lower_cents == 10_868_000 && qc.provincial[2].upper_cents == 13_224_500 && qc.provincial[2].rate == 0.24
+    assert qc.provincial[3].lower_cents == 13_224_500 && qc.provincial[3].upper_cents == 0 && qc.provincial[3].rate == 0.2575
+    assert qc.provincial_bpa_cents == 1_895_200
+    assert qc.provincial_age_amount_cents == 398_600 && qc.provincial_age_threshold_cents == 4_295_500
+    let nl = planner.ca.bracket_ladder(.NewfoundlandAndLabrador, 2026, 1.0)
+    assert nl.provincial.len() == 8
+    assert nl.provincial[6].upper_cents == 114_127_500 && nl.provincial[6].rate == 0.213
+    assert nl.provincial[7].lower_cents == 114_127_500 && nl.provincial[7].upper_cents == 0 && nl.provincial[7].rate == 0.218
+    assert nl.provincial_bpa_cents == 1_309_400
+    let mb = planner.ca.bracket_ladder(.Manitoba, 2026, 1.0)
+    assert mb.provincial.len() == 3
+    assert mb.provincial[0].lower_cents == 0 && mb.provincial[0].upper_cents == 4_700_000 && mb.provincial[0].rate == 0.108
+    assert mb.provincial[1].lower_cents == 4_700_000 && mb.provincial[1].upper_cents == 10_000_000 && mb.provincial[1].rate == 0.1275
+    assert mb.provincial[2].lower_cents == 10_000_000 && mb.provincial[2].upper_cents == 0 && mb.provincial[2].rate == 0.174
+    assert mb.provincial_bpa_cents == 1_578_000
+    assert mb.provincial_age_amount_cents == 372_800 && mb.provincial_age_threshold_cents == 2_774_900
+    let yt = planner.ca.bracket_ladder(.Yukon, 2026, 1.0)
+    assert yt.provincial.len() == 5
+    assert yt.provincial[3].upper_cents == 50_000_000 && yt.provincial[3].rate == 0.128
+    assert yt.provincial[4].lower_cents == 50_000_000 && yt.provincial[4].upper_cents == 0 && yt.provincial[4].rate == 0.15
+    assert yt.provincial_bpa_cents == 1_645_200
+    assert yt.provincial_age_amount_cents == 920_800 && yt.provincial_age_threshold_cents == 4_643_200
+    // indexed 1.02 Ontario
+    let oi = planner.ca.bracket_ladder(.Ontario, 2026, 1.02)
+    assert oi.federal[0].upper_cents == 5_969_300
+    assert oi.federal[1].upper_cents == 11_938_600
+    assert oi.federal[2].upper_cents == 18_506_900
+    assert oi.provincial[0].upper_cents == 5_496_900
+    assert oi.federal_bpa_cents == 1_678_100
+    assert oi.provincial_bpa_cents == 1_324_900
+    assert oi.federal_age_amount_cents == 939_200
+    assert oi.federal_age_threshold_cents == 4_736_100
+    assert oi.provincial_age_amount_cents == 646_900
+    assert oi.provincial_age_threshold_cents == 4_815_400
+    assert oi.oas_clawback_threshold_cents == 9_532_300
+    assert oi.cpp_max_at_65_cents == 1_845_364
+    assert oi.oas_max_at_65_cents == 933_300
+}
+
 // ───────────────────────────── engine acceptance fixtures ─────────────────────────────
 // Every fixture is described in fixtures/<name>/expected.json (plan + hand arithmetic).
 
