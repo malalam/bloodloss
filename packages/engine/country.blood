@@ -34,6 +34,8 @@ struct TaxOutcome {
     oas_clawback: i64 = 0,
     /// US: ACA premium tax credit applied against the year's tax (FR-104; 0 when not modelled).
     aca_credit: i64 = 0,
+    /// Taxable income at ordinary rates (US ordinary taxable; CA taxable income).
+    ordinary_taxable: i64 = 0,
 }
 
 /// Primary member's age attained in the tax year (year - birth year); 0 when there is no
@@ -141,6 +143,7 @@ fn settle_tax(st: Sim, plan: planner.core.Plan, year: i32) -> TaxOutcome {
                 net_income: r.agi_cents,
                 oas_clawback: 0,
                 aca_credit: credit,
+                ordinary_taxable: r.ordinary_taxable_income_cents,
             }
         }
         .Ca => {
@@ -165,6 +168,7 @@ fn settle_tax(st: Sim, plan: planner.core.Plan, year: i32) -> TaxOutcome {
                 net_income: r.net_income_cents,
                 oas_clawback: r.oas_clawback_cents,
                 aca_credit: 0,
+                ordinary_taxable: r.taxable_income_cents,
             }
         }
     }

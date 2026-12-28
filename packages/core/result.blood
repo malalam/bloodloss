@@ -25,6 +25,10 @@ pub struct TaxYear {
     pub marginal_rate: f64 = 0.0,
     pub ss_taxable_cents: i64 = 0,
     pub withholding_cents: i64 = 0,
+    /// Taxable income taxed at ordinary rates: US ordinary taxable income (after the standard
+    /// deduction and after preferential qualified-dividend / long-term-gain income is set
+    /// aside); CA = taxable income (all ordinary once 50% of gains is included).
+    pub ordinary_taxable_income_cents: i64 = 0,
     /// US ACA premium tax credit applied against this year's tax (FR-104; 0 when not modelled
     /// or not eligible). Refundable: net tax due = total_tax_cents - withholding_cents -
     /// aca_credit_cents (an excess is refunded through the tax reserve / leftover rule).
@@ -123,6 +127,13 @@ pub struct YearRow {
     /// Savings rate for the year (FR-048): contributions to accounts (employee + employer +
     /// leftover saved) / income received (`income_cents`); 0 when income is 0.
     pub savings_rate: f64 = 0.0,
+    /// Income received this year broken out by source (salary, each income-stream kind,
+    /// Social Security, CPP, OAS); the parts sum to `income_cents`. Only nonzero parts appear.
+    pub income_parts: Vec<AmountPart> = [],
+    /// Expenses broken out by source (retirement spending target, other expense entities,
+    /// debt payments, Medicare premiums, discretionary leftover spent); the parts sum to
+    /// `expenses_cents`. Only nonzero parts appear.
+    pub expense_parts: Vec<AmountPart> = [],
     /// Contribution-limit overages for the year (FR-027/137); empty when every statutory
     /// limit group is within its limit.
     pub limit_breaches: Vec<LimitBreach> = [],
@@ -294,4 +305,83 @@ pub struct MultiSummary {
     pub rng_version: u32 = 0,
     /// Provider tag ("stochastic-philox4x32-10/v1", or "rejected:..." for a rejected plan).
     pub provider: str = "",
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chart series (planner.engine.chart_data) — pure, derived from the annual rows only.
+// Money series are NOMINAL CENTS as f64 (exact up to 2^53); rate series are decimal
+// fractions. Every per-year vector has exactly one entry per YearRow, in row order.
+// ---------------------------------------------------------------------------------------------
+
+/// One labelled component of a year's amount (income or expense breakdown).
+@derive(Show, std.Json)
+pub struct AmountPart {
+    /// Stable key: "salary", "wage", "social_security", "pension", "annuity", "tax_free",
+    /// "other", "rental", "self_employment", "cpp", "oas" (income); "spending", "expenses",
+    /// "debt", "medicare", "leftover_spent" (expenses).
+    pub id: str = "",
+    /// Display label ("Salary", "Social Security", ...).
+    pub label: str = "",
+    pub cents: i64 = 0,
+}
+
+/// One chart series: `values` has one entry per projected year (row order).
+@derive(Show, std.Json)
+pub struct Series {
+    /// Stable key ("net_worth", "acct:<account id>", "cat:cash", "income:salary", "tax:federal", ...).
+    pub id: str = "",
+    pub label: str = "",
+    pub values: Vec<f64> = [],
+    /// Categorical colour hint (0..=5), assigned consistently within a chart group.
+    pub color_slot: u8 = 0,
+}
+
+/// All chart-ready series for one projection. Series groups (net_worth_by_account,
+/// net_worth_by_category, income_components, spending_components, tax_components) hold one
+/// Series per component, in a stable canonical order; all-zero components are omitted.
+@derive(Show, std.Json)
+pub struct ChartData {
+    pub years: Vec<i32> = [],
+    pub ages: Vec<u8> = [],
+    // Net worth (nominal cents; net_worth_real deflated by inflation_index = today's dollars).
+    pub net_worth_by_account: Vec<Series> = [],
+    /// Categories: cat:cash (Savings + Extra savings), cat:taxable (TaxableBrokerage /
+    /// NonRegistered), cat:tax_deferred (pre-tax / registered), cat:tax_free (Roth / TFSA / HSA).
+    pub net_worth_by_category: Vec<Series> = [],
+    pub net_worth_total: Series = Series {},
+    pub net_worth_real: Series = Series {},
+    // Cash flow.
+    pub income_components: Vec<Series> = [],
+    pub income_total: Series = Series {},
+    pub spending_components: Vec<Series> = [],
+    pub spending_total: Series = Series {},
+    pub contributions_employee: Series = Series {},
+    pub contributions_employer: Series = Series {},
+    pub growth: Series = Series {},
+    pub withdrawals: Series = Series {},
+    pub taxes_total: Series = Series {},
+    pub shortfall: Series = Series {},
+    /// income_total - spending_total - taxes_total (negative = funded by withdrawals).
+    pub net_cash_flow: Series = Series {},
+    // Taxes.
+    /// tax:federal, tax:capital_gains, tax:niit, tax:state (sub-national), tax:payroll,
+    /// tax:penalties, tax:oas_clawback — sum equals taxes_total.
+    pub tax_components: Vec<Series> = [],
+    pub taxes_cumulative: Series = Series {},
+    pub taxable_income: Series = Series {},
+    pub ordinary_taxable_income: Series = Series {},
+    pub agi: Series = Series {},
+    pub effective_rate: Series = Series {},
+    pub marginal_rate: Series = Series {},
+    pub aca_credit: Series = Series {},
+    // Rates and returns.
+    pub savings_rate: Series = Series {},
+    pub withdrawal_rate: Series = Series {},
+    pub stock_return: Series = Series {},
+    pub bond_return: Series = Series {},
+    pub cash_return: Series = Series {},
+    pub inflation: Series = Series {},
+    /// Cumulative real (today's-dollar) CAGR of the total portfolio from the first row's
+    /// balance to each year (0 in the first row and when undefined).
+    pub real_cagr: Series = Series {},
 }

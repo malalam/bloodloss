@@ -1,0 +1,248 @@
+/// Chart-ready series derived from a projection's annual rows (pure; no new simulation).
+/// See planner.core.ChartData / Series / AmountPart for units and grouping. Money series are
+/// nominal cents as f64 (exact up to 2^53); rate series are decimal fractions. Every series
+/// has exactly one value per YearRow, in row order.
+namespace planner.engine
+
+fn mk_series(id: str, label: str, move values: Vec<f64>, slot: u8) -> planner.core.Series {
+    planner.core.Series { id: id.clone(), label: label.clone(), values: values, color_slot: slot }
+}
+
+fn any_nonzero(values: Vec<f64>) -> bool {
+    for i in 0..values.len() { if values[i] != 0.0 { return true } }
+    false
+}
+
+fn part_cents(parts: Vec<planner.core.AmountPart>, id: str) -> i64 {
+    for i in 0..parts.len() { if parts[i].id == id { return parts[i].cents } }
+    0
+}
+
+/// Net-worth category of a row account index: 0 cash (Savings + auto Extra savings bucket),
+/// 1 taxable, 2 tax-deferred (pre-tax / registered), 3 tax-free (Roth / TFSA / HSA).
+fn category_of(expanded: planner.core.Plan, idx: u32) -> u64 {
+    let i = idx.to_u64()
+    if i >= expanded.accounts.len() { return 0 }
+    match expanded.accounts[i].kind.tax_treatment() {
+        .Cash => 0,
+        .Taxable => 1,
+        .Pretax => 2,
+        _ => 3,
+    }
+}
+
+/// Build all chart series for a projection from its rows (and account metadata from the plan,
+/// expanded the same way the engine expands it: generated employer sub-accounts included, the
+/// auto Extra savings bucket at index expanded.accounts.len()).
+pub fn chart_data(plan: planner.core.Plan, proj: planner.core.Projection) -> planner.core.ChartData {
+    let expanded = preprocess_plan(plan)
+    let rows = proj.rows
+    let n = rows.len()
+    let cd = planner.core.ChartData {}
+    if n == 0 { return cd }
+    let n_plan = expanded.accounts.len()
+
+    let income_total: Vec<f64> = Vec.with_capacity(n)
+    let spending_total: Vec<f64> = Vec.with_capacity(n)
+    let taxes_total: Vec<f64> = Vec.with_capacity(n)
+    let tax_components: Vec<Vec<f64>> = []
+    let income_comps: Vec<Vec<f64>> = []
+    let spending_comps: Vec<Vec<f64>> = []
+
+    // Canonical component tables (id, label).
+    let inc_ids = ["salary", "wage", "social_security", "pension", "annuity", "tax_free", "other", "rental", "self_employment", "cpp", "oas"]
+    let inc_labels = ["Salary", "Wages", "Social Security", "Pension", "Annuity", "Tax-free income", "Other income", "Rental income", "Self-employment", "CPP", "OAS"]
+    let sp_ids = ["spending", "expenses", "debt", "medicare", "leftover_spent"]
+    let sp_labels = ["Retirement spending", "Other expenses", "Debt payments", "Medicare premiums", "Discretionary spending"]
+    let tx_ids = ["federal", "capital_gains", "niit", "state", "payroll", "penalties", "oas_clawback"]
+    let tx_labels = ["Federal income tax", "Capital gains tax", "NIIT", "State / provincial tax", "Payroll tax", "Early-withdrawal penalties", "OAS recovery tax"]
+    for k in 0..inc_ids.len() { income_comps.push(Vec.with_capacity(n)) }
+    for k in 0..sp_ids.len() { spending_comps.push(Vec.with_capacity(n)) }
+    for k in 0..tx_ids.len() { tax_components.push(Vec.with_capacity(n)) }
+
+    let c0: Vec<f64> = Vec.with_capacity(n)
+    let c1: Vec<f64> = Vec.with_capacity(n)
+    let c2: Vec<f64> = Vec.with_capacity(n)
+    let c3: Vec<f64> = Vec.with_capacity(n)
+    let total: Vec<f64> = Vec.with_capacity(n)
+    let real: Vec<f64> = Vec.with_capacity(n)
+    let contrib_e: Vec<f64> = Vec.with_capacity(n)
+    let contrib_er: Vec<f64> = Vec.with_capacity(n)
+    let growth: Vec<f64> = Vec.with_capacity(n)
+    let withdrawals: Vec<f64> = Vec.with_capacity(n)
+    let shortfall: Vec<f64> = Vec.with_capacity(n)
+    let net_cash: Vec<f64> = Vec.with_capacity(n)
+    let taxes_cum: Vec<f64> = Vec.with_capacity(n)
+    let taxable: Vec<f64> = Vec.with_capacity(n)
+    let ord_taxable: Vec<f64> = Vec.with_capacity(n)
+    let agi: Vec<f64> = Vec.with_capacity(n)
+    let eff_rate: Vec<f64> = Vec.with_capacity(n)
+    let marg_rate: Vec<f64> = Vec.with_capacity(n)
+    let aca: Vec<f64> = Vec.with_capacity(n)
+    let sav_rate: Vec<f64> = Vec.with_capacity(n)
+    let wd_rate: Vec<f64> = Vec.with_capacity(n)
+    let st_ret: Vec<f64> = Vec.with_capacity(n)
+    let bd_ret: Vec<f64> = Vec.with_capacity(n)
+    let csh_ret: Vec<f64> = Vec.with_capacity(n)
+    let infl: Vec<f64> = Vec.with_capacity(n)
+
+    // Net worth by account: one series per enabled plan account (and generated sub-accounts),
+    // plus the auto Extra savings bucket when it appears in any row.
+    let acct_series: Vec<planner.core.Series> = []
+    for a in 0..n_plan {
+        if expanded.accounts[a].disabled { continue }
+        let vals: Vec<f64> = Vec.with_capacity(n)
+        for r in 0..n {
+            let bal: i64 = 0
+            for k in 0..rows[r].accounts.len() {
+                if rows[r].accounts[k].account == a.to_u32() { bal = rows[r].accounts[k].balance_cents }
+            }
+            vals.push(bal.to_f64())
+        }
+        let id = "acct:"
+        id.push(expanded.accounts[a].id)
+        acct_series.push(mk_series(id, expanded.accounts[a].name.clone(), vals, (a % 6).to_u8()))
+    }
+    let extra_vals: Vec<f64> = Vec.with_capacity(n)
+    let extra_seen = false
+    for r in 0..n {
+        let bal: i64 = 0
+        for k in 0..rows[r].accounts.len() {
+            if rows[r].accounts[k].account == n_plan.to_u32() { bal = rows[r].accounts[k].balance_cents; extra_seen = true }
+        }
+        extra_vals.push(bal.to_f64())
+    }
+    if extra_seen { acct_series.push(mk_series("acct:extra_savings", "Extra savings", extra_vals, 5)) }
+
+    // Per-row accumulators.
+    let running_tax: f64 = 0.0
+    let running_sum: i64 = 0
+    for r in 0..n {
+        cd.years.push(rows[r].year)
+        cd.ages.push(rows[r].age)
+        let s0: i64 = 0
+        let s1: i64 = 0
+        let s2: i64 = 0
+        let s3: i64 = 0
+        let ce: i64 = 0
+        let cr: i64 = 0
+        let gr: i64 = 0
+        for k in 0..rows[r].accounts.len() {
+            let a = rows[r].accounts[k]
+            let bal = a.balance_cents
+            let cat = category_of(expanded, a.account)
+            if cat == 0 { s0 += bal } else if cat == 1 { s1 += bal } else if cat == 2 { s2 += bal } else { s3 += bal }
+            ce += a.contributions_cents
+            cr += a.employer_cents
+            gr += a.growth_cents
+        }
+        c0.push(s0.to_f64())
+        c1.push(s1.to_f64())
+        c2.push(s2.to_f64())
+        c3.push(s3.to_f64())
+        total.push(rows[r].total_balance_cents.to_f64())
+        let cpi = rows[r].inflation_index
+        let re = if cpi > 0.0 { rows[r].total_balance_cents.to_f64() / cpi } else { rows[r].total_balance_cents.to_f64() }
+        real.push(re)
+        contrib_e.push(ce.to_f64())
+        contrib_er.push(cr.to_f64())
+        growth.push(gr.to_f64())
+        withdrawals.push(rows[r].withdrawals_cents.to_f64())
+        shortfall.push(rows[r].shortfall_cents.to_f64())
+        let tt = rows[r].taxes.total_tax_cents
+        taxes_total.push(tt.to_f64())
+        running_sum += tt
+        running_tax += tt.to_f64()
+        taxes_cum.push(running_tax)
+        income_total.push(rows[r].income_cents.to_f64())
+        spending_total.push(rows[r].expenses_cents.to_f64())
+        net_cash.push((rows[r].income_cents - rows[r].expenses_cents - tt).to_f64())
+        taxable.push(rows[r].taxes.taxable_income_cents.to_f64())
+        ord_taxable.push(rows[r].taxes.ordinary_taxable_income_cents.to_f64())
+        agi.push(rows[r].taxes.agi_cents.to_f64())
+        eff_rate.push(rows[r].taxes.effective_rate)
+        marg_rate.push(rows[r].taxes.marginal_rate)
+        aca.push(rows[r].taxes.aca_credit_cents.to_f64())
+        sav_rate.push(rows[r].savings_rate)
+        wd_rate.push(rows[r].withdrawal_rate)
+        st_ret.push(rows[r].stock_return)
+        bd_ret.push(rows[r].bond_return)
+        csh_ret.push(rows[r].cash_return)
+        infl.push(rows[r].inflation)
+        for k in 0..inc_ids.len() { income_comps[k].push(part_cents(rows[r].income_parts, inc_ids[k]).to_f64()) }
+        for k in 0..sp_ids.len() { spending_comps[k].push(part_cents(rows[r].expense_parts, sp_ids[k]).to_f64()) }
+        tax_components[0].push(rows[r].taxes.federal_tax_cents.to_f64())
+        tax_components[1].push(rows[r].taxes.capital_gains_tax_cents.to_f64())
+        tax_components[2].push(rows[r].taxes.niit_cents.to_f64())
+        tax_components[3].push(rows[r].taxes.state_tax_cents.to_f64())
+        tax_components[4].push(rows[r].taxes.payroll_tax_cents.to_f64())
+        tax_components[5].push(rows[r].taxes.penalties_cents.to_f64())
+        tax_components[6].push(rows[r].taxes.oas_clawback_cents.to_f64())
+    }
+
+    // Real CAGR from the first row's real balance (0 in the first row and when undefined).
+    let cagr: Vec<f64> = Vec.with_capacity(n)
+    let r0 = real[0]
+    for r in 0..n {
+        if r == 0 || r0 <= 0.0 || real[r] <= 0.0 {
+            cagr.push(0.0)
+        } else {
+            let ratio = real[r] / r0
+            cagr.push(std.f64.pow(ratio, 1.0 / r.to_f64()) - 1.0)
+        }
+    }
+
+    // Assemble grouped series (all-zero components omitted).
+    cd.net_worth_by_account = acct_series
+    cd.net_worth_by_category.push(mk_series("cat:cash", "Cash", c0, 0))
+    cd.net_worth_by_category.push(mk_series("cat:taxable", "Taxable", c1, 1))
+    cd.net_worth_by_category.push(mk_series("cat:tax_deferred", "Tax-deferred", c2, 2))
+    cd.net_worth_by_category.push(mk_series("cat:tax_free", "Tax-free", c3, 3))
+    cd.net_worth_total = mk_series("net_worth", "Total net worth", total, 0)
+    cd.net_worth_real = mk_series("net_worth_real", "Total net worth (today's dollars)", real, 0)
+    for k in 0..inc_ids.len() {
+        if any_nonzero(income_comps[k]) {
+            let id = "income:"
+            id.push(inc_ids[k])
+            cd.income_components.push(mk_series(id, inc_labels[k], income_comps[k].clone(), (k % 6).to_u8()))
+        }
+    }
+    for k in 0..sp_ids.len() {
+        if any_nonzero(spending_comps[k]) {
+            let id = "spending:"
+            id.push(sp_ids[k])
+            cd.spending_components.push(mk_series(id, sp_labels[k], spending_comps[k].clone(), (k % 6).to_u8()))
+        }
+    }
+    for k in 0..tx_ids.len() {
+        if any_nonzero(tax_components[k]) {
+            let id = "tax:"
+            id.push(tx_ids[k])
+            cd.tax_components.push(mk_series(id, tx_labels[k], tax_components[k].clone(), (k % 6).to_u8()))
+        }
+    }
+    cd.income_total = mk_series("income_total", "Total income", income_total, 0)
+    cd.spending_total = mk_series("spending_total", "Total expenses", spending_total, 0)
+    cd.contributions_employee = mk_series("contributions_employee", "Employee contributions", contrib_e, 0)
+    cd.contributions_employer = mk_series("contributions_employer", "Employer contributions", contrib_er, 1)
+    cd.growth = mk_series("growth", "Investment growth", growth, 2)
+    cd.withdrawals = mk_series("withdrawals", "Withdrawals", withdrawals, 3)
+    cd.taxes_total = mk_series("taxes_total", "Total tax", taxes_total, 0)
+    cd.shortfall = mk_series("shortfall", "Spending shortfall", shortfall, 5)
+    cd.net_cash_flow = mk_series("net_cash_flow", "Net cash flow (income - expenses - tax)", net_cash, 0)
+    cd.taxes_cumulative = mk_series("taxes_cumulative", "Cumulative tax", taxes_cum, 0)
+    cd.taxable_income = mk_series("taxable_income", "Taxable income", taxable, 0)
+    cd.ordinary_taxable_income = mk_series("ordinary_taxable_income", "Ordinary taxable income", ord_taxable, 0)
+    cd.agi = mk_series("agi", "AGI / net income", agi, 0)
+    cd.effective_rate = mk_series("effective_rate", "Effective tax rate", eff_rate, 0)
+    cd.marginal_rate = mk_series("marginal_rate", "Marginal tax rate", marg_rate, 0)
+    cd.aca_credit = mk_series("aca_credit", "ACA premium tax credit", aca, 0)
+    cd.savings_rate = mk_series("savings_rate", "Savings rate", sav_rate, 0)
+    cd.withdrawal_rate = mk_series("withdrawal_rate", "Withdrawal rate", wd_rate, 0)
+    cd.stock_return = mk_series("stock_return", "Stock return", st_ret, 0)
+    cd.bond_return = mk_series("bond_return", "Bond return", bd_ret, 1)
+    cd.cash_return = mk_series("cash_return", "Cash return", csh_ret, 2)
+    cd.inflation = mk_series("inflation", "Inflation", infl, 3)
+    cd.real_cagr = mk_series("real_cagr", "Real CAGR of total portfolio", cagr, 0)
+    cd
+}

@@ -59,6 +59,68 @@ struct Ytd {
     roth_conversion: i64 = 0,
     /// US: Medicare premiums charged this year (FR-104, Plan.include_medicare).
     medicare: i64 = 0,
+    /// Chart breakdown accumulators: salary alone, income-stream amounts by IncomeKind index
+    /// (see income_kind_index), expense entities, debt payments, discretionary leftover spent.
+    salary: i64 = 0,
+    income_kinds: [i64; 8] = [0, 0, 0, 0, 0, 0, 0, 0],
+    expense_entities: i64 = 0,
+    debt_payments: i64 = 0,
+    leftover_spent: i64 = 0,
+}
+
+/// Index of an IncomeKind in the per-year income breakdown array.
+fn income_kind_index(kind: planner.core.IncomeKind) -> u64 {
+    match kind {
+        .Wage => 0,
+        .SocialSecurity => 1,
+        .Pension => 2,
+        .Annuity => 3,
+        .TaxFree => 4,
+        .OtherIncome => 5,
+        .Rental => 6,
+        .SelfEmployment => 7,
+    }
+}
+
+/// (id, label) of an IncomeKind bucket for the per-year income breakdown.
+fn income_kind_part(idx: u64) -> (str, str) {
+    match idx {
+        0 => ("wage", "Wages"),
+        1 => ("social_security", "Social Security"),
+        2 => ("pension", "Pension"),
+        3 => ("annuity", "Annuity"),
+        4 => ("tax_free", "Tax-free income"),
+        5 => ("other", "Other income"),
+        6 => ("rental", "Rental income"),
+        _ => ("self_employment", "Self-employment"),
+    }
+}
+
+/// Income breakdown of the year from the YTD accumulators (parts with cents > 0 only).
+/// Sums to ytd.income_total (salary + streams + Social Security + CPP + OAS).
+fn income_parts_of(ytd: Ytd) -> Vec<planner.core.AmountPart> {
+    let out: Vec<planner.core.AmountPart> = Vec.with_capacity(8)
+    if ytd.salary > 0 { out.push(planner.core.AmountPart { id: "salary", label: "Salary", cents: ytd.salary }) }
+    for k in 0..8u64 {
+        if ytd.income_kinds[k] > 0 {
+            let (id, label) = income_kind_part(k)
+            out.push(planner.core.AmountPart { id: id.clone(), label: label.clone(), cents: ytd.income_kinds[k] })
+        }
+    }
+    if ytd.cpp > 0 { out.push(planner.core.AmountPart { id: "cpp", label: "CPP", cents: ytd.cpp }) }
+    if ytd.oas > 0 { out.push(planner.core.AmountPart { id: "oas", label: "OAS", cents: ytd.oas }) }
+    out
+}
+
+/// Expense breakdown of the year (parts with cents > 0 only); sums to ytd.expenses.
+fn expense_parts_of(ytd: Ytd) -> Vec<planner.core.AmountPart> {
+    let out: Vec<planner.core.AmountPart> = Vec.with_capacity(5)
+    if ytd.spending_target > 0 { out.push(planner.core.AmountPart { id: "spending", label: "Retirement spending", cents: ytd.spending_target }) }
+    if ytd.expense_entities > 0 { out.push(planner.core.AmountPart { id: "expenses", label: "Other expenses", cents: ytd.expense_entities }) }
+    if ytd.debt_payments > 0 { out.push(planner.core.AmountPart { id: "debt", label: "Debt payments", cents: ytd.debt_payments }) }
+    if ytd.medicare > 0 { out.push(planner.core.AmountPart { id: "medicare", label: "Medicare premiums", cents: ytd.medicare }) }
+    if ytd.leftover_spent > 0 { out.push(planner.core.AmountPart { id: "leftover_spent", label: "Discretionary spending", cents: ytd.leftover_spent }) }
+    out
 }
 
 /// Resolved timeline of the plan in absolute months (year * 12 + month - 1).
@@ -1008,7 +1070,10 @@ fn apply_leftover(mut st: Sim, plan: planner.core.Plan, amount: i64) {
                 st.slot_ytd[slot].contributions += amount
             }
         }
-        .Spend => { st.ytd.expenses += amount }
+        .Spend => {
+            st.ytd.expenses += amount
+            st.ytd.leftover_spent += amount
+        }
     }
 }
 
@@ -1254,6 +1319,7 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, 
         marginal_rate: res.marg,
         ss_taxable_cents: res.ss_taxable,
         withholding_cents: res.withholding,
+        ordinary_taxable_income_cents: res.ordinary_taxable,
         oas_clawback_cents: res.oas_clawback,
         aca_credit_cents: res.aca_credit,
     }
@@ -1272,6 +1338,8 @@ fn settle_and_capture(mut st: Sim, plan: planner.core.Plan, year: i32, age: u8, 
         shortfall_cents: st.ytd.shortfall,
         spending_target_cents: st.ytd.spending_target,
         savings_rate: savings_rate,
+        income_parts: income_parts_of(st.ytd),
+        expense_parts: expense_parts_of(st.ytd),
         limit_breaches: contribution_limit_breaches(st, plan, year),
         medicare_premium_cents: st.ytd.medicare,
         roth_conversion_cents: st.ytd.roth_conversion,
@@ -1379,6 +1447,7 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
         cash += sal
         st.ytd.wages += sal
         st.ytd.income_total += sal
+        st.ytd.salary += sal
     }
     for i in 0..plan.incomes.len() {
         if plan.incomes[i].disabled { continue }
@@ -1393,6 +1462,7 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
         st.ytd.income_total += amt
         st.incomes_ytd[i] += amt
         let kind = plan.incomes[i].kind
+        st.ytd.income_kinds[income_kind_index(kind)] += amt
         if kind == planner.core.IncomeKind.Wage {
             st.ytd.wages += amt
         } else if kind == planner.core.IncomeKind.SocialSecurity {
@@ -1456,6 +1526,7 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
             cash += amt
             st.ytd.income_total += amt
             st.ytd.social_security += amt
+            st.ytd.income_kinds[1] += amt
         }
     }
 
@@ -1479,6 +1550,7 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
     st.ytd.expenses += out + starget + medicare_m
     st.ytd.spending_target += starget
     st.ytd.medicare += medicare_m
+    st.ytd.expense_entities += out
 
     // 7. Debts: monthly accrual then payment (M0: interest capitalised for both interest types).
     for i in 0..plan.debts.len() {
@@ -1492,6 +1564,7 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
         st.debt_bal[i] = nb - pay
         cash -= pay
         st.ytd.expenses += pay
+        st.ytd.debt_payments += pay
     }
 
     // 8. Surplus (repay carried shortfall, contribute, leftover) or deficit (withdraw).

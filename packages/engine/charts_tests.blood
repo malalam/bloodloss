@@ -1,0 +1,226 @@
+/// Tests for the chart-series module (planner.engine.chart_data) and the per-row
+/// income/expense breakdowns it reads.
+namespace planner.engine_chart_tests
+
+fn zero_market() -> planner.core.MarketAssumptions {
+    planner.core.MarketAssumptions { stock_return: 0.0, stock_yield: 0.0, bond_return: 0.0, bond_yield: 0.0, cash_return: 0.0, inflation: 0.0 }
+}
+
+fn sum_at(list: Vec<planner.core.Series>, r: u64) -> f64 {
+    let s: f64 = 0.0
+    for i in 0..list.len() { s += list[i].values[r] }
+    s
+}
+
+fn has_series(list: Vec<planner.core.Series>, id: str) -> bool {
+    for i in 0..list.len() { if list[i].id == id { return true } }
+    false
+}
+
+fn series_at(list: Vec<planner.core.Series>, id: str, r: u64) -> f64 {
+    for i in 0..list.len() { if list[i].id == id { return list[i].values[r] } }
+    0.0
+}
+
+fn near_f(a: f64, b: f64) -> bool { std.f64.abs(a - b) <= 0.01 }
+
+fn mixed_plan() -> planner.core.Plan {
+    planner.core.Plan {
+        start_year: 2026, start_month: 7,
+        members: [planner.core.Member { birth_year: 1968, birth_month: 4, retirement_age: 64, life_expectancy: 78, salary_cents: 11_000_000 }],
+        accounts: [
+            planner.core.Account { id: "k", name: "401(k)", kind: .Traditional401k, balance_cents: 9_000_000, percent_bonds: 30.0 },
+            planner.core.Account { id: "r", name: "Roth IRA", kind: .RothIra, balance_cents: 2_000_000, contribution_basis_cents: .Some(1_500_000), percent_bonds: 10.0 },
+            planner.core.Account { id: "b", name: "Brokerage", kind: .TaxableBrokerage, balance_cents: 3_000_000, cost_basis_cents: .Some(2_000_000), percent_bonds: 20.0 },
+            planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 1_000_000 },
+            planner.core.Account { id: "h", name: "HSA", kind: .Hsa, balance_cents: 500_000, percent_bonds: 0.0 },
+        ],
+        incomes: [
+            planner.core.IncomeStream { id: "ss", name: "Social Security", kind: .SocialSecurity, amount_cents: 2_600_000, frequency: .Yearly, start: .Age { age: 67 } },
+            planner.core.IncomeStream { id: "pen", name: "Pension", kind: .Pension, amount_cents: 1_200_000, frequency: .Monthly, start: .Retirement, inflation_adjusted: false },
+        ],
+        expenses: [planner.core.Expense { id: "e", name: "Living", amount_cents: 5_400_000, frequency: .Yearly }],
+        contribution_rules: [planner.core.ContributionRule {
+            id: "rk", account_id: "k", rank: 1, amount: .DollarAmount { cents: 1_500_000 },
+            employer: .Some(planner.core.EmployerFormula { flat_salary_percent: 0.0, match_tiers: [planner.core.MatchTier { rate: 1.0, up_to_salary_percent: 4.0 }] }),
+        }],
+        spending: planner.core.SpendingSettings { mode: .WithdrawalRate, withdrawal_rate: 0.045 },
+        market: planner.core.MarketAssumptions { stock_return: 0.07, stock_yield: 0.015, bond_return: 0.04, bond_yield: 0.035, cash_return: 0.03, inflation: 0.025 },
+    }
+}
+
+// A mixed US plan with salary, employer match, streams, retirement spending and returns:
+// every chart series has one value per row, and the parts add up to the row totals.
+test "chart data series align and reconcile with rows" {
+    let plan = mixed_plan()
+    let proj = planner.engine.project_fixed(plan)
+    let cd = planner.engine.chart_data(plan, proj)
+    let rows = proj.rows
+    let n = rows.len()
+    assert n > 20
+    assert cd.years.len() == n && cd.ages.len() == n
+    for r in 0..n {
+        assert cd.years[r] == rows[r].year && cd.ages[r] == rows[r].age
+        // per-account series sum to the row total; categories too; total equals the row.
+        assert near_f(sum_at(cd.net_worth_by_account, r), rows[r].total_balance_cents.to_f64())
+        assert near_f(sum_at(cd.net_worth_by_category, r), rows[r].total_balance_cents.to_f64())
+        assert near_f(cd.net_worth_total.values[r], rows[r].total_balance_cents.to_f64())
+        assert near_f(cd.net_worth_real.values[r], rows[r].total_balance_cents.to_f64() / rows[r].inflation_index)
+        // cash flow
+        assert near_f(sum_at(cd.income_components, r), rows[r].income_cents.to_f64())
+        assert near_f(cd.income_total.values[r], rows[r].income_cents.to_f64())
+        assert near_f(sum_at(cd.spending_components, r), rows[r].expenses_cents.to_f64())
+        assert near_f(cd.spending_total.values[r], rows[r].expenses_cents.to_f64())
+        assert near_f(cd.taxes_total.values[r], rows[r].taxes.total_tax_cents.to_f64())
+        assert near_f(sum_at(cd.tax_components, r), rows[r].taxes.total_tax_cents.to_f64())
+        assert near_f(cd.net_cash_flow.values[r], (rows[r].income_cents - rows[r].expenses_cents - rows[r].taxes.total_tax_cents).to_f64())
+        assert near_f(cd.withdrawals.values[r], rows[r].withdrawals_cents.to_f64())
+        assert near_f(cd.shortfall.values[r], rows[r].shortfall_cents.to_f64())
+        // tax detail mirrors the rows
+        assert near_f(cd.taxable_income.values[r], rows[r].taxes.taxable_income_cents.to_f64())
+        assert near_f(cd.ordinary_taxable_income.values[r], rows[r].taxes.ordinary_taxable_income_cents.to_f64())
+        assert near_f(cd.agi.values[r], rows[r].taxes.agi_cents.to_f64())
+        assert cd.effective_rate.values[r] == rows[r].taxes.effective_rate
+        assert cd.marginal_rate.values[r] == rows[r].taxes.marginal_rate
+        assert cd.savings_rate.values[r] == rows[r].savings_rate
+        assert cd.withdrawal_rate.values[r] == rows[r].withdrawal_rate
+        assert cd.stock_return.values[r] == rows[r].stock_return
+        assert cd.inflation.values[r] == rows[r].inflation
+        // row-level breakdowns: parts add up to the row totals; employee + employer sum too.
+        let ip: i64 = 0
+        for k in 0..rows[r].income_parts.len() { ip += rows[r].income_parts[k].cents }
+        assert ip == rows[r].income_cents
+        let ep: i64 = 0
+        for k in 0..rows[r].expense_parts.len() { ep += rows[r].expense_parts[k].cents }
+        assert ep == rows[r].expenses_cents
+        // employee + employer contributions mirror the per-account row fields
+        let ce: i64 = 0
+        let cr: i64 = 0
+        for k in 0..rows[r].accounts.len() {
+            ce += rows[r].accounts[k].contributions_cents
+            cr += rows[r].accounts[k].employer_cents
+        }
+        assert near_f(cd.contributions_employee.values[r], ce.to_f64())
+        assert near_f(cd.contributions_employer.values[r], cr.to_f64())
+    }
+    // canonical component ids present for this plan
+    assert has_series(cd.income_components, "income:salary")
+    assert has_series(cd.income_components, "income:pension")
+    assert has_series(cd.income_components, "income:social_security")
+    assert has_series(cd.spending_components, "spending:spending")
+    assert has_series(cd.spending_components, "spending:expenses")
+    assert has_series(cd.tax_components, "tax:federal")
+    assert has_series(cd.tax_components, "tax:payroll")
+    assert has_series(cd.net_worth_by_account, "acct:k")
+    assert has_series(cd.net_worth_by_account, "acct:s")
+    assert has_series(cd.net_worth_by_category, "cat:tax_deferred")
+    assert has_series(cd.net_worth_by_category, "cat:tax_free")
+    assert has_series(cd.net_worth_by_category, "cat:taxable")
+    assert has_series(cd.net_worth_by_category, "cat:cash")
+    // cumulative tax ends at the lifetime total; real CAGR starts at 0 and turns positive.
+    let last = n - 1
+    let tot: f64 = cd.taxes_total.values[last] + 0.0
+    assert tot >= 0.0
+    assert cd.taxes_cumulative.values[last] >= tot - 0.01
+    assert cd.real_cagr.values[0] == 0.0
+    assert cd.real_cagr.values[3] > 0.0
+    // every series in every group has one value per row
+    for i in 0..cd.net_worth_by_account.len() { assert cd.net_worth_by_account[i].values.len() == n }
+    for i in 0..cd.net_worth_by_category.len() { assert cd.net_worth_by_category[i].values.len() == n }
+    for i in 0..cd.income_components.len() { assert cd.income_components[i].values.len() == n }
+    for i in 0..cd.spending_components.len() { assert cd.spending_components[i].values.len() == n }
+    for i in 0..cd.tax_components.len() { assert cd.tax_components[i].values.len() == n }
+    assert cd.net_worth_total.values.len() == n
+    assert cd.taxes_cumulative.values.len() == n
+    assert cd.ordinary_taxable_income.values.len() == n
+    assert cd.real_cagr.values.len() == n
+}
+
+// Empty projection: all series empty.
+test "chart data on an empty projection" {
+    let cd = planner.engine.chart_data(mixed_plan(), planner.core.Projection {})
+    assert cd.years.len() == 0 && cd.ages.len() == 0
+    assert cd.net_worth_by_account.len() == 0
+    assert cd.net_worth_total.values.len() == 0
+}
+
+// Canada: CPP/OAS show up as income components; RRSP is tax-deferred and TFSA tax-free.
+// Born 1959-01 (age 67 in 2026), lives to 69 -> 2026, 2027; RRSP 100,000, TFSA 50,000,
+// pension 20,000 fixed, CPP 18,091.80 at 65 + OAS 9,150 at 65, spending 10,000/yr, zero returns.
+test "chart data canada components and categories" {
+    let plan = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1959, birth_month: 1, retirement_age: 65, life_expectancy: 69, province: .Ontario, cpp_amount_at_65_cents: 1_809_180, cpp_start_age: 65, oas_amount_at_65_cents: 915_000, oas_start_age: 65 }],
+        accounts: [
+            planner.core.Account { id: "rrsp", name: "RRSP", kind: .Rrsp, balance_cents: 10_000_000 },
+            planner.core.Account { id: "tfsa", name: "TFSA", kind: .Tfsa, balance_cents: 5_000_000 },
+        ],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 2_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 1_000_000 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let cd = planner.engine.chart_data(plan, proj)
+    let rows = proj.rows
+    assert rows.len() == 2
+    assert has_series(cd.income_components, "income:cpp")
+    assert has_series(cd.income_components, "income:oas")
+    assert has_series(cd.income_components, "income:other")
+    for r in 0..2u64 {
+        assert near_f(sum_at(cd.income_components, r), rows[r].income_cents.to_f64())
+        assert near_f(series_at(cd.income_components, "income:cpp", r), rows[r].cpp_cents.to_f64())
+        assert near_f(series_at(cd.income_components, "income:oas", r), rows[r].oas_cents.to_f64())
+        assert near_f(sum_at(cd.net_worth_by_category, r), rows[r].total_balance_cents.to_f64())
+        assert near_f(sum_at(cd.tax_components, r), rows[r].taxes.total_tax_cents.to_f64())
+        assert near_f(cd.spending_total.values[r], rows[r].expenses_cents.to_f64())
+    }
+    // RRSP -> tax-deferred, TFSA -> tax-free; the year's surplus was saved into the auto
+    // Extra savings bucket, which is the Cash category.
+    assert series_at(cd.net_worth_by_category, "cat:tax_deferred", 0) == 10_000_000.0
+    assert series_at(cd.net_worth_by_category, "cat:tax_free", 0) == 5_000_000.0
+    assert series_at(cd.net_worth_by_category, "cat:cash", 0) == series_at(cd.net_worth_by_account, "acct:extra_savings", 0)
+    assert series_at(cd.net_worth_by_category, "cat:cash", 0) + 15_000_000.0 == rows[0].total_balance_cents.to_f64()
+    assert series_at(cd.net_worth_by_account, "acct:rrsp", 0) == 10_000_000.0
+    assert series_at(cd.net_worth_by_account, "acct:tfsa", 0) == 5_000_000.0
+}
+
+// Generated Roth employer sub-account appears as its own net-worth series next to the plan
+// account; an unused Extra savings bucket shows up only when it received money.
+test "chart data account series include sub-account and extra savings bucket" {
+    let roth_plan = planner.core.Plan {
+        start_year: 2026, start_month: 12,
+        members: [planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: 37, salary_cents: 12_000_000 }],
+        accounts: [planner.core.Account { id: "rk", name: "Roth 401(k)", kind: .Roth401k }],
+        contribution_rules: [planner.core.ContributionRule {
+            id: "r", account_id: "rk", rank: 1, amount: .DollarAmount { cents: 1_200_000 },
+            employer: .Some(planner.core.EmployerFormula { flat_salary_percent: 1.0 }),
+        }],
+        leftover: .Spend,
+        market: zero_market(),
+    }
+    let rp = planner.engine.project_fixed(roth_plan)
+    let cd = planner.engine.chart_data(roth_plan, rp)
+    assert cd.net_worth_by_account.len() == 2
+    assert has_series(cd.net_worth_by_account, "acct:rk")
+    assert has_series(cd.net_worth_by_account, "acct:rk~employer")
+    assert series_at(cd.net_worth_by_account, "acct:rk", 0) == 100_000.0
+    assert series_at(cd.net_worth_by_account, "acct:rk~employer", 0) == 10_000.0
+    assert near_f(sum_at(cd.net_worth_by_account, 0), 110_000.0)
+    assert near_f(sum_at(cd.net_worth_by_category, 0), 110_000.0)
+
+    // Dec 2026, no accounts, tax-free income 100,000, leftover Save -> auto Extra savings bucket.
+    let extra_plan = planner.core.Plan {
+        start_year: 2026, start_month: 12,
+        members: [planner.core.Member { birth_year: 1990, birth_month: 1, retirement_age: 65, life_expectancy: 37 }],
+        incomes: [planner.core.IncomeStream { id: "gift", name: "Gift", kind: .TaxFree, amount_cents: 1_200_000, frequency: .Yearly, start: .Start }],
+        leftover: .Save,
+        market: zero_market(),
+    }
+    let ep = planner.engine.project_fixed(extra_plan)
+    let cd2 = planner.engine.chart_data(extra_plan, ep)
+    assert has_series(cd2.net_worth_by_account, "acct:extra_savings")
+    assert series_at(cd2.net_worth_by_account, "acct:extra_savings", 0) == 100_000.0
+    assert series_at(cd2.net_worth_by_category, "cat:cash", 0) == 100_000.0
+    assert has_series(cd2.income_components, "income:tax_free")
+    assert series_at(cd2.income_components, "income:tax_free", 0) == 100_000.0
+}
