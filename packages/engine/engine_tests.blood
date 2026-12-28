@@ -2411,3 +2411,238 @@ test "penalty rate is country dispatched at every call site" {
     assert planner.engine.penalty_rate(ca, .Rrif, 50) == 0.0
     assert planner.engine.penalty_rate(ca, .Tfsa, 40) == 0.0
 }
+
+// =============================================================================================
+// Multi-member household (members[0] primary, members[1] spouse)
+// =============================================================================================
+
+// The primary (born 1961-01, 65 at the 2026 start) is retired at the start; the spouse (born
+// 1966-01, 60) earns 6,000,000/yr until their own retirement_age 63 (2029-01) and keeps
+// contributing 600,000/yr to their own 401(k) after the primary has retired. Both live to 70:
+// the primary's end is 2031-01, the spouse's 2036-01 -> the household runs 2026..2035 (10 rows).
+// 2026 tax (MFJ, filer 65+): wages 6,000,000 - 401(k) deferral 600,000 = 5,400,000; minus
+// standard deduction 3,220,000 + age-65 165,000 = 3,385,000 -> taxable 2,015,000 -> 10% =
+// 201,500 federal; FICA 7.65% x 6,000,000 = 459,000 -> total 660,500, paid from the reserve
+// (no withdrawals). Leftover saved: 6,000,000 - 600,000 - 1,000,000 - 660,500 = 3,739,500.
+test "household spouse keeps working and contributing after primary retires" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [
+            planner.core.Member { name: "Primary", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 70 },
+            planner.core.Member { name: "Spouse", birth_year: 1966, birth_month: 1, retirement_age: 63, life_expectancy: 70, salary_cents: 6_000_000 },
+        ],
+        accounts: [
+            planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 20_000_000, owner: 0 },
+            planner.core.Account { id: "k1", name: "Spouse 401(k)", kind: .Traditional401k, owner: 1 },
+        ],
+        contribution_rules: [planner.core.ContributionRule { id: "r1", account_id: "k1", rank: 1, amount: .DollarAmount { cents: 600_000 } }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 1_000_000 },
+        leftover: .Save,
+        tax: planner.core.TaxSettings { filing_status: .MarriedFilingJointly },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.context.retirement_age == 65
+    assert proj.rows.len() == 10
+    assert proj.rows[9].year == 2035 && proj.rows[9].age == 74   // primary's age past their own life expectancy
+    let r0 = proj.rows[0]
+    assert r0.income_cents == 6_000_000
+    assert r0.taxes.federal_tax_cents == 201_500
+    assert r0.taxes.payroll_tax_cents == 459_000
+    assert r0.taxes.total_tax_cents == 660_500
+    assert r0.withdrawals_cents == 0
+    assert r0.accounts[1].contributions_cents == 600_000
+    // income breakdown: spouse salary only (the primary is already retired)
+    let spouse_part = 0
+    let primary_salary = 0
+    for k in 0..r0.income_parts.len() {
+        if r0.income_parts[k].id == "salary_spouse" { spouse_part = r0.income_parts[k].cents }
+        if r0.income_parts[k].id == "salary" { primary_salary = r0.income_parts[k].cents }
+    }
+    assert spouse_part == 6_000_000 && primary_salary == 0
+    // 2028: spouse 62 -> still working and contributing; 2029: spouse 63 -> retired -> stops.
+    assert proj.rows[2].income_cents == 6_000_000
+    assert proj.rows[2].accounts[1].contributions_cents == 600_000
+    assert proj.rows[2].accounts[1].balance_cents == 1_800_000
+    assert proj.rows[3].year == 2029 && proj.rows[3].income_cents == 0
+    assert proj.rows[3].accounts[1].contributions_cents == 0
+    assert proj.rows[3].taxes.total_tax_cents == 0
+    // Leftover saved after the 2026 tax: 6,000,000 - 600,000 - 1,000,000 - 660,500 = 3,739,500.
+    assert r0.accounts[0].balance_cents == 20_000_000 + 3_739_500
+    // Chart components include the spouse salary bucket.
+    let cd = planner.engine.chart_data(plan, proj)
+    assert cd.income_components.len() >= 1
+    let found = false
+    for k in 0..cd.income_components.len() {
+        if cd.income_components[k].id == "income:salary_spouse" { found = true }
+    }
+    assert found
+}
+
+// spouse_65_plus: both members 65+ in 2026 (MFJ): standard deduction 3,220,000 + 2 x 165,000
+// = 3,550,000 -> taxable 5,000,000 - 3,550,000 = 1,450,000 -> federal 145,000.
+// Same plan with a 50-year-old spouse: deduction 3,385,000 -> taxable 1,615,000 -> 161,500.
+test "spouse 65 plus standard deduction" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [
+            planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 66 },
+            planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 66 },
+        ],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 5_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        tax: planner.core.TaxSettings { filing_status: .MarriedFilingJointly },
+        market: zero_market(),
+    }
+    let both = planner.engine.project_fixed(plan)
+    assert both.rows[0].taxes.federal_tax_cents == 145_000
+    let one = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [
+            planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 66 },
+            planner.core.Member { birth_year: 1976, birth_month: 1, retirement_age: 65, life_expectancy: 66 },
+        ],
+        incomes: [planner.core.IncomeStream { id: "p", name: "Pension", kind: .OtherIncome, amount_cents: 5_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        tax: planner.core.TaxSettings { filing_status: .MarriedFilingJointly },
+        market: zero_market(),
+    }
+    let mixed = planner.engine.project_fixed(one)
+    assert mixed.rows[0].taxes.federal_tax_cents == 161_500
+}
+
+// RMD ages follow each ACCOUNT's owner: the spouse (born 1950-01, 76 in 2026) owes an RMD on
+// their own traditional IRA (1,000,000 / divisor(76)); the primary (born 1960, 66) does not
+// (rmd_start_age(1960) = 75). RMD ~ 42,194 is below the standard deduction -> tax 0, so the
+// other account is untouched. Swapped ages reverse which account pays.
+test "rmd age follows the account owner" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [
+            planner.core.Member { birth_year: 1960, birth_month: 1, retirement_age: 65, life_expectancy: 67 },
+            planner.core.Member { birth_year: 1950, birth_month: 1, retirement_age: 65, life_expectancy: 77 },
+        ],
+        accounts: [
+            planner.core.Account { id: "a", name: "Primary IRA", kind: .TraditionalIra, balance_cents: 1_000_000, owner: 0 },
+            planner.core.Account { id: "b", name: "Spouse IRA", kind: .TraditionalIra, balance_cents: 1_000_000, owner: 1 },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let rmd = planner.us.rmd_cents(1_000_000, 76)
+    assert rmd > 0
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 1
+    assert proj.rows[0].accounts[0].withdrawals_cents == 0
+    assert proj.rows[0].accounts[1].withdrawals_cents == rmd
+    assert proj.rows[0].taxes.total_tax_cents == 0
+    let swapped = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [
+            planner.core.Member { birth_year: 1950, birth_month: 1, retirement_age: 65, life_expectancy: 77 },
+            planner.core.Member { birth_year: 1960, birth_month: 1, retirement_age: 65, life_expectancy: 67 },
+        ],
+        accounts: [
+            planner.core.Account { id: "a", name: "Primary IRA", kind: .TraditionalIra, balance_cents: 1_000_000, owner: 0 },
+            planner.core.Account { id: "b", name: "Spouse IRA", kind: .TraditionalIra, balance_cents: 1_000_000, owner: 1 },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let ps = planner.engine.project_fixed(swapped)
+    assert ps.rows[0].accounts[0].withdrawals_cents == rmd
+    assert ps.rows[0].accounts[1].withdrawals_cents == 0
+}
+
+// Canada: both members receive their own CPP (18,091.80 at 65) and OAS (9,150 at 65) ->
+// cpp_cents 3,618,360, oas_cents 1,830,000, income 5,448,360.
+test "canada cpp and oas for both members" {
+    let plan = planner.core.Plan {
+        country: .Ca, start_year: 2026, start_month: 1,
+        members: [
+            planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 66, province: .Ontario, cpp_amount_at_65_cents: 1_809_180, cpp_start_age: 65, oas_amount_at_65_cents: 915_000, oas_start_age: 65 },
+            planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 66, province: .Ontario, cpp_amount_at_65_cents: 1_809_180, cpp_start_age: 65, oas_amount_at_65_cents: 915_000, oas_start_age: 65 },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let r = proj.rows[0]
+    assert r.cpp_cents == 2 * 1_809_180
+    assert r.oas_cents == 2 * 915_000
+    assert r.income_cents == 2 * 1_809_180 + 2 * 915_000
+}
+
+// A member's Social Security stops at that member's life expectancy: the spouse (born
+// 1961-01, life 68 -> 2029-01) gets their own 2,080,000/yr benefit (PIA 24,000 claimed at
+// 65) in 2026-2028; the primary lives to 72 -> the household runs to 2033-01 (7 rows) and the
+// spouse's benefit is 0 from 2029 on.
+test "spouse benefit stops at their life expectancy" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [
+            planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 72 },
+            planner.core.Member { birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 68, ss_amount_at_fra_cents: 2_400_000, ss_claim_age: 65, ss_benefit_kind: .RetiredWorker },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 7
+    assert proj.rows[0].income_cents == 2_080_000
+    assert proj.rows[2].year == 2028 && proj.rows[2].income_cents == 2_080_000
+    assert proj.rows[3].year == 2029 && proj.rows[3].income_cents == 0
+    assert proj.rows[6].year == 2032 && proj.rows[6].income_cents == 0
+}
+
+// Inheritance / windfall: a one-time tax-free stream (50,000,000 in June 2027) flows as a lump
+// sum in income_cents that year, is not taxed, and lands in savings (leftover Save).
+//   Born 1966-01 (age 60 in 2026), lives to 62 -> rows 2026 and 2027. Savings 10,000,000.
+test "one time inheritance lands untaxed in savings" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [planner.core.Member { birth_year: 1966, birth_month: 1, retirement_age: 65, life_expectancy: 62 }],
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }],
+        incomes: [planner.core.IncomeStream { id: "inherit", name: "Inheritance", kind: .TaxFree, amount_cents: 50_000_000, frequency: .OneTime, start: .Date { year: 2027, month: 6 } }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        leftover: .Save,
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 2
+    assert proj.rows[0].income_cents == 0 && proj.rows[0].total_balance_cents == 10_000_000
+    assert proj.rows[1].year == 2027
+    assert proj.rows[1].income_cents == 50_000_000
+    assert proj.rows[1].taxes.total_tax_cents == 0
+    assert proj.rows[1].total_balance_cents == 60_000_000
+    let tf = 0
+    for k in 0..proj.rows[1].income_parts.len() {
+        if proj.rows[1].income_parts[k].id == "tax_free" { tf = proj.rows[1].income_parts[k].cents }
+    }
+    assert tf == 50_000_000
+}
+
+// Supportive income: a recurring OtherIncome stream owned by the spouse (3,000,000/yr from
+// the start) is household ordinary income: 2026 taxable 3,000,000 - 1,610,000 = 1,390,000 ->
+// 124,000 + 12% x 150,000 = 142,000 federal (single, nobody 65+).
+test "supportive other income stream works for the spouse" {
+    let plan = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [
+            planner.core.Member { birth_year: 1980, birth_month: 1, retirement_age: 65, life_expectancy: 47 },
+            planner.core.Member { birth_year: 1980, birth_month: 1, retirement_age: 65, life_expectancy: 47 },
+        ],
+        incomes: [planner.core.IncomeStream { id: "family", name: "Family support", kind: .OtherIncome, amount_cents: 3_000_000, frequency: .Yearly, start: .Start, inflation_adjusted: false, owner: 1 }],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        market: zero_market(),
+    }
+    let proj = planner.engine.project_fixed(plan)
+    let r = proj.rows[0]
+    assert r.income_cents == 3_000_000
+    assert r.taxes.federal_tax_cents == 142_000
+    let other = 0
+    for k in 0..r.income_parts.len() {
+        if r.income_parts[k].id == "other" { other = r.income_parts[k].cents }
+    }
+    assert other == 3_000_000
+}

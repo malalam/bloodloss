@@ -215,3 +215,14 @@ test "validate aca settings" {
     }
     assert planner.core.validate(ok).len() == 0
 }
+
+test "validate at most two members" {
+    let m = planner.core.Member { birth_year: 1980, birth_month: 1, retirement_age: 65, life_expectancy: 90 }
+    let two = planner.core.Plan { members: [m.clone(), m.clone()] }
+    assert planner.core.validate(two).len() == 0
+    let three = planner.core.Plan { members: [m.clone(), m.clone(), m] }
+    let issues = planner.core.validate(three)
+    let msgs = ""
+    for i in issues { msgs.push("${i.message};") }
+    assert msgs.contains("At most two members")
+}

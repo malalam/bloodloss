@@ -62,6 +62,7 @@ struct Ytd {
     /// Chart breakdown accumulators: salary alone, income-stream amounts by IncomeKind index
     /// (see income_kind_index), expense entities, debt payments, discretionary leftover spent.
     salary: i64 = 0,
+    salary_spouse: i64 = 0,
     income_kinds: [i64; 8] = [0, 0, 0, 0, 0, 0, 0, 0],
     expense_entities: i64 = 0,
     debt_payments: i64 = 0,
@@ -101,6 +102,7 @@ fn income_kind_part(idx: u64) -> (str, str) {
 fn income_parts_of(ytd: Ytd) -> Vec<planner.core.AmountPart> {
     let out: Vec<planner.core.AmountPart> = Vec.with_capacity(8)
     if ytd.salary > 0 { out.push(planner.core.AmountPart { id: "salary", label: "Salary", cents: ytd.salary }) }
+    if ytd.salary_spouse > 0 { out.push(planner.core.AmountPart { id: "salary_spouse", label: "Spouse salary", cents: ytd.salary_spouse }) }
     for k in 0..8u64 {
         if ytd.income_kinds[k] > 0 {
             let (id, label) = income_kind_part(k)
@@ -124,6 +126,8 @@ fn expense_parts_of(ytd: Ytd) -> Vec<planner.core.AmountPart> {
 }
 
 /// Resolved timeline of the plan in absolute months (year * 12 + month - 1).
+/// `end_abs` is the HOUSEHOLD end (latest life expectancy of the modelled members);
+/// `primary_end_abs` is the primary member's own life expectancy (TimePoint.LifeExpectancy).
 @derive(Copy, Show)
 struct Timebase {
     start_abs: i64 = 0,
@@ -133,10 +137,11 @@ struct Timebase {
     birth_abs: i64 = 0,
     birth_year: i32 = 0,
     ret_age: u8 = 0,
-    life_exp: u8 = 0,
     start_age: u8 = 0,
     eff_ret_age: u8 = 0,
     has_member: bool = false,
+    primary_end_abs: i64 = 0,
+    has_spouse: bool = false,
 }
 
 /// All mutable state of one projection run.
@@ -211,12 +216,72 @@ fn age_at_abs(tb: Timebase, abs: i64) -> u8 {
     a.to_u8()
 }
 
+/// Number of modelled household members: 0, 1 or 2 (members[0] primary, members[1] spouse;
+/// any further members are ignored — validation rejects them).
+fn members_modelled(plan: planner.core.Plan) -> u64 {
+    if plan.members.len() >= 2 { 2 } else { plan.members.len() }
+}
+
+/// Birth month (absolute) of the spouse (members[1]); 0 when there is no spouse.
+fn spouse_birth_abs(plan: planner.core.Plan) -> i64 {
+    if plan.members.len() < 2 { return 0 }
+    abs_month(plan.members[1].birth_year, plan.members[1].birth_month)
+}
+
+/// Age of household member `m` (0 = primary, 1 = spouse) at an absolute month.
+fn member_age_at_abs(tb: Timebase, plan: planner.core.Plan, m: u64, abs: i64) -> u8 {
+    if m == 0 { return age_at_abs(tb, abs) }
+    if plan.members.len() < 2 { return 0 }
+    let b = spouse_birth_abs(plan)
+    if abs <= b { return 0 }
+    let a = (abs - b) / 12
+    if a > 150 { return 150 }
+    a.to_u8()
+}
+
+/// Absolute month at which member `m` reaches their life expectancy (exclusive end).
+fn member_end_abs(tb: Timebase, plan: planner.core.Plan, m: u64) -> i64 {
+    if m == 0 { return tb.primary_end_abs }
+    if plan.members.len() < 2 { return tb.primary_end_abs }
+    spouse_birth_abs(plan) + plan.members[1].life_expectancy.to_i64() * 12
+}
+
+/// Member `m`'s age attained in a calendar year (year - birth year), clamped to 0..=120.
+fn member_age_year(plan: planner.core.Plan, m: u64, year: i32) -> u8 {
+    if m >= plan.members.len() { return 0 }
+    let diff = year - plan.members[m].birth_year
+    if diff <= 0 { return 0 }
+    if diff > 120 { return 120 }
+    diff.to_u8()
+}
+
+/// Member `m`'s birth year (plan start year when the member does not exist).
+fn member_birth_year(plan: planner.core.Plan, m: u64) -> i32 {
+    if m < plan.members.len() { plan.members[m].birth_year } else { plan.start_year }
+}
+
+/// Owner member (0 primary, 1 spouse) of an account slot: a slot owned by 1 when the plan has
+/// a spouse; everything else (owner 0, unknown owners, the auto Extra savings bucket and
+/// generated employer sub-accounts) belongs to the primary.
+fn account_owner(plan: planner.core.Plan, slot: u64) -> u64 {
+    if slot < plan.accounts.len() && plan.accounts[slot].owner == 1 && plan.members.len() >= 2 { 1 } else { 0 }
+}
+
+/// True when member `m` is still working at `abs`: the primary until the household retires
+/// (st.retired: strategy retirement), a spouse until their own retirement_age and while alive.
+fn member_working(st: Sim, plan: planner.core.Plan, m: u64, abs: i64) -> bool {
+    let tb = st.tb
+    if m == 0 { return !st.retired && abs < tb.primary_end_abs }
+    if plan.members.len() < 2 { return false }
+    member_age_at_abs(tb, plan, 1, abs) < plan.members[1].retirement_age && abs < member_end_abs(tb, plan, 1)
+}
+
 /// Resolve a plan TimePoint to an absolute month using the primary member's timeline.
 fn resolve_tp(tb: Timebase, tp: planner.core.TimePoint) -> i64 {
     match tp {
         .Start => tb.start_abs,
         .Retirement => tb.retire_abs,
-        .LifeExpectancy => tb.end_abs,
+        .LifeExpectancy => tb.primary_end_abs,
         .Date { year, month } => abs_month(year, month),
         .Age { age } => tb.birth_abs + age.to_i64() * 12,
     }
@@ -255,15 +320,18 @@ fn total_balance(st: Sim, plan: planner.core.Plan) -> i64 {
     t
 }
 
-/// The primary member's nominal salary for calendar month `month` of `year`: the annual salary
-/// (today's dollars, inflated by the year's CPI factor and grown at the real salary growth rate
-/// from the plan's start year) prorated across the year's months with `monthly_slice`.
-/// 0 when retired, without salary or without a member.
-fn monthly_salary(st: Sim, plan: planner.core.Plan, year: i32, month: u8) -> i64 {
-    if st.retired || plan.members.len() == 0 { return 0 }
-    let annual_today = plan.members[0].salary_cents
+/// Member `m`'s nominal salary for calendar month `month` of `year`: the annual salary
+/// (today's dollars, inflated by the year's CPI factor and grown at the real salary growth
+/// rate from the plan's start year) prorated across the year's months with `monthly_slice`.
+/// 0 when that member is not working (primary: after the strategy retirement; spouse: from
+/// their own retirement_age or death), without salary or without such a member.
+fn monthly_salary_member(st: Sim, plan: planner.core.Plan, m: u64, year: i32, month: u8) -> i64 {
+    if m >= plan.members.len() { return 0 }
+    let abs = abs_month(year, month)
+    if !member_working(st, plan, m, abs) { return 0 }
+    let annual_today = plan.members[m].salary_cents
     if annual_today <= 0 { return 0 }
-    let g = plan.members[0].salary_growth_rate
+    let g = plan.members[m].salary_growth_rate
     let real_growth = std.f64.pow(1.0 + g, (year - plan.start_year).to_f64())
     let annual = round_cents(annual_today.to_f64() * st.cpi * real_growth)
     monthly_slice(annual, (month - 1).to_u64())
@@ -287,7 +355,16 @@ fn timebase_of(plan: planner.core.Plan) -> Timebase {
     let birth_abs = abs_month(birth_year, birth_month)
     let start_abs = abs_month(plan.start_year, plan.start_month)
     let retire_abs = birth_abs + ret_age.to_i64() * 12
-    let end_abs = birth_abs + life_exp.to_i64() * 12
+    let primary_end_abs = birth_abs + life_exp.to_i64() * 12
+    // Spouse (members[1]): own birth month, own retirement_age, own life expectancy — derived
+    // from the plan on demand (member_age_at_abs / member_end_abs).
+    let has_spouse = plan.members.len() >= 2
+    // Household horizon: simulate to the latest modelled member's life expectancy.
+    let end_abs = if has_spouse && member_end_abs(Timebase { primary_end_abs: primary_end_abs }, plan, 1) > primary_end_abs {
+        member_end_abs(Timebase { primary_end_abs: primary_end_abs }, plan, 1)
+    } else {
+        primary_end_abs
+    }
     let n_months: u64 = if end_abs > start_abs { (end_abs - start_abs).to_u64() } else { 0 }
     let probe = Timebase { birth_abs: birth_abs, has_member: has_member }
     let start_age = age_at_abs(probe, start_abs)
@@ -300,10 +377,11 @@ fn timebase_of(plan: planner.core.Plan) -> Timebase {
         birth_abs: birth_abs,
         birth_year: birth_year,
         ret_age: ret_age,
-        life_exp: life_exp,
         start_age: start_age,
         eff_ret_age: eff_ret_age,
         has_member: has_member,
+        primary_end_abs: primary_end_abs,
+        has_spouse: has_spouse,
     }
 }
 
@@ -396,10 +474,10 @@ fn build_us_facts(st: Sim, plan: planner.core.Plan, year: i32) -> planner.us.Tax
     planner.us.TaxFacts {
         year: year,
         filing_status: plan.tax.filing_status,
-        // Age-65+ additional standard deduction: the primary member is 65+ in the tax year;
-        // a spouse is not modelled yet (spouse_65_plus stays false).
+        // Age-65+ additional standard deduction: the primary member 65+ in the tax year, and
+        // the spouse too when the plan has one (members[1]) and they are 65+ in the tax year.
         filer_65_plus: primary_age_year(plan, year) >= 65,
-        spouse_65_plus: false,
+        spouse_65_plus: plan.members.len() >= 2 && member_age_year(plan, 1, year) >= 65,
         wages_cents: st.ytd.wages,
         pre_tax_deferrals_cents: st.ytd.pre_tax_deferrals,
         withholding_cents: st.ytd.withholding,
@@ -931,11 +1009,10 @@ fn contribution_limit_for(plan: planner.core.Plan, kind: planner.core.AccountKin
 /// regular outflows and shortfall repayment). Returns the leftover cash, which the caller routes
 /// through the leftover rule. Rules run only while the household is in accumulation.
 fn run_contributions(mut st: Sim, plan: planner.core.Plan, cash: i64, age: u8, year: i32, month: u8) -> i64 {
-    if st.retired { return cash }
     let remaining = cash
     let cpi = st.cpi
     let tax_infl = std.f64.pow(1.0 + plan.market.inflation, (year - rules_year(plan)).to_f64())
-    let salary_m = monthly_salary(st, plan, year, month)
+    let abs_m = abs_month(year, month)
     for k in 0..st.rule_order.len() {
         let ri = st.rule_order[k]
         if plan.contribution_rules[ri].disabled { continue }
@@ -946,11 +1023,21 @@ fn run_contributions(mut st: Sim, plan: planner.core.Plan, cash: i64, age: u8, y
         }
         if slot_i < 0 { continue }
         let s = slot_i.to_u64()
+        // A rule runs while the OWNER of its account is still working: the primary until the
+        // household retires (strategy retirement, as before), a spouse until their own
+        // retirement_age (and while alive). So a working spouse keeps contributing to their
+        // own 401(k)/Roth after the primary has retired.
+        let owner = account_owner(plan, s)
+        if !member_working(st, plan, owner, abs_m) { continue }
         // FR-013: contributions to this account stop once the primary's age reaches the
         // account's contribution end age (employee and employer together).
         if plan.accounts[s].contribution_end_age is .Some(ce) { if age >= ce { continue } }
         let kind = plan.accounts[s].kind
         let tr = kind.tax_treatment()
+        // The owner's salary this month (drives employer flat % and match tiers) and the
+        // owner's age for catch-up contribution limits.
+        let salary_m = monthly_salary_member(st, plan, owner, year, month)
+        let owner_age = if owner == 0 { age } else { member_age_at_abs(st.tb, plan, owner, abs_m) }
 
         // Employee target for this month.
         let desired: i64 = 0
@@ -965,7 +1052,7 @@ fn run_contributions(mut st: Sim, plan: planner.core.Plan, cash: i64, age: u8, y
                     desired = remaining
                 } else {
                     // Shared-limit group (US: 402(g) deferrals, IRA, HSA; CA: RRSP, TFSA, FHSA).
-                    let lim_v = contribution_limit_for(plan, kind, age, year, tax_infl)
+                    let lim_v = contribution_limit_for(plan, kind, owner_age, year, tax_infl)
                     let used: i64 = 0
                     for a in 0..plan.accounts.len() {
                         if plan.accounts[a].disabled { continue }
@@ -975,7 +1062,10 @@ fn run_contributions(mut st: Sim, plan: planner.core.Plan, cash: i64, age: u8, y
                     // approximated by the year-to-date wages annualised from the months elapsed.
                     let lim = if plan.country == planner.core.Country.Ca && grp == 1 {
                         let months_in = (month.to_i64()).to_f64()
-                        let annual_wages = if months_in > 0.0 { st.ytd.wages.to_f64() * 12.0 / months_in } else { 0.0 }
+                        // 18% of the OWNER's year-to-date wages annualised (primary: all wages
+                        // except the spouse salary, so single-member plans are unchanged).
+                        let owner_wages_ytd = if owner == 0 { st.ytd.wages - st.ytd.salary_spouse } else { st.ytd.salary_spouse }
+                        let annual_wages = if months_in > 0.0 { owner_wages_ytd.to_f64() * 12.0 / months_in } else { 0.0 }
                         let cap18 = round_cents(0.18 * annual_wages)
                         imin(lim_v, cap18)
                     } else {
@@ -1014,9 +1104,9 @@ fn run_contributions(mut st: Sim, plan: planner.core.Plan, cash: i64, age: u8, y
             }
         }
 
-        // Employer formula: flat % of salary plus tiered match on the employee contribution,
-        // capped per calendar year; paid only while there is a salary.
-        if !st.retired && salary_m > 0 && plan.contribution_rules[ri].employer is .Some(f) {
+        // Employer formula: flat % of salary (of the account owner) plus tiered match on the
+        // employee contribution, capped per calendar year; paid only while there is a salary.
+        if salary_m > 0 && plan.contribution_rules[ri].employer is .Some(f) {
             let e: i64 = 0
             if f.flat_salary_percent > 0.0 { e += round_cents(salary_m.to_f64() * f.flat_salary_percent / 100.0) }
             if desired > 0 && f.match_tiers.len() > 0 {
@@ -1433,7 +1523,10 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
             if !slot_enabled(plan, i) { continue }
             let bal = st.slots[i].balance
             if bal <= 0 { continue }
-            let minimum = mandatory_minimum(plan, i, bal, age_year, tb.birth_year)
+            // The minimum uses the ACCOUNT OWNER's age: owner 0 = primary (as before), owner 1
+            // = spouse (their own RMD / RRIF-minimum age).
+            let owner = account_owner(plan, i)
+            let minimum = mandatory_minimum(plan, i, bal, member_age_year(plan, owner, year), member_birth_year(plan, owner))
             if minimum > 0 { cash += take(mut st, plan, i, minimum, age) }
         }
     }
@@ -1441,13 +1534,17 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
     // 4. Market returns and yields.
     apply_returns(mut st, plan, rs, !st.retired, age_year)
 
-    // 5. Income: salary while working, then income streams.
-    let sal = monthly_salary(st, plan, year, month)
-    if sal > 0 {
-        cash += sal
-        st.ytd.wages += sal
-        st.ytd.income_total += sal
-        st.ytd.salary += sal
+    // 5. Income: salary while working (each member until their own retirement), then streams.
+    // The primary's salary stops at the strategy retirement; a spouse keeps earning until
+    // their own member.retirement_age (and stops at their life expectancy).
+    for m in 0..members_modelled(plan) {
+        let sal = monthly_salary_member(st, plan, m, year, month)
+        if sal > 0 {
+            cash += sal
+            st.ytd.wages += sal
+            st.ytd.income_total += sal
+            if m == 0 { st.ytd.salary += sal } else { st.ytd.salary_spouse += sal }
+        }
     }
     for i in 0..plan.incomes.len() {
         if plan.incomes[i].disabled { continue }
@@ -1477,50 +1574,61 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
         if wh > 0.0 { st.ytd.withholding += round_cents(amt.to_f64() * wh) }
     }
 
-    // Canada: jurisdiction-calculated retirement benefits (FR-035) — CPP and OAS from the
-    // member's amounts at 65 and claiming ages, 100% taxable, indexed from the plan start
-    // (today's dollars x year CPI factor), paid monthly from the month the member reaches the
-    // claiming age, lifelong. planner.ca applies the early/late adjustments (-0.6%/+0.7% per
-    // month for CPP; +0.6% per month deferral and +10% from 75 for OAS); `age_year` (age
-    // attained in the year) sets the whole calendar year's annual amount.
-    if plan.country == planner.core.Country.Ca && plan.members.len() > 0 {
-        let cpp65 = plan.members[0].cpp_amount_at_65_cents
-        let cpp_age = plan.members[0].cpp_start_age
-        if cpp65 > 0 && age >= cpp_age {
-            let annual = round_cents(planner.ca.cpp_benefit_cents(cpp65, cpp_age).to_f64() * st.cpi)
-            let amt = monthly_slice(annual, (month - 1).to_u64())
-            cash += amt
-            st.ytd.income_total += amt
-            st.ytd.cpp += amt
-        }
-        let oas65 = plan.members[0].oas_amount_at_65_cents
-        let oas_age = plan.members[0].oas_start_age
-        if oas65 > 0 && age >= oas_age {
-            let annual = round_cents(planner.ca.oas_benefit_cents(oas65, oas_age, age_year).to_f64() * st.cpi)
-            let amt = monthly_slice(annual, (month - 1).to_u64())
-            cash += amt
-            st.ytd.income_total += amt
-            st.ytd.oas += amt
+    // Canada: jurisdiction-calculated retirement benefits (FR-035) — CPP and OAS from each
+    // member's own amounts at 65, claiming ages and ages, 100% taxable, indexed from the plan
+    // start (today's dollars x year CPI factor), paid monthly from the month the member
+    // reaches the claiming age, lifelong (stopping at that member's life expectancy).
+    // planner.ca applies the early/late adjustments (-0.6%/+0.7% per month for CPP; +0.6% per
+    // month deferral and +10% from 75 for OAS); the member's age attained in the year sets the
+    // whole calendar year's annual amount.
+    if plan.country == planner.core.Country.Ca {
+        for m in 0..members_modelled(plan) {
+            let m_age = member_age_at_abs(tb, plan, m, abs)
+            if abs >= member_end_abs(tb, plan, m) { continue }
+            let m_age_year = member_age_year(plan, m, year)
+            let cpp65 = plan.members[m].cpp_amount_at_65_cents
+            let cpp_age = plan.members[m].cpp_start_age
+            if cpp65 > 0 && m_age >= cpp_age {
+                let annual = round_cents(planner.ca.cpp_benefit_cents(cpp65, cpp_age).to_f64() * st.cpi)
+                let amt = monthly_slice(annual, (month - 1).to_u64())
+                cash += amt
+                st.ytd.income_total += amt
+                st.ytd.cpp += amt
+            }
+            let oas65 = plan.members[m].oas_amount_at_65_cents
+            let oas_age = plan.members[m].oas_start_age
+            if oas65 > 0 && m_age >= oas_age {
+                let annual = round_cents(planner.ca.oas_benefit_cents(oas65, oas_age, m_age_year).to_f64() * st.cpi)
+                let amt = monthly_slice(annual, (month - 1).to_u64())
+                cash += amt
+                st.ytd.income_total += amt
+                st.ytd.oas += amt
+            }
         }
     }
 
-    // US: jurisdiction-calculated Social Security benefit (FR-035/103) from the member's
+    // US: jurisdiction-calculated Social Security benefit (FR-035/103) from each member's own
     // amount at full retirement age, benefit kind and claiming age: the claim-age adjustment
-    // (early reduction / delayed credits; spousal / survivor factors) is planner.us's
-    // formula, indexed from the plan start (today's dollars x year CPI factor), prorated
-    // monthly from the month the member reaches the claiming age, lifelong, 100% gross
-    // benefit into facts.social_security_cents (taxed by the SS worksheet).
+    // (early reduction / delayed credits; spousal / survivor factors) is planner.us's formula,
+    // indexed from the plan start (today's dollars x year CPI factor), prorated monthly from
+    // the month the member reaches the claiming age, lifelong (stopping at that member's life
+    // expectancy), 100% gross benefit into facts.social_security_cents (taxed by the SS
+    // worksheet).
     // Note: a Spouse benefit is the gross spousal amount; a dual-entitlement offset against
-    // the member's own worker benefit is not modelled (documented).
-    if plan.country == planner.core.Country.Us && plan.members.len() > 0 {
-        let m = plan.members[0]
-        if m.ss_amount_at_fra_cents > 0 && age >= m.ss_claim_age {
-            let kind = match m.ss_benefit_kind {
+    // the member's own worker benefit is not modelled (documented). No survivor step-up: the
+    // survivor keeps only their own benefit (extra income streams can model more).
+    if plan.country == planner.core.Country.Us {
+        for m in 0..members_modelled(plan) {
+            let mbr = plan.members[m]
+            if mbr.ss_amount_at_fra_cents <= 0 { continue }
+            if member_age_at_abs(tb, plan, m, abs) < mbr.ss_claim_age { continue }
+            if abs >= member_end_abs(tb, plan, m) { continue }
+            let kind = match mbr.ss_benefit_kind {
                 .RetiredWorker => planner.us.BenefitKind.RetiredWorker,
                 .Spouse => planner.us.BenefitKind.Spouse,
                 .Survivor => planner.us.BenefitKind.Survivor,
             }
-            let annual_adj = planner.us.benefit_cents(kind, m.ss_amount_at_fra_cents, m.ss_claim_age, m.birth_year)
+            let annual_adj = planner.us.benefit_cents(kind, mbr.ss_amount_at_fra_cents, mbr.ss_claim_age, mbr.birth_year)
             let annual = round_cents(annual_adj.to_f64() * st.cpi)
             let amt = monthly_slice(annual, (month - 1).to_u64())
             cash += amt
@@ -1575,16 +1683,12 @@ priv fn step_month(mut st: Sim, plan: planner.core.Plan, rates: Vec<MonthReturns
             cash -= r
         }
         if cash > 0 {
-            if st.retired {
-                // Post-spending surplus is held for the year's tax bill; whatever is left after
-                // settlement goes through the leftover rule at year end.
-                st.tax_reserve += cash
-            } else {
-                // Contributions first, then the remaining surplus is held in the tax reserve
-                // (routed through the leftover rule at year end after tax is paid).
-                let left = run_contributions(mut st, plan, cash, age, year, month)
-                if left > 0 { st.tax_reserve += left }
-            }
+            // Contribution rules for accounts whose owner is still working (primary before the
+            // strategy retirement, spouse until their own retirement_age); the remaining
+            // surplus is held in the tax reserve (routed through the leftover rule at year end
+            // after tax is paid).
+            let left = run_contributions(mut st, plan, cash, age, year, month)
+            if left > 0 { st.tax_reserve += left }
         }
     } else if cash < 0 {
         let need = -cash

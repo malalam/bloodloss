@@ -12,6 +12,9 @@ pub fn validate(plan: Plan) -> Vec<Issue> {
         issues.push(issue("members", "Add at least one member (the primary)"))
         return issues
     }
+    if plan.members.len() > 2 {
+        issues.push(issue("members", "At most two members are supported (primary and spouse)"))
+    }
     let primary = plan.members[0]
     let start_age = Member.age_at(primary, plan.start_year, plan.start_month)
     if start_age < 18 || start_age > 100 {

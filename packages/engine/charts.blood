@@ -50,8 +50,8 @@ pub fn chart_data(plan: planner.core.Plan, proj: planner.core.Projection) -> pla
     let spending_comps: Vec<Vec<f64>> = []
 
     // Canonical component tables (id, label).
-    let inc_ids = ["salary", "wage", "social_security", "pension", "annuity", "tax_free", "other", "rental", "self_employment", "cpp", "oas"]
-    let inc_labels = ["Salary", "Wages", "Social Security", "Pension", "Annuity", "Tax-free income", "Other income", "Rental income", "Self-employment", "CPP", "OAS"]
+    let inc_ids = ["salary", "salary_spouse", "wage", "social_security", "pension", "annuity", "tax_free", "other", "rental", "self_employment", "cpp", "oas"]
+    let inc_labels = ["Salary", "Spouse salary", "Wages", "Social Security", "Pension", "Annuity", "Tax-free income", "Other income", "Rental income", "Self-employment", "CPP", "OAS"]
     let sp_ids = ["spending", "expenses", "debt", "medicare", "leftover_spent"]
     let sp_labels = ["Retirement spending", "Other expenses", "Debt payments", "Medicare premiums", "Discretionary spending"]
     let tx_ids = ["federal", "capital_gains", "niit", "state", "payroll", "penalties", "oas_clawback"]

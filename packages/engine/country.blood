@@ -70,7 +70,7 @@ fn build_ca_facts(st: Sim, plan: planner.core.Plan, year: i32) -> planner.ca.Tax
         // (it replaces inferring the split from filing_status.MarriedFilingJointly).
         couple_split: plan.tax.income_splitting,
         filer_65_plus: primary_age_year(plan, year) >= 65,
-        spouse_65_plus: false,
+        spouse_65_plus: plan.members.len() >= 2 && member_age_year(plan, 1, year) >= 65,
         wages_cents: st.ytd.wages,
         pre_tax_deferrals_cents: st.ytd.pre_tax_deferrals,
         withholding_cents: st.ytd.withholding,
