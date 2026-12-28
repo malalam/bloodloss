@@ -14,7 +14,7 @@
 BloodLoss is a local-first retirement planner written entirely in [Blood](https://github.com/anomalyco/blood):
 one pure deterministic engine (US + Canada), a native desktop app (macOS; Windows experimental in Blood),
 a browser build (Wasm, installable PWA) and a CLI. 396 tests pass (core 15, engine 104, us 56, ca 35, qa 86, cli 36, ui 64); QA's independent verification record
-(`docs/qa/feature-status.md`) shows 33 requirements verified, 64 partial (implemented, headless/limited
+(`docs/qa/feature-status.md`) shows 34 requirements verified, 63 partial (implemented, headless/limited
 evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
 
 ### Engine (`planner.engine` 0.0.1)
