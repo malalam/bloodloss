@@ -97,8 +97,9 @@ fn draw_plan_issues(s: State, mut v: ui.View<Msg>, look: Look) {
     }
 }
 
-/// The brand mark: a stylised blood drop with a pulse line, in the palette accent. A faint arc
-/// slowly orbits the drop (canvas Drift -> paints on its own frames without re-laying out).
+/// The brand mark: a stylised blood drop with a pulse line, in the palette accent, and a faint
+/// static half-ring. Everything here is static on purpose: a drifting (animated) stroke keeps
+/// the window asking for frames forever, which pegs the browser's Canvas 2D host at 60 fps idle.
 pub fn paint_brand_mark(mut c: ui.canvas.Ctx, look: Look) {
     let acc = accent_color(look)
     let hi = accent_hover(look)
