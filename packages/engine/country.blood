@@ -196,6 +196,51 @@ fn bracket_ok(st: Sim, plan: planner.core.Plan, year: i32, add: i64) -> bool {
     }
 }
 
+/// Top taxable income of the bracket the withdrawal order fills (the band's upper bound in
+/// taxable-income cents, indexed like the settlement): US = top of the 12% ordinary bracket
+/// for the plan's filing status; CA = top of the first federal bracket (14%). 0 when the
+/// country ladder has no such finite band (the caller then falls back to marginal-rate
+/// bisection).
+fn bracket_fill_top(plan: planner.core.Plan, year: i32) -> i64 {
+    let idx = std.f64.pow(1.0 + plan.market.inflation, (year - rules_year(plan)).to_f64())
+    match plan.country {
+        .Us => {
+            let lad = planner.us.bracket_ladder(plan.tax.filing_status, year, idx)
+            for b in 0..lad.ordinary.len() {
+                if std.f64.abs(lad.ordinary[b].rate - 0.12) < 0.000000001 { return lad.ordinary[b].upper_cents }
+            }
+            0
+        }
+        .Ca => {
+            let lad = planner.ca.bracket_ladder(ca_province(plan), year, idx)
+            for b in 0..lad.federal.len() {
+                if std.f64.abs(lad.federal[b].rate - 0.14) < 0.000000001 { return lad.federal[b].upper_cents }
+            }
+            0
+        }
+    }
+}
+
+/// Taxable income the bracket-fill predicate reads after adding `add` cents of pre-tax /
+/// registered withdrawals: US = the settled ordinary taxable income (the 12% bracket ends at
+/// bracket_fill_top); CA = the settled taxable income (the first federal bracket ends at
+/// bracket_fill_top). Same boundary as the marginal-rate check (bracket_ok), but the value
+/// itself is piecewise linear in `add`, which lets the solver converge in a couple of calls.
+fn bracket_add_taxable(st: Sim, plan: planner.core.Plan, year: i32, add: i64) -> i64 {
+    match plan.country {
+        .Us => {
+            let facts0 = build_us_facts(st, plan, year)
+            let f = planner.us.TaxFacts { tax_deferred_withdrawals_cents: facts0.tax_deferred_withdrawals_cents + add, ..facts0 }
+            planner.us.settle(f).ordinary_taxable_income_cents
+        }
+        .Ca => {
+            let facts0 = build_ca_facts(st, plan, year)
+            let f = planner.ca.TaxFacts { rrsp_withdrawals_cents: facts0.rrsp_withdrawals_cents + add, ..facts0 }
+            planner.ca.settle(f).taxable_income_cents
+        }
+    }
+}
+
 /// Early-withdrawal additional-tax rate for a withdrawal from `kind` at `age`, dispatched by
 /// the plan's country: planner.us.early_penalty_rate for US plans (10% pre-tax/Roth earnings
 /// under 60, 20% HSA under 65) and planner.ca.early_penalty_rate for Canadian plans (always 0

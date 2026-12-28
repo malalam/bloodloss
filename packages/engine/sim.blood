@@ -478,7 +478,12 @@ fn build_us_facts(st: Sim, plan: planner.core.Plan, year: i32) -> planner.us.Tax
         // the spouse too when the plan has one (members[1]) and they are 65+ in the tax year.
         filer_65_plus: primary_age_year(plan, year) >= 65,
         spouse_65_plus: plan.members.len() >= 2 && member_age_year(plan, 1, year) >= 65,
-        wages_cents: st.ytd.wages,
+        // Multi-member: primary wages in wages_cents, the spouse's salary in
+        // spouse_wages_cents (planner.us applies the Social Security wage base per earner and
+        // the 0.9% Additional Medicare threshold on the combined MFJ wages; ignored for
+        // Single/HOH). Pre-tax deferrals stay the household total.
+        wages_cents: st.ytd.wages - st.ytd.salary_spouse,
+        spouse_wages_cents: st.ytd.salary_spouse,
         pre_tax_deferrals_cents: st.ytd.pre_tax_deferrals,
         withholding_cents: st.ytd.withholding,
         tax_deferred_withdrawals_cents: st.ytd.tax_deferred_withdrawals,
@@ -636,7 +641,14 @@ fn take_everything(mut st: Sim, plan: planner.core.Plan, want: i64, age: u8) -> 
 
 /// The largest pre-tax / registered withdrawal (<= cap) that stays inside the low bracket the
 /// withdrawal order fills: US = top of the 12% ordinary bracket, CA = top of the first federal
-/// bracket (14%). Solved by bisection on the country's settle function, cent resolution.
+/// bracket (14%), cent-exact.
+///
+/// Predicate: settle's own reported taxable income <= the ladder's fill-band top (US ordinary
+/// taxable income <= 12% band top; CA taxable income <= federal 14% band top) — the same
+/// boundary the marginal-rate check (bracket_ok) gives. Taxable income is piecewise linear in
+/// the added withdrawal (slope 1, up to 1.85 while Social Security phases into tax), so a
+/// secant step on the settle output converges in a couple of evaluations instead of ~25
+/// bisection probes; an exact bisection finishes any remainder. Invariant: lo is ok, h is not.
 fn bracket_fill_room(st: Sim, plan: planner.core.Plan, year: i32, cap: i64) -> i64 {
     let avail: i64 = 0
     for i in 0..st.slots.len() {
@@ -646,12 +658,42 @@ fn bracket_fill_room(st: Sim, plan: planner.core.Plan, year: i32, cap: i64) -> i
     }
     let hi = imin(cap, avail)
     if hi <= 0 { return 0 }
-    if bracket_ok(st, plan, year, hi) { return hi }
-    // Invariant: lo is known ok (0 is always ok), h is the highest untested candidate.
-    let room = loop (n: u64 = 0, lo: i64 = 0, h: i64 = hi) {
-        if n >= 60 || h <= lo { break lo }
-        let mid = lo + (h - lo + 1) / 2
-        if bracket_ok(st, plan, year, mid) { continue(n + 1, mid, h) } else { continue(n + 1, lo, mid - 1) }
+    let target = bracket_fill_top(plan, year)
+    if target <= 0 {
+        // Fallback (no finite fill band in the ladder): marginal-rate bisection.
+        if bracket_ok(st, plan, year, hi) { return hi }
+        let room = loop (n: u64 = 0, lo: i64 = 0, h: i64 = hi) {
+            if n >= 60 || h <= lo { break lo }
+            let mid = lo + (h - lo + 1) / 2
+            if bracket_ok(st, plan, year, mid) { continue(n + 1, mid, h) } else { continue(n + 1, lo, mid - 1) }
+        }
+        return room
+    }
+    let t_hi = bracket_add_taxable(st, plan, year, hi)
+    if t_hi <= target { return hi }
+    let t_0 = bracket_add_taxable(st, plan, year, 0)
+    if t_0 > target { return 0 }
+    // Secant phase (<= 12 evaluations).
+    let sec = loop (n: u64 = 0, lo: i64 = 0, h: i64 = hi, t_lo: i64 = t_0, t_h: i64 = t_hi) {
+        if n >= 12 || h - lo <= 1 { break (lo, h) }
+        let prop: i64 = 0
+        if t_h > t_lo {
+            prop = lo + ((target - t_lo).to_f64() * (h - lo).to_f64() / (t_h - t_lo).to_f64()).to_i64()
+        }
+        if prop <= lo || prop >= h { prop = lo + (h - lo) / 2 }
+        if prop <= lo { prop = lo + 1 }
+        if prop >= h { prop = h - 1 }
+        let t_p = bracket_add_taxable(st, plan, year, prop)
+        if t_p <= target { continue(n + 1, prop, h, t_p, t_h) } else { continue(n + 1, lo, prop, t_lo, t_p) }
+    }
+    let lo1 = sec.0
+    let h1 = sec.1
+    if h1 - lo1 <= 1 { return lo1 }
+    // Exact bisection finish (invariant: lo ok, h not ok).
+    let room = loop (n: u64 = 0, lo: i64 = lo1, h: i64 = h1) {
+        if n >= 60 || h - lo <= 1 { break lo }
+        let mid = lo + (h - lo) / 2
+        if bracket_add_taxable(st, plan, year, mid) <= target { continue(n + 1, mid, h) } else { continue(n + 1, lo, mid) }
     }
     room
 }

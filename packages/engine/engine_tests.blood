@@ -1414,10 +1414,11 @@ test "one-time expense is paid once in its month" {
     assert proj.rows[1].shortfall_cents == 0
 }
 
-// Return scenarios (FR-124): Conservative / Expected / Optimistic shift every return by the
-// spread (default 2 points), floor returns at -99%, cap yields at the shifted return, leave
-// inflation alone and never modify the caller's plan (view-only).
-test "return scenarios shift assumptions view-only" {
+// Return scenarios (FR-124): two only — PESSIMISTIC (Conservative: every return shifted down
+// by the conservative spread, default 2 points) and AVERAGE (Expected: the plan's own
+// assumptions, the most optimistic case shown). Returns are floored at -99%, yields capped
+// at the shifted return, inflation unchanged, the caller's plan untouched (view-only).
+test "return scenarios: pessimistic and average only" {
     let plan = planner.core.Plan {
         start_year: 2026, start_month: 1,
         members: [senior(66)],
@@ -1425,51 +1426,42 @@ test "return scenarios shift assumptions view-only" {
         spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
         market: planner.core.MarketAssumptions { stock_return: 0.07, stock_yield: 0.015, bond_return: 0.04, bond_yield: 0.035, cash_return: 0.03, inflation: 0.025 },
     }
-    let exp = planner.engine.with_return_scenario(plan, .Expected, 0.02, 0.02)
-    assert exp.market.stock_return == 0.07 && exp.market.bond_return == 0.04 && exp.market.cash_return == 0.03
-    let con = planner.engine.with_return_scenario(plan, .Conservative, 0.02, 0.02)
-    assert std.f64.abs(con.market.stock_return - 0.05) <= 0.0000000001
-    assert std.f64.abs(con.market.bond_return - 0.02) <= 0.0000000001
-    assert std.f64.abs(con.market.cash_return - 0.01) <= 0.0000000001
-    // bond yield 3.5% is above the shifted 2% bond return -> capped at 2%; stock yield unchanged
-    assert std.f64.abs(con.market.bond_yield - 0.02) <= 0.0000000001
-    assert con.market.stock_yield == 0.015
-    assert con.market.inflation == 0.025
-    let opt = planner.engine.with_return_scenario(plan, .Optimistic, 0.02, 0.02)
-    assert std.f64.abs(opt.market.stock_return - 0.09) <= 0.0000000001
-    assert std.f64.abs(opt.market.bond_return - 0.06) <= 0.0000000001
-    assert std.f64.abs(opt.market.cash_return - 0.05) <= 0.0000000001
-    assert opt.market.bond_yield == 0.035 && opt.market.stock_yield == 0.015
-    // Floor at -99%: cash return -98% shifted by -5 points -> -99% (not -103%).
+    // Labels: "Pessimistic" / "Average".
+    assert planner.engine.scenario_label(.Conservative) == "Pessimistic"
+    assert planner.engine.scenario_label(.Expected) == "Average"
+    // Average = the plan's own assumptions (nothing is shifted upward).
+    let avg = planner.engine.with_default_scenario(plan, .Expected)
+    assert avg.market.stock_return == 0.07 && avg.market.bond_return == 0.04 && avg.market.cash_return == 0.03
+    // Pessimistic (default 2 points): every return down 2 points; bond yield 3.5% capped at
+    // the shifted 2% bond return; stock yield 1.5% unchanged; inflation unchanged.
+    let pes = planner.engine.with_default_scenario(plan, .Conservative)
+    assert std.f64.abs(pes.market.stock_return - 0.05) <= 0.0000000001
+    assert std.f64.abs(pes.market.bond_return - 0.02) <= 0.0000000001
+    assert std.f64.abs(pes.market.cash_return - 0.01) <= 0.0000000001
+    assert std.f64.abs(pes.market.bond_yield - 0.02) <= 0.0000000001
+    assert pes.market.stock_yield == 0.015
+    assert pes.market.inflation == 0.025
+    // Configurable conservative spread: 3 points down.
+    let deep_pes = planner.engine.with_return_scenario(plan, .Conservative, 0.03)
+    assert std.f64.abs(deep_pes.market.stock_return - 0.04) <= 0.0000000001
+    assert std.f64.abs(planner.engine.scenario_shift(.Conservative, 0.02) + 0.02) <= 0.0000000001
+    assert planner.engine.scenario_shift(.Expected, 0.02) == 0.0
+    // Floor at -99%: cash -98% shifted by -5 points -> -99% (not -103%).
     let deep = planner.core.Plan {
         start_year: 2026, start_month: 1, members: [senior(66)],
         accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 1_000_000 }],
         market: planner.core.MarketAssumptions { stock_return: 0.07, stock_yield: 0.0, bond_return: 0.04, bond_yield: 0.0, cash_return: -0.98, inflation: 0.0 },
     }
-    let floored = planner.engine.with_return_scenario(deep, .Conservative, 0.05, 0.02)
-    // Asymmetric spreads are supported (conservative 1 point, optimistic 3 points).
-    let asym = planner.engine.with_return_scenario(plan, .Optimistic, 0.01, 0.03)
-    assert std.f64.abs(asym.market.stock_return - 0.10) <= 0.0000000001
-    let asym_c = planner.engine.with_return_scenario(plan, .Conservative, 0.01, 0.03)
-    assert std.f64.abs(asym_c.market.stock_return - 0.06) <= 0.0000000001
-    // Default-spread helper and the one-call scenario projection (view-only, same as project_single).
-    let def_c = planner.engine.with_default_scenario(plan, .Conservative)
-    assert std.f64.abs(def_c.market.stock_return - 0.05) <= 0.0000000001
-    assert plan.market.stock_return == 0.07
-    let ps = planner.engine.project_scenario(plan, .Conservative)
-    assert std.json.encode(ps) == std.json.encode(planner.engine.project_fixed(def_c))
+    let floored = planner.engine.with_return_scenario(deep, .Conservative, 0.05)
     assert std.f64.abs(floored.market.cash_return + 0.99) <= 0.0000000001
     assert std.f64.abs(floored.market.stock_return - 0.02) <= 0.0000000001
-    // View-only: the caller's plan is untouched, and the scenario actually changes results.
+    // View-only: the caller's plan is untouched; Average == plan, Pessimistic < plan.
     assert plan.market.stock_return == 0.07 && plan.market.cash_return == 0.03
     let base = planner.engine.project_fixed(plan)
-    let cons = planner.engine.project_fixed(con)
-    let opti = planner.engine.project_fixed(opt)
-    assert cons.rows[0].total_balance_cents < base.rows[0].total_balance_cents
-    assert opti.rows[0].total_balance_cents > base.rows[0].total_balance_cents
-    assert planner.engine.scenario_label(.Conservative) == "Conservative"
-    assert planner.engine.scenario_label(.Expected) == "Expected"
-    assert planner.engine.scenario_label(.Optimistic) == "Optimistic"
+    let avg_p = planner.engine.project_scenario(plan, .Expected)
+    let pes_p = planner.engine.project_scenario(plan, .Conservative)
+    assert std.json.encode(avg_p) == std.json.encode(base)
+    assert pes_p.rows[0].total_balance_cents < base.rows[0].total_balance_cents
 }
 
 // =============================================================================================
@@ -2645,4 +2637,41 @@ test "supportive other income stream works for the spouse" {
         if r.income_parts[k].id == "other" { other = r.income_parts[k].cents }
     }
     assert other == 3_000_000
+}
+
+// spouse_wages_cents wiring: planner.us applies the Social Security wage base per earner and
+// the 0.9% Additional Medicare threshold on the combined MFJ wages.
+//   Two earners 200,000 each (20,000,000c), MFJ: payroll = 6.2% x 2 x 18,450,000 +
+//   1.45% x 40,000,000 + 0.9% x (40,000,000 - 25,000,000) = 2,287,800 + 580,000 + 135,000 =
+//   3,002,800 (planner.us.payroll_tax_household_cents). Same plan filing Single (spouse wages
+//   ignored): 6.2% x 18,450,000 + 1.45% x 20,000,000 = 1,143,900 + 290,000 = 1,433,900.
+test "spouse wages split for payroll caps" {
+    let mfj = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [
+            planner.core.Member { birth_year: 1980, birth_month: 1, retirement_age: 65, life_expectancy: 47, salary_cents: 20_000_000 },
+            planner.core.Member { birth_year: 1980, birth_month: 1, retirement_age: 65, life_expectancy: 47, salary_cents: 20_000_000 },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        leftover: .Spend,
+        tax: planner.core.TaxSettings { filing_status: .MarriedFilingJointly },
+        market: zero_market(),
+    }
+    let p = planner.engine.project_fixed(mfj)
+    assert p.rows[0].income_cents == 40_000_000
+    assert p.rows[0].taxes.payroll_tax_cents == 3_002_800
+    assert p.rows[0].taxes.payroll_tax_cents == planner.us.payroll_tax_household_cents(20_000_000, 20_000_000, .MarriedFilingJointly, 1.0)
+    let single = planner.core.Plan {
+        start_year: 2026, start_month: 1,
+        members: [
+            planner.core.Member { birth_year: 1980, birth_month: 1, retirement_age: 65, life_expectancy: 47, salary_cents: 20_000_000 },
+            planner.core.Member { birth_year: 1980, birth_month: 1, retirement_age: 65, life_expectancy: 47, salary_cents: 20_000_000 },
+        ],
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 },
+        leftover: .Spend,
+        tax: planner.core.TaxSettings { filing_status: .Single },
+        market: zero_market(),
+    }
+    let ps = planner.engine.project_fixed(single)
+    assert ps.rows[0].taxes.payroll_tax_cents == 1_433_900
 }

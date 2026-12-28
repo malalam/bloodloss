@@ -1,0 +1,31 @@
+/// Light performance guard for the engine hot paths (a canary, not a benchmark): generous
+/// budgets so it never flakes, tight enough to catch an order-of-magnitude regression.
+/// Measured on the demo plan: project_fixed ~0.35 ms release / ~3 ms dev; project_many 500
+/// ~0.21 s release / ~1.9 s dev; chart_data ~0.02 ms; planner.us.settle ~0.03 µs release.
+namespace planner.engine_bench
+
+priv fn timed() -> () needs { std.sys.Clock, std.sys.Host } fails { std.sys.IoError } {
+    let plan = planner.core.demo_us()
+    let _warm = planner.engine.project_fixed(plan)
+    // project_fixed: 5 runs must finish well under 1 s (even in a dev build).
+    let t0 = std.sys.Clock.now()
+    for _ in 0..5 { let _p = planner.engine.project_fixed(plan) }
+    let t1 = std.sys.Clock.now()
+    assert (t1 - t0) < 1_000_000_000
+    // chart_data + analyze on a projection: 20 runs under 1 s.
+    let proj = planner.engine.project_fixed(plan)
+    let t2 = std.sys.Clock.now()
+    for _ in 0..20 { let _d = planner.engine.chart_data(plan, proj) }
+    let t3 = std.sys.Clock.now()
+    assert (t3 - t2) < 1_000_000_000
+    // project_many: 20 simulations under 5 s.
+    let t4 = std.sys.Clock.now()
+    let s = planner.engine.project_many(plan, 20, 9521)
+    let t5 = std.sys.Clock.now()
+    assert s.runs == 20
+    assert (t5 - t4) < 5_000_000_000
+}
+
+test "engine hot paths stay within budget" {
+    provide { std.sys.Host } { timed()? }
+}
