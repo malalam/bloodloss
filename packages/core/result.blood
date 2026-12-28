@@ -83,8 +83,10 @@ pub struct LimitBreach {
 /// Column definitions (filled by planner.engine; confirmed by the lead):
 ///  - `total_balance_cents`: sum of every enabled account's ending balance (incl. the auto
 ///    "Extra savings" bucket when used); nominal cents.
-///  - `accounts`: one AccountYear per enabled account (index = AccountYear.account; the auto
-///    "Extra savings" bucket, if it was used, has account == plan.accounts.len()).
+///  - `accounts`: one AccountYear per enabled account (index = AccountYear.account). Indices
+///    follow `preprocess_plan(plan).accounts` first (plan accounts, then any generated Roth
+///    employer sub-accounts), and the auto "Extra savings" bucket, if it was used, has
+///    account == preprocess_plan(plan).accounts.len().
 ///  - `income_cents`: cash income received in the year = salary while working + income streams
 ///    (gross, before withholding). Excludes RMDs and portfolio withdrawals.
 ///  - `expenses_cents`: outflows = expense entities + the retirement spending target + debt
