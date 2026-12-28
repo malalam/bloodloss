@@ -44,7 +44,7 @@ Every folder member has a `package.blood`:
 ```blood
 Package {
     name: "planner.engine"          // namespace prefix; every .blood file in the package uses namespace planner.engine
-    version: "0.1.0"
+    version: "0.0.1"
     deps: [Dep { name: "planner.core", source: .Path { path: "../core" } }]
 }
 ```

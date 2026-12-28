@@ -27,10 +27,10 @@ Last updated: commit `92579ef` (YearRow.accounts index convention clarified) on 
 `planner.core.ChartData`/`Series`/`AmountPart`, YearRow income/expense parts, TaxYear.
 ordinary_taxable_income_cents) on `f602b58` (bracket ladders) and `0a45899` (top bar / Appearance
 popover / toasts). `blood check` ok; **`blood test` 373 picked → 373 passed, 0 failed, 0 skipped**;
-engine version 0.3.0. QA verdict column is the `a89de1f` snapshot (33 verified / 64 partial / 2
+engine version 0.0.1. QA verdict column is the `a89de1f` snapshot (33 verified / 64 partial / 2
 deferred / 21 not started) — QA re-smoke for this wave queued (`f9558e1`).
 
-On `main` (commit `da2b019`, engine `98bb41a`, engine version **0.3.0**): `planner.core` (plan
+On `main` (commit `da2b019`, engine `98bb41a`, engine version **0.0.1**): `planner.core` (plan
 model incl. `Province`, Canada member fields `province` / `cpp_*` / `oas_*`, US `ss_*`,
 `GlidePath`, `WithdrawalStrategy`, `RothConversion`, `Account.contribution_end_age` /
 `employer_contributions_roth`, `TaxSettings.income_splitting` / `prior_year_income_cents` /

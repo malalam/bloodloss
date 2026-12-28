@@ -14,7 +14,7 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > Last review: commit `98bb41a` (engine: opt-in Medicare/IRMAA + ACA credit, MultiSummary
 > country/province) on QA `e1d7e94`; `us-federal-2026.v1`, `ca-2026.v1`. `blood check` ok;
 > `blood test` → **373 picked: 373 passed, 0 failed, 0 skipped** at `92579ef`.
-> Engine version **0.3.0**. CSV export labels are country-aware (Canada `Net Income (cents)` /
+> Engine version **0.0.1**. CSV export labels are country-aware (Canada `Net Income (cents)` /
 > `Provincial Tax (cents)`).
 > Implemented: `planner.core` (Province + Canada member fields incl. `ss_*`, `GlidePath`,
 > `WithdrawalStrategy`, `RothConversion`, `Account.contribution_end_age` /

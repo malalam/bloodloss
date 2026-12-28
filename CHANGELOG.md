@@ -1,15 +1,15 @@
 # Changelog
 
-> **Release note (architect sign-off, v0.3.0):** BloodLoss v0.3.0 is a local-first retirement planner
+> **Release note (architect sign-off, v0.0.1):** BloodLoss v0.0.1 is a local-first retirement planner
 > written in Blood, with a deterministic monthly projection engine and annual tax settlement, US
 > federal and Canadian federal/provincial estimates, seeded stochastic/Monte Carlo analysis, a shared
 > native and browser/Wasm UI, CLI, chart/table drill-down and printable report. Native plans save
-> locally; the browser is in-memory only by decision. All 352 workspace tests pass. Estimates are
+> locally; the browser is in-memory only by decision. All 373 workspace tests pass (at commit `92579ef`; counts move as the chart wave lands). Estimates are
 > educational, not tax/legal/investment advice. Full multi-member couple planning, historical
 > backtests pending licensed data, 50-state taxes, advanced pension/health/budgeting features, true
 > scenario comparison and parallel Monte Carlo are deferred.
 
-## v0.3.0 — first complete P1 build (2026-12-27)
+## v0.0.1 — first complete P1 build (2026-12-27)
 
 BloodLoss is a local-first retirement planner written entirely in [Blood](https://github.com/anomalyco/blood):
 one pure deterministic engine (US + Canada), a native desktop app (macOS; Windows experimental in Blood),
@@ -17,7 +17,7 @@ a browser build (Wasm, installable PWA) and a CLI. 352 tests pass; QA's independ
 (`docs/qa/feature-status.md`) shows 33 requirements verified, 64 partial (implemented, headless/limited
 evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
 
-### Engine (`planner.engine` 0.3.0)
+### Engine (`planner.engine` 0.0.1)
 - Monthly ledger with annual tax settlement; tax reserve pays the year's tax first; iterative settlement
   (≤10 passes, $1 tolerance) with per-year notes; deterministic from `(plan, returns, seed)`.
 - Fixed-age and sticky SWR-target retirement triggers; Fixed, seedable Stochastic and Monte Carlo
