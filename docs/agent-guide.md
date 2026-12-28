@@ -269,7 +269,7 @@ field is omitted on decode; "—" means the field is required on decode.
 | `country` | `Country` | `Us` | `Us` \| `Ca`. Account kinds must match the country (§2.5) |
 | `start_year` | `i32` | `2026` | First simulated calendar year |
 | `start_month` | `u8` | `1` | 1..12 |
-| `members` | `Vec<Member>` | `[]` | index 0 is the primary member; validation requires ≥ 1 |
+| `members` | `Vec<Member>` | `[]` | index 0 is the primary member, index 1 the spouse/partner; validation requires ≥ 1 and **rejects > 2** (`members`: "At most two members are supported (primary and spouse)"); the engine models at most 2 (`members_modelled`). See §2.2a semantics below |
 | `strategy` | `RetirementStrategy` | `FixedAge { age: 65 }` | `FixedAge { age }` or `SwrTarget { rate }` (both implemented: `SwrTarget` is a sticky trigger — portfolio × rate covers the year's spending + debt payments; `RunContext.retirement_age` = the age it fired, or `end_age + 1` if never) |
 | `accounts` | `Vec<Account>` | `[]` | |
 | `incomes` | `Vec<IncomeStream>` | `[]` | |
@@ -469,7 +469,8 @@ of salary, 5.0 = 5%), `annual_cap_cents` (default `null`; dollar cap on the matc
 
 | Field reported | Rule |
 |---|---|
-| `members` | at least one member (returns immediately if none) |
+| `members` | at least one member (returns immediately if none); **at most two** (`members`: "At most two members are supported (primary and spouse)") |
+| `members[1]` (when present) | same checks as `members[0]` (birth year / life expectancy / retirement / salary; CPP/OAS ages for Canada) |
 | `members[0].birth_year` | current age at start must be 18..=100 |
 | `members[0].life_expectancy` | 50..=110; must be > current age |
 | `members[0].retirement_age` | must not be beyond `life_expectancy` (`retirement_age <= life_expectancy`); a retirement age at or below the current age means **already retired** and is allowed (FR-012) |
@@ -549,7 +550,7 @@ What a projection returns — the contract the CLI and UI read. All are `std.Jso
 **Chart-ready shapes (`planner.core.result`, `0b73bab`)**:
 
 - `AmountPart { id: str, label: str, cents: i64 }` — a named breakdown part. `YearRow.income_parts`
-  ids: `salary`, `wage`, `social_security`, `pension`, `annuity`, `tax_free`, `other`, `rental`,
+  ids: `salary`, `salary_spouse` (spouse salary, af9344d), `wage`, `social_security`, `pension`, `annuity`, `tax_free`, `other`, `rental`,
   `self_employment`, `cpp`, `oas`; `YearRow.expense_parts` ids: `spending`, `expenses`, `debt`,
   `medicare`, `leftover_spent`. `TaxYear.ordinary_taxable_income_cents` is also added (for the
   bracket-overlay lines).
@@ -649,8 +650,28 @@ cash_return, inflation }` — annualised nominal assumptions for one month. `fix
 repeats the plan's own assumptions; `stochastic_rate_path(plan, seed, trial)` draws one set of
 annual assumptions per simulated calendar year. **Historical modes are rejected**
 (`HistoricalReturns` / `MonteCarloHistorical` → `UnsupportedMode` / `unsupported-simulation-mode`).
-Not simulated yet: physical assets, `SwrTarget`, `withdrawal_start_age`, members beyond
-`members[0]`, Canada (see `docs/methodology.md` §2.6).
+Implemented: `SwrTarget` (sticky trigger), Canada (`planner.ca`), two-member households
+(`members[0]` primary + `members[1]` spouse: per-member salary until own retirement, per-member
+SS/CPP/OAS stopping at life expectancy, RMD/RRIF by account owner, horizon = later life
+expectancy). Not simulated: physical assets, `withdrawal_start_age`, members beyond 2 (see
+`docs/methodology.md` §2.6).
+
+**Multi-member semantics (`af9344d`, `b590ae9`, `72da1f6`)**: `members[1]` uses the same `Member`
+struct (name, birth_year/month, retirement_age, life_expectancy, salary_cents,
+salary_growth_rate, province, cpp/oas/ss fields). `Account.owner` / `IncomeStream.owner`: `0` =
+primary, `1` = spouse only when a second member exists (anything else, plus the auto Extra
+savings bucket and generated employer sub-accounts, belongs to the primary). The spouse works
+until their own `retirement_age` and while alive; each member's salary/benefits stop at their
+`life_expectancy`; horizon = max life expectancy. `TaxFacts.spouse_wages_cents` (MFJ only;
+ignored for Single/HOH), `TaxFacts.pre_tax_deferrals_cents` = household total,
+`spouse_65_plus` passed to `additional_standard_deduction`; payroll via
+`planner.us.payroll_tax_household_cents(wages, spouse_wages, status, inflation_index)` (6.2% wage
+base per person, 1.45% all wages, 0.9% Additional Medicare on combined wages over the threshold).
+Chart income parts gain `salary_spouse` (`income:salary_spouse`, label "Spouse salary").
+Simplifications: no survivor benefit step-up, spending unchanged after a death, filing status
+unchanged, no dual-entitlement offset. Income presets are plain `IncomeStream`s:
+`TaxFree` `OneTime` at `Age 65` 5,000,000 cents (inheritance / windfall) and `TaxFree` `Yearly`
+from `Start` 1,200,000 cents (supportive income).
 
 Engine-side JSON shapes (all `@derive(std.Json)`): `EngineError` (`UnsupportedCountry` |
 `UnsupportedMode` | `ShortRatePath { need, got }`), `SettlementNote { year: i32, passes: u32,
@@ -954,7 +975,7 @@ Cancel).
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace (382 picked, **382 passed, 0 failed, 0 skipped** at `2f9d8d7`).
+  the whole workspace (395 picked, **395 passed, 0 failed, 0 skipped** at `eb86ee2`: core 15, engine 104, us 56, ca 35, qa 85, cli 36, ui 64).
   `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
   `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests
   and return-scenario tests) + `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`,

@@ -2,9 +2,9 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `2f9d8d7` (engine **0.0.1**): the shared screens (`packages/ui`), the native
+Status at commit `eb86ee2` (engine **0.0.1**): the shared screens (`packages/ui`), the native
 desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm, installable PWA) are on
-`main`; `blood check` passes; `blood test` → 382 picked, 382 passed, 0 failed, 0 skipped.
+`main`; `blood check` passes; `blood test` → 395 picked, 395 passed, 0 failed, 0 skipped.
 
 **Palette (`9dadb62`, switcher moved to the Appearance popover in `0a45899`)** — the default
 palette is **Red** (classic crimson), one of **five** palettes chosen from the **⚙ gear button's
@@ -139,12 +139,27 @@ assets, rules) an **Off** toggle that disables the item without deleting it.
 - **Retirement strategy** — tabs **Fixed retirement age** (with the age field) or **SWR target**
   (with a target withdrawal rate). *The engine currently retires at the fixed age; an SWR-target
   strategy falls back to the member's retirement age (planned).*
-- **Members** (**Add member** / **Remove**): **Name**, **Birth month**, **Birth year**,
-  **Retirement age**, **Life expectancy**, **Salary $/yr** (today's dollars), **Real raise %/yr**;
-  for US plans also **Social Security $/yr at FRA (0 = none)**, **SS claim age (62-70)** and the
-  benefit kind (**Retired worker / Spouse / Survivor**) — the engine pays that benefit from the
-  claim age with the early/late adjustment. The first member is the primary: ages, retirement and
-  life-expectancy time points and the simulation horizon refer to it.
+- **Household members — Member 1 — primary and Spouse / Partner** (`af9344d`, `b590ae9`,
+  `72da1f6`): **Add spouse** adds a second member card titled **Spouse / Partner** (hidden once
+  there are two; the plan supports up to two members). Each card carries **Name**, **Birth
+  year**, **Birth month**, **Retirement age**, **Life expectancy**, **Salary $/yr** (today's
+  dollars), **Real raise %/yr**; for US plans also **Social Security $/yr at FRA (0 = none)**,
+  **SS claim age (62-70)** and **Benefit type** (Retired worker / Spouse / Survivor); for
+  Canadian plans **CPP $/yr at 65 (0 = none)**, **CPP start age (60-70)**, **OAS $/yr at 65
+  (0 = none)**, **OAS start age (65-70)**, with **Province (Dec 31, household)** on Member 1 only
+  (the province is household-level). **Remove** / **Remove spouse** deletes a member (one member
+  always remains).
+  - **How a two-member household runs**: the primary retires at the plan's retirement strategy
+    age; the **spouse keeps working until their own Retirement age** even after the primary
+    retires. Each member's salary and benefits (salary, SS, CPP, OAS) **stop at that member's
+    Life expectancy**; the simulation runs to the **longer** life expectancy. RMD / RRIF minimums
+    use the **account owner's** age; US joint taxes combine both members (spouse wages count on
+    Married filing jointly only; Social Security payroll cap applies per person; the age-65+
+    standard-deduction add-on applies per member 65+; the 0.9% Additional Medicare surtax uses
+    combined wages).
+  - **Simplifications**: **no automatic survivor benefit step-up** (the survivor keeps only their
+    own benefit — add extra income streams to model more), **retirement spending is unchanged
+    after a death**, and the **filing status is unchanged**. See methodology §2.2a.
 
 ### 3.1a "Prepare your simulation" checklist and warnings
 
@@ -186,7 +201,9 @@ basis $** (Roth), **Withdraw age** (blank = default by kind), **Return override 
 blended from the market assumptions), **Stop contributions at age** (blank = never; employee and
 employer contributions to that account stop once your age reaches it), and — for Roth 401(k) /
 Roth 403(b) accounts — the toggle **Employer match goes into Roth (off: pre-tax employer
-sub-account)**. *The engine does not enforce "Withdraw age" yet.*
+sub-account)**, and — when the plan has two members — **Owner** tabs **Member 1 | Spouse**
+(writes `Account.owner`; the owner's age drives RMD / RRIF minimums and the owner's wages drive
+salary-linked contribution limits). *The engine does not enforce "Withdraw age" yet.*
 
 ### 3.3 Income streams
 
@@ -194,7 +211,14 @@ sub-account)**. *The engine does not enforce "Withdraw age" yet.*
 Security, Pension, Annuity, Tax-free, Other income, Rental income, Self-employment), **Amount per
 payment $**, **Frequency** (one-time, yearly, quarterly, monthly, biweekly, weekly), **Starts**
 and **Ends** time points (an end left blank means lifelong), **Inflation-adjusted** toggle, **Real
-growth %/yr**, **Withholding %**.
+growth %/yr**, **Withholding %**; with two household members, **Owner** tabs **Member 1 | Spouse**
+(writes `IncomeStream.owner`).
+
+**Income presets** (`72da1f6`, below the list, editable afterwards as any other stream):
+- **Add inheritance / windfall** — a one-time **Tax-free** stream at **Age 65**, **$50,000**,
+  inflation-adjusted, named "Inheritance / windfall".
+- **Add supportive income** — a yearly **Tax-free** stream from **Start**, **$12,000/yr**,
+  inflation-adjusted, named "Family support / other income" (family support, gifts, etc.).
 
 ### 3.4 Expenses & spending
 

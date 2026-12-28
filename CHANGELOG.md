@@ -4,7 +4,7 @@
 > written in Blood, with a deterministic monthly projection engine and annual tax settlement, US
 > federal and Canadian federal/provincial estimates, seeded stochastic/Monte Carlo analysis, a shared
 > native and browser/Wasm UI, CLI, chart/table drill-down and printable report. Native plans save
-> locally; the browser is in-memory only by decision. All 382 workspace tests pass (at commit `2f9d8d7`). Estimates are
+> locally; the browser is in-memory only by decision. All 395 workspace tests pass (at commit `eb86ee2`). Estimates are
 > educational, not tax/legal/investment advice. Full multi-member couple planning, historical
 > backtests pending licensed data, 50-state taxes, advanced pension/health/budgeting features, true
 > scenario comparison and parallel Monte Carlo are deferred.
@@ -13,7 +13,7 @@
 
 BloodLoss is a local-first retirement planner written entirely in [Blood](https://github.com/anomalyco/blood):
 one pure deterministic engine (US + Canada), a native desktop app (macOS; Windows experimental in Blood),
-a browser build (Wasm, installable PWA) and a CLI. 382 tests pass (core 14, engine 97, us 53, ca 35, qa 85, cli 36, ui 62); QA's independent verification record
+a browser build (Wasm, installable PWA) and a CLI. 395 tests pass (core 15, engine 104, us 56, ca 35, qa 85, cli 36, ui 64); QA's independent verification record
 (`docs/qa/feature-status.md`) shows 33 requirements verified, 64 partial (implemented, headless/limited
 evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
 
@@ -40,8 +40,28 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
 - Contribution waterfall (dollar / % of surplus / unlimited, max-balance cap, income link, employer flat
   + tiered match + cap, Roth employer sub-account, contribution end age, per-account salary override).
 
+### Household (`b590ae9`, `af9344d`, `72da1f6`)
+- **Two-member households**: `members[0]` primary + `members[1]` spouse/partner (validation rejects >2).
+  Per-member salary until each member's own retirement age (the spouse keeps working and contributing after
+  the primary retires), per-member US Social Security and Canada CPP/OAS with claim-age adjustments, each
+  stopping at that member's life expectancy; simulation horizon = the later life expectancy; RMD / RRIF
+  minimums use the account owner's age; `IncomeStream.owner` / `Account.owner` (0 primary, 1 spouse).
+- **US joint taxes**: `TaxFacts.spouse_wages_cents` (MFJ only; ignored for Single/HOH), combined income for
+  brackets/deduction/credits, `spouse_65_plus` in the age-65+ standard-deduction add-on, `pre_tax_deferrals_cents`
+  as household total; payroll via `payroll_tax_household_cents` — 6.2% Social Security wage base per person,
+  1.45% Medicare on all wages, 0.9% Additional Medicare on combined wages over the filing-status threshold.
+- **Simplifications (documented)**: no automatic survivor benefit step-up (the survivor keeps only their own
+  benefit — add streams to model more), retirement spending unchanged after a death, filing status unchanged,
+  no dual-entitlement offset.
+- **Income presets**: *Add inheritance / windfall* (one-time tax-free at Age 65, $50k, inflation-adjusted) and
+  *Add supportive income* (yearly tax-free from Start, $12k/yr, inflation-adjusted); spouse salary reported as
+  chart income part `income:salary_spouse`.
+- **UI**: *Add spouse* (Member 1 — primary / Spouse / Partner cards with every per-member field incl. US SS and
+  CA CPP/OAS; CA province household-level on Member 1; *Remove spouse*), *Owner* tabs (Member 1 | Spouse) on
+  accounts and income streams when two members exist.
+
 ### Apps
-- `packages/ui` (62 headless tests): red-default look with 5 palettes and a ⚙ Appearance popover
+- `packages/ui` (64 headless tests): red-default look with 5 palettes and a ⚙ Appearance popover
   (theme + palette), animated BloodLoss brand lockup, primary Save + ⋯ actions menu (Save report · Load
   plan… · Reset plan… with confirm), bottom-right toasts, Plan (9 sections; split layout ≥1080 pt),
   Results (cards, explain dialogs, scenario switch, year table, **upgraded charts** — gradient

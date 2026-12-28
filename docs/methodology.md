@@ -13,7 +13,7 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
 > Last review: commit `98bb41a` (engine: opt-in Medicare/IRMAA + ACA credit, MultiSummary
 > country/province) on QA `e1d7e94`; `us-federal-2026.v1`, `ca-2026.v1`. `blood check` ok;
-> `blood test` → **382 picked: 382 passed, 0 failed, 0 skipped** at `2f9d8d7`.
+> `blood test` → **395 picked: 395 passed, 0 failed, 0 skipped** at `eb86ee2` (household: core 15, engine 104, us 56, ca 35, qa 85, cli 36, ui 64).
 > Engine version **0.0.1**. CSV export labels are country-aware (Canada `Net Income (cents)` /
 > `Provincial Tax (cents)`).
 > Implemented: `planner.core` (Province + Canada member fields incl. `ss_*`, `GlidePath`,
@@ -141,6 +141,59 @@ engine owner.)
     count as retired and `analyze.success` is false); for `FixedAge` it is the effective fixed
     age (`max(start_age, age)`).
 - Only `members[0]` is simulated; `owner` fields are carried but not interpreted (M0).
+
+### 2.2a Multi-member households (`af9344d`, `b590ae9`, `72da1f6`) **[implemented]**
+
+A plan holds up to **two** modelled household members: `members[0]` the primary and
+`members[1]` the spouse / partner. `validate` rejects more (`members`: "At most two members are
+supported (primary and spouse)") and the engine ignores any further entries. Each `Member`
+carries `name`, `birth_year`, `birth_month`, `retirement_age`, `life_expectancy`, `salary_cents`,
+`salary_growth_rate`, plus the per-country benefit fields (`province` — household-level, read
+from `members[0]` — `cpp_amount_at_65_cents` / `cpp_start_age`,
+`oas_amount_at_65_cents` / `oas_start_age`; `ss_amount_at_fra_cents` / `ss_claim_age` /
+`ss_benefit_kind`).
+
+- **Ages and horizon**: each member's age at an absolute month is measured from their own birth
+  year/month (`member_age_at_abs`). The simulation runs to the **latest modelled member's life
+  expectancy** (`end_abs = max(primary_end_abs, spouse_end_abs)`). The primary's own life
+  expectancy remains the `LifeExpectancy` time point for primary-referenced time points.
+- **Work and salary**: the primary works until the strategy retires (`st.retired`, §2.2); a
+  spouse works until their **own `retirement_age`** and while alive (`abs < member_end_abs`), so a
+  working spouse keeps earning — and their accounts keep attracting contributions — after the
+  primary has retired. Each member's salary uses the same monthly proration, year inflation and
+  real-raise rule (§5.1). Each member's **salary and benefits stop at that member's
+  `life_expectancy`**.
+- **Benefits**: US Social Security and Canada CPP/OAS are computed **per member** from that
+  member's own fields (claim-age adjustment, monthly proration, indexation; CPP/OAS 75+ bump and
+  OAS clawback inputs unchanged), each stopping at that member's own life expectancy. A `Spouse`
+  Social Security benefit is entered as the gross spousal amount; a dual-entitlement offset
+  against the member's own worker benefit is **not** modelled.
+- **RMDs / RRIF minimums** use the **account owner's** age: `Account.owner == 1` (spouse) uses
+  `members[1]`'s age and birth year when a second member exists; everything else (owner 0,
+  unknown owners, the auto Extra savings bucket and generated employer sub-accounts) belongs to
+  the primary (§8.3, §8.5).
+- **US taxes**: `TaxFacts.spouse_wages_cents` is the spouse's gross wages (before pre-tax
+  deferrals) and counts **only on a joint return** (MFJ; ignored for Single/HOH). `settle` taxes
+  the **combined** wages and income on the filing status's brackets and standard deduction —
+  including `spouse_65_plus` in the age-65+ additional deduction when `members[1]` is 65+ that
+  year. `pre_tax_deferrals_cents` is the **household total** (both spouses) reducing combined
+  taxable wages. Payroll tax (`payroll_tax_household_cents(wages, spouse_wages, status, idx)`)
+  applies 6.2% Social Security up to the wage base **per person** (IRC 3121(a)(1)), 1.45%
+  Medicare on all wages, and 0.9% Additional Medicare on the **combined** Medicare wages above
+  the filing-status threshold ($250k MFJ, $200k Single/HOH; IRC 3101(b)(2)(A), Form 8959 Part II).
+- **Contribution rules**: limits are checked against the **account owner's** annualized wages
+  (`owner_wages_ytd`: primary wages for owner 0, spouse wages for owner 1) when a rule links to
+  salary (§5.2).
+- **Chart parts**: a spouse's salary is reported as its own income part `salary_spouse`
+  (`income:salary_spouse`, label "Spouse salary") next to the primary's `salary`.
+- **Simplifications (documented, by design)**: **no automatic survivor benefit step-up** — the
+  survivor keeps only their own benefit (model extra streams for more); retirement **spending is
+  unchanged after a death**; the **filing status is unchanged** (a surviving spouse keeps the
+  plan's filing status); no dual-entitlement offset; one shared household spending target.
+- **Income presets (`72da1f6`)**: **Add inheritance / windfall** = one-time `TaxFree` stream at
+  `Age 65`, $50,000 (5,000,000 cents), inflation-adjusted; **Add supportive income** = yearly
+  `TaxFree` stream from `Start`, $12,000/yr (1,200,000 cents), inflation-adjusted. Both are
+  ordinary editable income streams afterwards (§6).
 
 ### 2.3 Order of operations within one simulated month **[implemented]**
 
@@ -276,8 +329,11 @@ True as of commit `db99a8e` (documented in the code):
 - **`withdrawal_start_age` is not enforced** — all accounts are available to the withdrawal order
   at any age (only tax character/penalties depend on age); note `contribution_end_age` (FR-013)
   and `withdrawal_strategy` (FR-073) are implemented.
-- **`SwrTarget`** is implemented (sticky trigger, §2.2). **Multiple members** and `owner` are not
-  simulated (US MFJ is handled by filing status; CA couple via `MarriedFilingJointly` even split).
+- **`SwrTarget`** is implemented (sticky trigger, §2.2). **Multiple members** are modelled up to
+  two (§2.2a): per-member salary until own retirement, per-member SS/CPP/OAS stopping at life
+  expectancy, account-owner RMD/RRIF ages, US `spouse_wages_cents` (MFJ) and `spouse_65_plus`,
+  horizon = later life expectancy. Simplifications: no survivor benefit step-up, spending
+  unchanged after a death, filing status unchanged, no dual-entitlement offset.
 - **Yields**: the plan's `stock_yield` is taxed as qualified dividends on taxable accounts;
   `bond_yield` and cash interest are interest / non-qualified dividends. The balance still grows
   by the full total return and reinvested dividends do not increase `cost_basis_cents`.
@@ -1443,7 +1499,7 @@ the UI:
 `ChartData` carries `years`/`ages` plus `Series { id, label, values, color_slot }` groups:
 net worth by account (`acct:<id>`, from `preprocess_plan`), net worth by category (`cat:cash`,
 `cat:taxable`, `cat:tax_deferred`, `cat:tax_free`), net worth total and today's-dollar `net_worth_real`;
-income components (`income:<id>` from `YearRow.income_parts`), spending components (`spending:<id>`
+income components (`income:<id>` from `YearRow.income_parts`, including `income:salary_spouse` for a spouse's salary), spending components (`spending:<id>`
 from `YearRow.expense_parts`), total income/spending, contributions employee/employer, growth,
 withdrawals, taxes total and `tax_components` (`tax:federal`, `tax:capital_gains`, `tax:niit`,
 `tax:state`, `tax:payroll`, `tax:penalties`, `tax:oas_clawback` — sum = `taxes_total`),
