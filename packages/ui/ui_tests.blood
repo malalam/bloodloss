@@ -1465,3 +1465,96 @@ test "chart overlays: bracket-tops master chip, deduction line, MC phase strip l
     assert scene2.rect_of(fan.child("legend").child("lphase").child("dot3")) is .Some(_)
     assert scene2.rect_of(fan.child("c")) is .Some(_)
 }
+
+test "spouse flow: Add spouse, full per-member fields, max two, remove spouse" {
+    let s = demo_state()
+    assert s.plan.members.len() == 1u64
+    let rows_before = s.projection.rows.len()
+    apply(mut s, .AddMember)
+    assert s.plan.members.len() == 2u64
+    assert s.plan.members[1u64].name == "Spouse"
+    // rows now continue to the longest life expectancy
+    assert s.has_projection
+    assert s.projection.rows.len() >= rows_before
+    // a third member is refused
+    apply(mut s, .AddMember)
+    assert s.plan.members.len() == 2u64
+    // member 2 edits every field kind the same way as member 1
+    apply(mut s, .Set("member.1.name".clone(), "Sam".clone()))
+    assert s.plan.members[1u64].name == "Sam"
+    apply(mut s, .Set("member.1.birth_year".clone(), "1993".clone()))
+    apply(mut s, .Set("member.1.retirement_age".clone(), "62".clone()))
+    apply(mut s, .Set("member.1.life_expectancy".clone(), "94".clone()))
+    apply(mut s, .Set("member.1.salary".clone(), "60k".clone()))
+    apply(mut s, .Set("member.1.ss_amount".clone(), "20k".clone()))
+    apply(mut s, .Set("member.1.ss_claim_age".clone(), "68".clone()))
+    apply(mut s, .Set("member.1.ss_kind".clone(), "1".clone()))
+    assert s.plan.members[1u64].retirement_age == 62u8
+    assert s.plan.members[1u64].life_expectancy == 94u8
+    assert s.plan.members[1u64].salary_cents == 6_000_000
+    assert s.plan.members[1u64].ss_amount_at_fra_cents == 2_000_000
+    assert s.plan.members[1u64].ss_claim_age == 68u8
+    assert s.plan.members[1u64].ss_benefit_kind is .Spouse
+    assert s.has_projection
+    // Canada: member 2 gets CPP/OAS fields, province stays the household's (member 1)
+    apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    apply(mut s, .Set("member.1.cpp_amount".clone(), "9k".clone()))
+    apply(mut s, .Set("member.1.oas_amount".clone(), "7k".clone()))
+    assert s.plan.members[1u64].cpp_amount_at_65_cents == 900_000
+    assert s.plan.members[1u64].oas_amount_at_65_cents == 700_000
+    apply(mut s, .Set("member.1.province".clone(), "1".clone()))
+    assert s.projection.context.province is .Some(_)
+    assert s.has_projection
+    // remove the spouse
+    apply(mut s, .DelMember(1u64))
+    assert s.plan.members.len() == 1u64
+    assert s.has_projection
+}
+
+test "account and income Owner select appears with two members; presets append streams" {
+    let s = demo_state()
+    // single member: presets work, no owner rows needed
+    apply(mut s, .AddInheritance)
+    assert s.plan.incomes.len() == 1u64
+    let inh = s.plan.incomes[0u64]
+    assert inh.kind is .TaxFree
+    assert inh.frequency is .OneTime
+    assert inh.start is .Age { age: 65u8 }
+    assert inh.amount_cents == 5_000_000
+    assert inh.name.contains("Inheritance")
+    apply(mut s, .AddSupportIncome)
+    let sup = s.plan.incomes[1u64]
+    assert sup.kind is .TaxFree
+    assert sup.frequency is .Yearly
+    assert sup.start is .Start
+    assert sup.end is .None
+    assert sup.name.contains("support")
+    // both presets are editable like any other stream
+    apply(mut s, .Set("income.0.amount".clone(), "120k".clone()))
+    assert s.plan.incomes[0u64].amount_cents == 12_000_000
+    apply(mut s, .Set("income.0.kind".clone(), "5".clone()))
+    assert s.plan.incomes[0u64].kind is .OtherIncome
+    // with a spouse, Owner selects assign accounts and income to member 1 or 2
+    apply(mut s, .AddMember)
+    assert s.plan.accounts[0u64].owner == 0u8
+    apply(mut s, .Set("account.0.owner".clone(), "1".clone()))
+    assert s.plan.accounts[0u64].owner == 1u8
+    apply(mut s, .Set("income.1.owner".clone(), "1".clone()))
+    assert s.plan.incomes[1u64].owner == 1u8
+    assert s.has_projection
+    // the Plan tab renders the spouse card, owner tabs and preset buttons
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(32768, 1200.0, 1400.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let inp = ui.key("root").child("main").child("body").child("split").child("inputs")
+    assert scene.rect_of(inp.index(0u64).child("profile").child("member").index(1u64).child("us1")) is .Some(_)
+    assert scene.rect_of(inp.index(1u64).child("accounts").child("acct").index(0u64).child("r_owner")) is .Some(_)
+    assert scene.rect_of(inp.index(2u64).child("incomes").child("presets").child("add_inheritance")) is .Some(_)
+    // Results tab renders with the household (charts on chart_data, no trap)
+    s.tab = .Results
+    let scene2 = ui.Scene.open<Msg>(32768, 1200.0, 2600.0)
+    scene2.prefer(.Instant)
+    let _ = scene2.step_with(s, mut shell, ui.OutlineText {}, draw)
+    assert scene2.rect_of(ui.key("root").child("main").child("body").child("results").child("chart_worth")) is .Some(_)
+}

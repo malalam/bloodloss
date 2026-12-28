@@ -98,6 +98,10 @@ pub enum Msg {
     DelAccount(u64),
     AddIncome,
     DelIncome(u64),
+    /// Presets in Income streams: a one-time tax-free inheritance/windfall, and recurring
+    /// family/other support income.
+    AddInheritance,
+    AddSupportIncome,
     AddExpense,
     DelExpense(u64),
     AddDebt,

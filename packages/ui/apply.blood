@@ -25,6 +25,8 @@ pub fn apply(mut s: State, move msg: Msg) {
         .DelAccount(i) => del_account(mut s, i)
         .AddIncome => add_income(mut s)
         .DelIncome(i) => del_income(mut s, i)
+        .AddInheritance => add_inheritance(mut s)
+        .AddSupportIncome => add_support_income(mut s)
         .AddExpense => add_expense(mut s)
         .DelExpense(i) => del_expense(mut s, i)
         .AddDebt => add_debt(mut s)
@@ -1194,9 +1196,34 @@ fn del_step(mut s: State, i: u64) {
     recompute(mut s)
 }
 
+/// Add the spouse / partner (household max is two members).
 fn add_member(mut s: State) {
-    let n = s.plan.members.len() + 1u64
-    s.plan.members.push(planner.core.Member { name: "Member ${n}", birth_year: 1988, retirement_age: 65, life_expectancy: 90 })
+    if s.plan.members.len() >= 2u64 { return }
+    let birth = match s.plan.members.get_cloned(0) { .Some(m) => m.birth_year + 2, .None => 1988 }
+    let retire = match s.plan.members.get_cloned(0) { .Some(m) => m.retirement_age, .None => 65 }
+    s.plan.members.push(planner.core.Member { name: "Spouse", birth_year: birth, retirement_age: retire, life_expectancy: 92 })
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+/// Preset: one-time tax-free inheritance / windfall at age 65 (editable afterwards).
+fn add_inheritance(mut s: State) {
+    let id = fresh_id(income_ids(s), "inc")
+    s.plan.incomes.push(planner.core.IncomeStream {
+        id: move id, name: "Inheritance / windfall", kind: .TaxFree, amount_cents: 5_000_000,
+        frequency: .OneTime, start: .Age { age: 65 }, inflation_adjusted: true,
+    })
+    drop_feedback(mut s)
+    recompute(mut s)
+}
+
+/// Preset: recurring family / other support income from the plan start (editable afterwards).
+fn add_support_income(mut s: State) {
+    let id = fresh_id(income_ids(s), "inc")
+    s.plan.incomes.push(planner.core.IncomeStream {
+        id: move id, name: "Family support / other income", kind: .TaxFree, amount_cents: 1_200_000,
+        frequency: .Yearly, start: .Start, inflation_adjusted: true,
+    })
     drop_feedback(mut s)
     recompute(mut s)
 }

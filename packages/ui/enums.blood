@@ -77,6 +77,9 @@ pub const COUNTRY_LABELS: [str; 2] = ["United States", "Canada"]
 pub fn country_index(c: planner.core.Country) -> u64 { match c { .Us => 0, .Ca => 1 } }
 pub fn country_at(i: u64) -> Option<planner.core.Country> { if i < 2u64 { .Some(COUNTRIES[i]) } else { .None } }
 
+pub const OWNER_LABELS: [str; 2] = ["Member 1", "Spouse"]
+pub fn account_owner_index(o: u8) -> u64 { if o == 0u8 { 0u64 } else { 1u64 } }
+
 pub const PROVINCES: [planner.core.Province; 13] = [
     .Alberta, .BritishColumbia, .Manitoba, .NewBrunswick, .NewfoundlandAndLabrador,
     .NorthwestTerritories, .NovaScotia, .Nunavut, .Ontario, .PrinceEdwardIsland, .Quebec,

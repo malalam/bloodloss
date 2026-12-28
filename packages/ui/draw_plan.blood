@@ -187,7 +187,9 @@ fn profile_form(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) 
         for i in 0..s.plan.members.len() {
             member_card(s, mut v, i, look, tk)
         }
-        ui_button(mut v, "add_member", "Add member", .Secondary, .Sm, look, Msg.AddMember)
+        if s.plan.members.len() < 2u64 {
+            ui_button(mut v, "add_member", "Add spouse", .Secondary, .Sm, look, Msg.AddMember)
+        }
     }
 }
 
@@ -195,9 +197,13 @@ fn member_card(s: State, mut v: ui.View<Msg>, i: u64, look: Look, tk: ui.tokens.
     let st = st_card_flat(mut v, look)
     v.col_at("member", i, ui.Box { style: st, gap: 8.0 }) { mut v =>
         v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            v.label_styled("Member ${i + 1u64}", st_strong(mut v, look))
+            if i == 0u64 {
+                v.label_styled("Member 1 — primary", st_strong(mut v, look))
+            } else {
+                v.label_styled("Spouse / Partner", st_strong(mut v, look))
+            }
             v.space()
-            if s.plan.members.len() > 1u64 { remove_button(mut v, "del", "Remove", look, Msg.DelMember(i)) }
+            if s.plan.members.len() > 1u64 { remove_button(mut v, "del", if i == 0u64 { "Remove" } else { "Remove spouse" }, look, Msg.DelMember(i)) }
         }
         v.row("r1", ui.Box { h: .Hug, gap: 8.0 }) { mut v =>
             field_box(mut v, "name", "Name", text_of(s, "member.${i}.name", s.plan.members[i].name), error_of(s, "member.${i}.name"), look, |move t| Msg.Set("member.${i}.name".clone(), move t))
@@ -230,7 +236,9 @@ fn member_us_rows(s: State, mut v: ui.View<Msg>, i: u64, look: Look, tk: ui.toke
 fn member_canada_rows(s: State, mut v: ui.View<Msg>, i: u64, look: Look, tk: ui.tokens.Theme) {
     let pkey = "member.${i}.province"
     v.row("ca1", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
-        choice_select(mut v, "province", "Province (Dec 31)", "Choose province", PROVINCE_LABELS, .Some(province_index(s.plan.members[i].province)), s.open_sel == pkey, Msg.SelectToggle(pkey.clone()), look, tk, |ix| Msg.Set(pkey.clone(), std.text.show(ix)))
+        if i == 0u64 {
+            choice_select(mut v, "province", "Province (Dec 31, household)", "Choose province", PROVINCE_LABELS, .Some(province_index(s.plan.members[i].province)), s.open_sel == pkey, Msg.SelectToggle(pkey.clone()), look, tk, |ix| Msg.Set(pkey.clone(), std.text.show(ix)))
+        }
         field_box(mut v, "cpp_amount", "CPP $/yr at 65 (0 = none)", text_of(s, "member.${i}.cpp_amount", money_field_text(s.plan.members[i].cpp_amount_at_65_cents)), error_of(s, "member.${i}.cpp_amount"), look, |move t| Msg.Set("member.${i}.cpp_amount".clone(), move t))
         field_box(mut v, "cpp_start_age", "CPP start age (60-70)", text_of(s, "member.${i}.cpp_start_age", "${s.plan.members[i].cpp_start_age}"), error_of(s, "member.${i}.cpp_start_age"), look, |move t| Msg.Set("member.${i}.cpp_start_age".clone(), move t))
     }
@@ -283,6 +291,11 @@ fn account_card(s: State, mut v: ui.View<Msg>, i: u64, look: Look, tk: ui.tokens
             field_box_hint(mut v, "return", "Return override %", "Blank = blended", text_of(s, "account.${i}.return", opt_pct_text(s.plan.accounts[i].expected_return)), error_of(s, "account.${i}.return"), look, |move t| Msg.Set("account.${i}.return".clone(), move t))
             field_box_hint(mut v, "contrib_end_age", "Stop contributions at age", "Blank = never", text_of(s, "account.${i}.contrib_end_age", opt_int_text(match s.plan.accounts[i].contribution_end_age { .Some(a) => .Some(a.to_i64()), .None => .None })), error_of(s, "account.${i}.contrib_end_age"), look, |move t| Msg.Set("account.${i}.contrib_end_age".clone(), move t))
         }
+        if s.plan.members.len() > 1u64 {
+            v.row("r_owner", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
+                choice_tabs(mut v, "owner", "Owner", OWNER_LABELS, account_owner_index(s.plan.accounts[i].owner), look, tk, |ix| Msg.Set("account.${i}.owner".clone(), std.text.show(ix)))
+            }
+        }
         if s.plan.accounts[i].kind is .Roth401k || s.plan.accounts[i].kind is .Roth403b {
             v.row("r5", ui.Box { h: .Hug, gap: 8.0, align: .End }) { mut v =>
                 switch_box(mut v, "employer_roth", "Employer match goes into Roth (off: pre-tax employer sub-account)", s.plan.accounts[i].employer_contributions_roth, look, tk, Msg.Toggle("account.${i}.employer_roth".clone()))
@@ -301,7 +314,11 @@ fn incomes_form(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) 
         for i in 0..s.plan.incomes.len() {
             income_card(s, mut v, i, look, tk)
         }
-        ui_button(mut v, "add_income", "Add income", .Secondary, .Sm, look, Msg.AddIncome)
+        v.row("presets", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            ui_button(mut v, "add_income", "Add income", .Secondary, .Sm, look, Msg.AddIncome)
+            ui_button(mut v, "add_inheritance", "Add inheritance / windfall", .Ghost, .Sm, look, Msg.AddInheritance)
+            ui_button(mut v, "add_support", "Add supportive income", .Ghost, .Sm, look, Msg.AddSupportIncome)
+        }
     }
 }
 
@@ -333,6 +350,11 @@ fn income_card(s: State, mut v: ui.View<Msg>, i: u64, look: Look, tk: ui.tokens.
             field_box(mut v, "growth", "Real growth %/yr", text_of(s, "income.${i}.growth", pct_field_text(s.plan.incomes[i].growth_rate)), error_of(s, "income.${i}.growth"), look, |move t| Msg.Set("income.${i}.growth".clone(), move t))
             field_box(mut v, "withholding", "Withholding %", text_of(s, "income.${i}.withholding", pct_field_text(s.plan.incomes[i].withholding_rate)), error_of(s, "income.${i}.withholding"), look, |move t| Msg.Set("income.${i}.withholding".clone(), move t))
             switch_box(mut v, "inflation", "Inflation-adjusted", s.plan.incomes[i].inflation_adjusted, look, tk, Msg.Toggle("income.${i}.inflation".clone()))
+        }
+        if s.plan.members.len() > 1u64 {
+            v.row("r_owner", ui.Box { h: .Hug, gap: 14.0, align: .End }) { mut v =>
+                choice_tabs(mut v, "owner", "Owner", OWNER_LABELS, account_owner_index(s.plan.incomes[i].owner), look, tk, |ix| Msg.Set("income.${i}.owner".clone(), std.text.show(ix)))
+            }
         }
     }
 }
