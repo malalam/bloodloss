@@ -2492,6 +2492,244 @@ test "FR-003: two-member household — spouse works past the primary's retiremen
     assert planner.qa.plan_issues(three).len() > 0
 }
 
+// ───────────────────────────── two-member household wave: MFJ spouse wages, couple cases, survivor, CA couple, presets ─────────────────────────────
+
+/// thing2 b590ae9: planner.us.TaxFacts.spouse_wages_cents (MFJ only; ignored Single/HOH) and the
+/// per-earner payroll helper (IRC 3121(a)(1) per-person SS wage base; IRC 3101(b)(2)(A)(i) 0.9%
+/// Additional Medicare on combined MFJ wages over $250,000; IRC 63(f) spouse_65_plus).
+test "US households: spouse_wages_cents payroll per earner and MFJ combined tax oracles" {
+    // payroll_tax_household_cents: 200k + 200k -> SS 6.2% x 184,500 x 2 + 1.45% x 400,000 + 0.9% x 150,000
+    assert planner.us.payroll_tax_household_cents(20_000_000, 20_000_000, .MarriedFilingJointly, 1.0) == 3_002_800
+    assert planner.us.payroll_tax_household_cents(10_000_000, 10_000_000, .MarriedFilingJointly, 1.0) == 1_530_000
+    assert planner.us.payroll_tax_household_cents(15_000_000, 15_000_000, .MarriedFilingJointly, 1.0) == 2_340_000
+    assert planner.us.payroll_tax_household_cents(30_000_000, 0, .MarriedFilingJointly, 1.0) == 1_623_900
+    assert planner.us.payroll_tax_cents(20_000_000, .MarriedFilingJointly, 1.0) == 1_433_900
+    // settle MFJ 200k + 200k
+    let a = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .MarriedFilingJointly, wages_cents: 20_000_000, spouse_wages_cents: 20_000_000, inflation_index: 1.0 })
+    assert a.gross_income_cents == 40_000_000
+    assert a.agi_cents == 40_000_000
+    assert a.standard_deduction_cents == 3_220_000
+    assert a.taxable_income_cents == 36_780_000
+    assert a.federal_income_tax_cents == 7_346_800
+    assert a.payroll_tax_cents == 3_002_800
+    assert a.total_tax_cents == 10_349_600
+    assert a.marginal_rate == 0.24
+    // settle MFJ 100k + 100k
+    let b = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .MarriedFilingJointly, wages_cents: 10_000_000, spouse_wages_cents: 10_000_000, inflation_index: 1.0 })
+    assert b.taxable_income_cents == 16_780_000
+    assert b.federal_income_tax_cents == 2_634_000
+    assert b.payroll_tax_cents == 1_530_000
+    assert b.total_tax_cents == 4_164_000
+    assert b.marginal_rate == 0.22
+    // Single / HOH ignore spouse_wages_cents
+    let s1 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, wages_cents: 5_000_000, inflation_index: 1.0 })
+    let s2 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, wages_cents: 5_000_000, spouse_wages_cents: 5_000_000, inflation_index: 1.0 })
+    assert s2.agi_cents == 5_000_000 && s2.federal_income_tax_cents == 382_000 && s2.payroll_tax_cents == 382_500 && s2.total_tax_cents == 764_500
+    assert s1.federal_income_tax_cents == s2.federal_income_tax_cents && s1.payroll_tax_cents == s2.payroll_tax_cents
+    let h1 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .HeadOfHousehold, wages_cents: 5_000_000, spouse_wages_cents: 5_000_000, inflation_index: 1.0 })
+    assert h1.taxable_income_cents == 2_585_000 && h1.federal_income_tax_cents == 274_800 && h1.payroll_tax_cents == 382_500 && h1.total_tax_cents == 657_300
+    // spouse_65_plus: MFJ 60k + 60k both 65+ -> additional 3,300; only spouse 65+ -> 1,650
+    let both = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .MarriedFilingJointly, wages_cents: 6_000_000, spouse_wages_cents: 6_000_000, filer_65_plus: true, spouse_65_plus: true, inflation_index: 1.0 })
+    assert both.additional_standard_deduction_cents == 330_000
+    assert both.standard_deduction_cents == 3_550_000
+    assert both.taxable_income_cents == 8_450_000
+    assert both.federal_income_tax_cents == 964_400
+    assert both.payroll_tax_cents == 918_000
+    assert both.total_tax_cents == 1_882_400
+    assert both.marginal_rate == 0.12
+    let spouse_only = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .MarriedFilingJointly, wages_cents: 6_000_000, spouse_wages_cents: 6_000_000, filer_65_plus: false, spouse_65_plus: true, inflation_index: 1.0 })
+    assert spouse_only.additional_standard_deduction_cents == 165_000
+    assert spouse_only.standard_deduction_cents == 3_385_000
+    assert spouse_only.taxable_income_cents == 8_615_000
+    assert spouse_only.federal_income_tax_cents == 984_200
+    assert spouse_only.total_tax_cents == 1_902_200
+    // deferral clamp: deferrals above the household's wages reduce AGI to 0, FICA on gross wages
+    let d = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .MarriedFilingJointly, wages_cents: 3_000_000, spouse_wages_cents: 3_000_000, pre_tax_deferrals_cents: 7_000_000, inflation_index: 1.0 })
+    assert d.agi_cents == 0 && d.federal_income_tax_cents == 0 && d.payroll_tax_cents == 459_000 && d.total_tax_cents == 459_000 && d.gross_income_cents == 6_000_000
+}
+
+/// (a) US MFJ couple: primary born 1961 (65 in 2026, retired at start, life 70), spouse born 1966
+/// (60 in 2026, retires at own 65 = 2031, life 72 -> 2038): spouse keeps working after the
+/// primary retires; spouse's 401(k) ($10,000, owner 1) gets $6,000/yr while the spouse works;
+/// spend $10,000/yr; MFJ; zero returns. Horizon = spouse's life expectancy -> 12 rows 2026-2037
+/// (primary 76 at the end). 2026: income 6,000,000 (spouse salary); taxable = 6,000,000 - 600,000
+/// deferral - 3,385,000 (MFJ 3,220,000 + filer-65 165,000) = 2,015,000 -> federal 10% x 2,015,000 =
+/// 201,500; FICA 7.65% x 6,000,000 = 459,000; total 660,500; leftover 6,000,000 - 600,000 - 660,500
+/// - 1,000,000 spending = 3,739,500 saved -> bucket; balance 5,339,500 (401k 1,600,000 + bucket
+/// 3,739,500). 2026-2030 income 6,000,000 each; 2031 spouse retires -> income 0 and spending is
+/// funded by withdrawals 1,000,000/yr. spouse_65_plus: MFJ $50,000 pension -> 145,000 federal
+/// when both are 65+ (std 3,550,000, taxable 1,450,000) vs 161,500 when the spouse is 50.
+test "FR-003 US MFJ couple: spouse works until own retirement, spouse 401(k), spouse_65_plus" {
+    let h1 = planner.core.Plan {
+        name: "Couple H1"
+        start_year: 2026, start_month: 1
+        members: [
+            planner.core.Member { name: "A", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 70 }
+            planner.core.Member { name: "B", birth_year: 1966, birth_month: 1, retirement_age: 65, life_expectancy: 72, salary_cents: 6_000_000 }
+        ]
+        strategy: .FixedAge { age: 65 }
+        accounts: [planner.core.Account { id: "b401", name: "B 401k", kind: .Traditional401k, balance_cents: 1_000_000, owner: 1 }]
+        contribution_rules: [planner.core.ContributionRule { id: "r", account_id: "b401", rank: 0, amount: .DollarAmount { cents: 600_000 } }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 1_000_000 }
+        market: zero_market()
+        tax: planner.core.TaxSettings { filing_status: .MarriedFilingJointly }
+    }
+    assert planner.qa.plan_issues(h1.clone()).len() == 0
+    let p1 = planner.engine.project_fixed(h1)
+    assert p1.rows.len() == 12
+    assert p1.context.end_year == 2037 && p1.context.end_age == 76 && p1.context.start_age == 65
+    let r0 = p1.rows[0]
+    assert r0.income_cents == 6_000_000
+    assert r0.taxes.federal_tax_cents == 201_500
+    assert r0.taxes.payroll_tax_cents == 459_000
+    assert r0.taxes.total_tax_cents == 660_500
+    assert r0.contributions_cents == 4_339_500           // 600,000 deferral + 3,739,500 leftover saved
+    assert r0.withdrawals_cents == 0
+    assert r0.total_balance_cents == 5_339_500
+    assert p1.rows[4].year == 2030 && p1.rows[4].income_cents == 6_000_000
+    assert p1.rows[5].year == 2031 && p1.rows[5].income_cents == 0       // spouse reaches 65 -> retires
+    assert p1.rows[5].withdrawals_cents == 1_000_000
+    assert p1.rows[11].year == 2037 && p1.rows[11].total_balance_cents == 15_697_500
+
+    // spouse_65_plus switches the additional standard deduction on when the spouse turns 65
+    let base = planner.core.Plan {
+        name: "Spouse 65 probe"
+        start_year: 2026, start_month: 1
+        members: [
+            planner.core.Member { name: "A", birth_year: 1956, birth_month: 1, retirement_age: 65, life_expectancy: 70 }
+            planner.core.Member { name: "B", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 70 }
+        ]
+        strategy: .FixedAge { age: 65 }
+        incomes: [planner.core.IncomeStream { id: "pen", name: "Pension", kind: .OtherIncome, amount_cents: 5_000_000, frequency: .Yearly, start: .Start, end: .None, inflation_adjusted: false }]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+        tax: planner.core.TaxSettings { filing_status: .MarriedFilingJointly }
+    }
+    let both65 = planner.engine.project_fixed(base.clone())
+    assert both65.rows[0].taxes.taxable_income_cents == 1_450_000
+    assert both65.rows[0].taxes.federal_tax_cents == 145_000
+    let younger = planner.core.Plan { members: [
+        planner.core.Member { name: "A", birth_year: 1956, birth_month: 1, retirement_age: 65, life_expectancy: 70 }
+        planner.core.Member { name: "B", birth_year: 1976, birth_month: 1, retirement_age: 65, life_expectancy: 70 }
+    ], ..base.clone() }
+    let spouse50 = planner.engine.project_fixed(younger)
+    assert spouse50.rows[0].taxes.taxable_income_cents == 1_615_000
+    assert spouse50.rows[0].taxes.federal_tax_cents == 161_500
+
+    // DEFECT (engine wiring pending, reported to thing1): two high earners must pay payroll on the
+    // per-earner SS wage base (oracle 3,002,800c for 200k + 200k). The engine currently combines
+    // wages into one FICA calculation (1,858,900c).
+    let two = planner.core.Plan {
+        name: "Two earners"
+        start_year: 2026, start_month: 1
+        members: [
+            planner.core.Member { name: "A", birth_year: 1961, birth_month: 1, retirement_age: 70, life_expectancy: 72, salary_cents: 20_000_000 }
+            planner.core.Member { name: "B", birth_year: 1966, birth_month: 1, retirement_age: 70, life_expectancy: 72, salary_cents: 20_000_000 }
+        ]
+        strategy: .FixedAge { age: 70 }
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+        tax: planner.core.TaxSettings { filing_status: .MarriedFilingJointly }
+    }
+    let r2 = planner.engine.project_fixed(two).rows[0]
+    assert r2.income_cents == 40_000_000
+    assert r2.taxes.payroll_tax_cents == 3_002_800       // per-earner SS wage base (oracle)
+}
+
+/// (b)+(c) Two Social Security claims with their own claim ages and the survivor years: primary
+/// born 1956 (70 in 2026, claim 70 -> 3,104,000/yr, life expectancy 72 -> payments stop at 2028),
+/// spouse born 1961 (65 in 2026, claim 65 -> 2,080,000/yr, life expectancy 68 -> stops at 2029).
+/// Horizon = later life expectancy (spouse 68 -> 2029-01 -> 3 rows 2026-2028; primary 72 at the
+/// end). 2026/2027 income 5,184,000; 2028 the survivor (spouse) keeps 2,080,000 alone. MFJ: the
+/// family's provisional income (50% x 5,184,000 = 2,592,000) stays under the 3,200,000 base -> no
+/// taxable Social Security, tax 0.
+test "FR-003 two SS claims (own claim ages) and the survivor years after the primary's life expectancy" {
+    let plan = planner.core.Plan {
+        name: "SS two"
+        start_year: 2026, start_month: 1
+        members: [
+            planner.core.Member { name: "A", birth_year: 1956, birth_month: 1, retirement_age: 70, life_expectancy: 72, ss_amount_at_fra_cents: 2_400_000, ss_claim_age: 70 }
+            planner.core.Member { name: "B", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 68, ss_amount_at_fra_cents: 2_400_000, ss_claim_age: 65 }
+        ]
+        strategy: .FixedAge { age: 70 }
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+        tax: planner.core.TaxSettings { filing_status: .MarriedFilingJointly }
+    }
+    assert planner.us.benefit_cents(.RetiredWorker, 2_400_000, 70, 1956) == 3_104_000
+    assert planner.us.benefit_cents(.RetiredWorker, 2_400_000, 65, 1961) == 2_080_000
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 3
+    assert proj.context.end_year == 2028 && proj.context.end_age == 72
+    assert proj.rows[0].income_cents == 5_184_000 && proj.rows[0].taxes.total_tax_cents == 0
+    assert proj.rows[1].income_cents == 5_184_000
+    assert proj.rows[2].income_cents == 2_080_000          // primary gone: only the spouse's own SS remains
+    assert proj.rows[2].taxes.total_tax_cents == 0
+    assert proj.rows[2].total_balance_cents == 12_448_000
+}
+
+/// (d) CA couple: both members 70 in 2026 with CPP max $18,091.80 + OAS $9,150 at 65 (Ontario,
+/// life expectancy 72 -> 2 rows 2026-2027): cpp_cents 3,618,360 and oas_cents 1,830,000 in the
+/// row; the tax equals planner.ca.settle on those facts (filer_65_plus + spouse_65_plus) with
+/// couple_split off (665,898c) or on via TaxSettings.income_splitting (144,086c).
+test "FR-003 CA couple: CPP/OAS for both members with income_splitting off and on" {
+    let ca = planner.core.Plan {
+        name: "CA couple"
+        country: .Ca
+        start_year: 2026, start_month: 1
+        members: [
+            planner.core.Member { name: "A", birth_year: 1956, birth_month: 1, retirement_age: 65, life_expectancy: 72, province: .Ontario, cpp_amount_at_65_cents: 1_809_180, cpp_start_age: 65, oas_amount_at_65_cents: 915_000, oas_start_age: 65 }
+            planner.core.Member { name: "B", birth_year: 1956, birth_month: 1, retirement_age: 65, life_expectancy: 72, cpp_amount_at_65_cents: 1_809_180, cpp_start_age: 65, oas_amount_at_65_cents: 915_000, oas_start_age: 65 }
+        ]
+        strategy: .FixedAge { age: 65 }
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+        tax: planner.core.TaxSettings { filing_status: .Single, state_tax_rate: 0.0, income_splitting: false }
+    }
+    let p1 = planner.engine.project_fixed(ca.clone())
+    assert p1.rows.len() == 2
+    let r0 = p1.rows[0]
+    assert r0.income_cents == 5_448_360
+    assert r0.cpp_cents == 3_618_360
+    assert r0.oas_cents == 1_830_000
+    let off = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, cpp_cents: 3_618_360, oas_cents: 1_830_000, filer_65_plus: true, spouse_65_plus: true, couple_split: false, inflation_index: 1.0 })
+    assert r0.taxes.total_tax_cents == off.total_tax_cents
+    let split = planner.core.Plan { tax: planner.core.TaxSettings { filing_status: .Single, state_tax_rate: 0.0, income_splitting: true }, ..ca.clone() }
+    let p2 = planner.engine.project_fixed(split)
+    let on = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Ontario, cpp_cents: 3_618_360, oas_cents: 1_830_000, filer_65_plus: true, spouse_65_plus: true, couple_split: true, inflation_index: 1.0 })
+    assert p2.rows[0].taxes.total_tax_cents == on.total_tax_cents
+    assert p2.rows[0].taxes.total_tax_cents < r0.taxes.total_tax_cents
+}
+
+/// (e)+(f) Inheritance one-time tax-free lump sum in June 2027 ($500,000) + supportive income
+/// $12,000/yr tax-free from the start; member 65 in 2026 (born 1961, life 70), Savings $100,000,
+/// zero market: 2026 income 1,200,000, tax 0, balance 11,200,000; 2027 income 51,200,000 (the
+/// lump lands in savings, no tax, no withdrawal), balance 62,400,000; every later year
+/// +1,200,000 tax-free.
+test "FR-003 presets: inheritance lump sum (tax-free, lands in savings) and supportive income" {
+    let plan = planner.core.Plan {
+        name: "Inheritance"
+        start_year: 2026, start_month: 1
+        members: [planner.core.Member { name: "A", birth_year: 1961, birth_month: 1, retirement_age: 65, life_expectancy: 70 }]
+        strategy: .FixedAge { age: 65 }
+        accounts: [planner.core.Account { id: "s", name: "Savings", kind: .Savings, balance_cents: 10_000_000 }]
+        incomes: [
+            planner.core.IncomeStream { id: "win", name: "Inheritance", kind: .TaxFree, amount_cents: 50_000_000, frequency: .OneTime, start: .Date { year: 2027, month: 6 }, end: .None, inflation_adjusted: false }
+            planner.core.IncomeStream { id: "sup", name: "Family support", kind: .TaxFree, amount_cents: 1_200_000, frequency: .Yearly, start: .Start, end: .None, inflation_adjusted: false }
+        ]
+        spending: planner.core.SpendingSettings { mode: .Amount, annual_cents: 0 }
+        market: zero_market()
+    }
+    assert planner.qa.plan_issues(plan.clone()).len() == 0
+    let proj = planner.engine.project_fixed(plan)
+    assert proj.rows.len() == 5
+    assert proj.rows[0].income_cents == 1_200_000 && proj.rows[0].taxes.total_tax_cents == 0 && proj.rows[0].total_balance_cents == 11_200_000
+    assert proj.rows[1].income_cents == 51_200_000 && proj.rows[1].taxes.total_tax_cents == 0 && proj.rows[1].total_balance_cents == 62_400_000
+    assert proj.rows[1].withdrawals_cents == 0
+    assert proj.rows[2].income_cents == 1_200_000 && proj.rows[2].total_balance_cents == 63_600_000
+    assert proj.rows[4].total_balance_cents == 66_000_000
+}
+
 // ───────────────────────────── engine acceptance fixtures ─────────────────────────────
 // Every fixture is described in fixtures/<name>/expected.json (plan + hand arithmetic).
 
