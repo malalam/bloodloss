@@ -326,8 +326,15 @@ fn draw_plan_tab(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme,
 
 fn draw_summary_column(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme, vp: ui.Size) {
     draw_scenario_tabs(s, mut v, look, tk)
+    if s.plan.simulation.mode is .MonteCarloStochastic && s.mc is .None && s.drill is .None {
+        draw_prepare_checklist(s, mut v, look)
+        draw_plan_issues(s, mut v, look)
+        draw_mc_idle(s, mut v, look)
+        return
+    }
     if s.mc is .Some(mc) && s.drill is .None {
         draw_prepare_checklist(s, mut v, look)
+        draw_mc_run_controls(s, mut v, look, true)
         draw_mc_cards(s, mc, mut v, look)
         draw_plan_issues(s, mut v, look)
         draw_runout_warning(s, mut v, look)

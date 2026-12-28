@@ -12,6 +12,13 @@ pub fn apply(mut s: State, move msg: Msg) {
         | .AddRule | .DelRule(_) | .AddStep | .DelStep(_) | .AddMember | .DelMember(_)
         | .AddConversion | .DelConversion(_) | .OpenPlan(_)
     let cleans = msg is .Save | .SaveAndClose | .DiscardAndClose | .LoadDemo | .Reset | .ResetConfirm | .Template(_) | .ConfirmImport
+    // UI-only messages (hover, tabs, dialogs, debounced recompute, MC run) do not bump `rev`,
+    // so the native host skips the session file write for them.
+    let noisy = msg is .Hover(_, _) | .HoverLeave(_) | .Explain(_) | .ExplainClose | .ToggleSection(_) | .Tab(_)
+        | .SelectToggle(_) | .DrillTrial(_) | .DrillBack | .DrillPercentile(_) | .TrialSort(_) | .TrialDir
+        | .ToggleSeries(_) | .ToggleReal | .AppearanceToggle | .AppearanceClose | .MoreToggle | .MoreClose
+        | .ResetAsk | .ResetCancel | .CancelClose | .CancelImport | .RecalcNow | .RunMonteCarlo
+        | .CloseRequested | .QuitRequested
     match move msg {
         .Set(key, value) => set_field(mut s, key, value)
         .Toggle(key) => toggle_field(mut s, key)
@@ -114,9 +121,14 @@ pub fn apply(mut s: State, move msg: Msg) {
         }
         .TrialDir => s.trial_desc = !s.trial_desc
         .Scenario(ix) => {
-            s.scenario = if ix > 2u64 { 1u64 } else { ix }
+            s.scenario = if ix == 0u64 { 0u64 } else { 1u64 }
             recompute(mut s)
         }
+        .RecalcNow => {
+            // Bump rev only when a debounced recompute actually ran (native writes the session then).
+            if s.pending_recalc { recompute(mut s); s.rev += 1u64 }
+        }
+        .RunMonteCarlo => run_mc(mut s)
         .Explain(k) => s.explain = .Some(k)
         .ExplainClose => s.explain = .None
         .Palette(ix) => s.palette = if ix > 4u64 { 0u64 } else { ix }
@@ -146,6 +158,7 @@ pub fn apply(mut s: State, move msg: Msg) {
     }
     if edits { s.dirty = true }
     if cleans { s.dirty = false }
+    if !noisy { s.rev += 1u64 }
 }
 
 /// Focus target of the explain dialog's Close button (used to move keyboard focus into the modal).
@@ -157,16 +170,20 @@ pub fn explain_close_id() -> ui.Id {
 /// its Close button so keyboard users land inside the dialog.
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let wants_focus = msg is .Explain(_)
+    let typed = msg is .Set(_, _)
     apply(mut s, move msg)
     if wants_focus { cmds.focus(explain_close_id()) }
+    if typed && s.pending_recalc { cmds.after(std.time.millis(300), Msg.RecalcNow) }
 }
 
 /// Web `on` for `ui.web.Surface`: applies the message and returns the commands (with the same
 /// dialog focus move).
 pub fn web_on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let wants_focus = msg is .Explain(_)
+    let typed = msg is .Set(_, _)
     apply(mut s, move msg)
     if wants_focus { cmds.focus(explain_close_id()) }
+    if typed && s.pending_recalc { cmds.after(std.time.millis(300), Msg.RecalcNow) }
     move cmds
 }
 
@@ -326,10 +343,10 @@ fn set_field(mut s: State, key: str, value: str) {
         "conv" => apply_conv(mut s, key, parts, value)
         _ => {}
     }
-    // Only re-project when a compute-affecting value actually changed: label edits and
-    // rejected edits leave the projection and metrics alone.
+    // Typing is debounced: mark the projection pending and let `on`/`web_on` schedule
+    // `Msg.RecalcNow` (≈300 ms). Plan name edits and rejected edits leave it untouched.
     let cosmetic = key == "plan.name"
-    if !cosmetic && error_of(s, key) == "" { recompute(mut s) }
+    if !cosmetic && error_of(s, key) == "" { s.pending_recalc = true }
 }
 
 fn toggle_field(mut s: State, key: str) {

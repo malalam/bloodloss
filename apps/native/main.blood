@@ -74,6 +74,7 @@ fn load_plan(mut s: planner.ui.State) needs { std.sys.Fs, std.sys.Env } {
 }
 
 fn on_native(mut s: planner.ui.State, move msg: planner.ui.Msg, mut cmds: ui.Cmds<planner.ui.Msg>) needs { std.sys.Fs, std.sys.Env } {
+    let rev_before = s.rev
     // Close button / Cmd+Q / app quit: ask only when there are unsaved edits.
     if msg is .CloseRequested || msg is .QuitRequested {
         if !s.dirty {
@@ -109,7 +110,9 @@ fn on_native(mut s: planner.ui.State, move msg: planner.ui.Msg, mut cmds: ui.Cmd
         return
     }
     planner.ui.on(mut s, move msg, mut cmds)
-    write_session(s)
+    // Only write the session file when the plan or a preference actually changed (UI-only
+    // messages such as hover moves, tab switches and the debounced recompute keep `rev`).
+    if s.rev != rev_before { write_session(s) }
 }
 
 pub fn main() -> u8 {

@@ -110,7 +110,7 @@ pub fn report_html(s: State) -> str {
     out.push("<p>Monthly ledger with annual tax settlement. Each account earns its allocation's blended return (bonds vs stocks; cash for savings). Contributions follow the rules in rank order; withdrawals follow the plan's withdrawal order; spending is the withdrawal-rate or amount target grossed up for tax.</p>\n")
     out.push("<p>Headline figures come from planner.engine.analyze; the plan check comes from planner.core.validate. Portfolio at retirement = balances at the start of the calendar year retirement begins. Success = reaches the retirement age with no spending shortfall in any year.</p>\n")
     out.push("<p>Taxes use the year-versioned rule tables: planner.us for United States federal rules, planner.ca for Canadian federal and provincial rules (RRSP/RRIF minimums, CPP/OAS). Monte Carlo figures are percentiles and probabilities over the seeded runs.</p>\n")
-    out.push("<p class=\"muted\">Engine ${html_escape(planner.engine.engine_version())} · US rules ${html_escape(planner.us.rules_id())} · CA rules ${html_escape(planner.ca.rules_id())} · default return scenario spread ±${planner.core.format_rate(planner.engine.DEFAULT_SCENARIO_SPREAD, 1)} pts</p>\n")
+    out.push("<p class=\"muted\">Engine ${html_escape(planner.engine.engine_version())} · US rules ${html_escape(planner.us.rules_id())} · CA rules ${html_escape(planner.ca.rules_id())} · return scenario: Pessimistic = returns −2 pts, Average = returns as entered</p>\n")
     out.push("</div>\n</body>\n</html>\n")
     out
 }

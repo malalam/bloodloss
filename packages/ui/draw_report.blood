@@ -172,7 +172,7 @@ pub fn draw_report_tab(s: State, mut v: ui.View<Msg>, vp: ui.Size) {
             report_line(mut v, "m1", "Monthly ledger with annual tax settlement. Each account earns its allocation's blended return (bonds vs stocks; cash for savings). Contributions follow the rules in rank order; withdrawals follow the plan's withdrawal order; spending is the withdrawal-rate or amount target grossed up for tax.", look)
             report_line(mut v, "m2", "Headline figures come from planner.engine.analyze; the plan check comes from planner.core.validate. Portfolio at retirement = balances at the start of the calendar year retirement begins. Success = reaches the retirement age with no spending shortfall in any year.", look)
             report_line(mut v, "m3", "Taxes use the year-versioned rule tables: planner.us for United States federal rules, planner.ca for Canadian federal and provincial rules (RRSP/RRIF minimums, CPP/OAS). Monte Carlo figures are percentiles and probabilities over the seeded runs.", look)
-            let constants = "Engine ${planner.engine.engine_version()} · US rules ${planner.us.rules_id()} · CA rules ${planner.ca.rules_id()} · default return scenario spread ±${planner.core.format_rate(planner.engine.DEFAULT_SCENARIO_SPREAD, 1)} pts"
+            let constants = "Engine ${planner.engine.engine_version()} · US rules ${planner.us.rules_id()} · CA rules ${planner.ca.rules_id()} · return scenario: Pessimistic = returns −2 pts, Average = returns as entered"
             report_line(mut v, "m4", constants, look)
             let _ = w
         }

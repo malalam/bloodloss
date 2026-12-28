@@ -6,10 +6,17 @@ pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens
     v.scroll("results", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
         if s.drill is .Some(trial) {
             draw_drill_view(s, trial, mut v, look, tk, vp)
+        } else if s.plan.simulation.mode is .MonteCarloStochastic && s.mc is .None {
+            draw_mode_note(s, mut v, look)
+            draw_scenario_tabs(s, mut v, look, tk)
+            draw_prepare_checklist(s, mut v, look)
+            draw_plan_issues(s, mut v, look)
+            draw_mc_idle(s, mut v, look)
         } else if s.mc is .Some(mc) {
             draw_mode_note(s, mut v, look)
             if s.drill is .None { draw_scenario_tabs(s, mut v, look, tk) }
             draw_prepare_checklist(s, mut v, look)
+            draw_mc_run_controls(s, mut v, look, true)
             draw_mc_cards(s, mc, mut v, look)
             draw_runout_warning(s, mut v, look)
             draw_plan_issues(s, mut v, look)
@@ -115,14 +122,15 @@ pub fn mode_label(s: State) -> str {
         .MonteCarloStochastic => "Mode: Monte Carlo — ${s.plan.simulation.sims} runs, seed ${s.plan.simulation.seed}".clone()
         .HistoricalReturns | .MonteCarloHistorical => "Mode: historical backtest — not available in this build".clone()
     }
+    if s.pending_recalc { return "${base} · Return scenario: ${scenario_name(s.scenario)} · updating…" }
     "${base} · Return scenario: ${scenario_name(s.scenario)}"
 }
 
-const SCENARIO_LABELS: [str; 3] = ["Conservative", "Expected", "Optimistic"]
+const SCENARIO_LABELS: [str; 2] = ["Pessimistic", "Average"]
 
 /// FR-124 view-only return scenario switch (the plan file is never modified).
 fn draw_scenario_tabs(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens.Theme) {
-    choice_tabs(mut v, "scenario", "Return scenario (−2 pts / as entered / +2 pts)", SCENARIO_LABELS, s.scenario, look, tk, |ix| Msg.Scenario(ix))
+    choice_tabs(mut v, "scenario", "Return scenario (Pessimistic = returns −2 pts · Average = as entered, the best case shown)", SCENARIO_LABELS, s.scenario, look, tk, |ix| Msg.Scenario(ix))
 }
 
 fn draw_mode_note(s: State, mut v: ui.View<Msg>, look: Look) {
@@ -517,7 +525,7 @@ pub fn draw_methodology_tab(s: State, mut v: ui.View<Msg>, look: Look) {
             bullet(mut v, "mf4", "Lifetime taxes = sum over tax years of federal + capital gains + NIIT + state/provincial + payroll + penalties.", look)
             bullet(mut v, "mf5", "Monte Carlo: probability of success = successful runs ÷ runs; chance of bankruptcy = runs that went Bankrupt in any year ÷ runs; final balances are percentiles across runs (Pn = index ⌊n/100 × runs⌋ of the ascending values).", look)
             v.label_styled("Build constants", st_h2(mut v, look))
-            let constants = "Engine ${planner.engine.engine_version()} · US rules ${planner.us.rules_id()} · CA rules ${planner.ca.rules_id()} · default return scenario spread ±${planner.core.format_rate(planner.engine.DEFAULT_SCENARIO_SPREAD, 1)} pts"
+            let constants = "Engine ${planner.engine.engine_version()} · US rules ${planner.us.rules_id()} · CA rules ${planner.ca.rules_id()} · return scenario: Pessimistic = returns −2 pts, Average = returns as entered"
             para(mut v, "mf6", constants, look)
             v.label_styled("This run", st_h2(mut v, look))
             let runline = if s.has_projection {
@@ -589,6 +597,30 @@ fn sorted_trial_order(mc: planner.core.MultiSummary, key: u64, desc: bool) -> Ve
     for i in 0..mc.trials.len() { order.push(i.to_u32()) }
     order.sort_by { a, b => trial_cmp(mc, a, b, key, desc) }
     move order
+}
+
+/// Monte Carlo mode before the first run: an idle card with the Run button.
+fn draw_mc_idle(s: State, mut v: ui.View<Msg>, look: Look) {
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let _ = sym
+    let st = st_card(mut v, look)
+    v.col("mc_idle", ui.Box { style: st, gap: 8.0 }) { mut v =>
+        v.label_styled("Monte Carlo hasn't been run yet", st_h2(mut v, look))
+        v.label_styled("Press Run Monte Carlo to simulate ${s.plan.simulation.sims} runs of the current plan (seed ${s.plan.simulation.seed}). Edits never trigger a batch automatically.", st_muted(mut v, look))
+        ui_button(mut v, "mc_run", "Run Monte Carlo (${s.plan.simulation.sims} runs)", .Primary, .Md, look, Msg.RunMonteCarlo)
+    }
+}
+
+/// Run / re-run controls shown with a Monte Carlo summary; warns when the plan changed since
+/// the summary on screen was computed.
+fn draw_mc_run_controls(s: State, mut v: ui.View<Msg>, look: Look, with_label: bool) {
+    let _ = with_label
+    v.row("mc_controls", ui.Box { h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+        ui_button(mut v, "mc_run", "Run Monte Carlo (${s.plan.simulation.sims} runs)", .Primary, .Sm, look, Msg.RunMonteCarlo)
+        if s.mc_stale {
+            v.label_styled("Plan changed since this run — press Run Monte Carlo to refresh (showing the last run).", st_warn(mut v, look))
+        }
+    }
 }
 
 fn draw_mc_residual_note(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, look: Look) {

@@ -71,8 +71,17 @@ pub struct State {
     pub pending_warnings: Vec<str> = []
     /// Transient status line (saved / loaded / errors).
     pub status: str = ""
-    /// FR-124 return scenario (view-only, never saved into the plan): 0 Conservative, 1 Expected, 2 Optimistic.
+    /// FR-124 return scenario (view-only, never saved into the plan): 0 Pessimistic
+    /// (Conservative: −2 pts on every return), 1 Average (Expected: as entered). Default Average.
     pub scenario: u64 = 1
+    /// Bumped by `apply` whenever a plan or preference changes; lets the native host skip
+    /// writing the session file for UI-only messages (hover, tabs, explain…).
+    pub rev: u64 = 0
+    /// A typed edit changed the plan and the projection has not been recomputed yet (debounced
+    /// recompute scheduled by `on`/`web_on` via `Msg.RecalcNow`).
+    pub pending_recalc: bool = false
+    /// Monte Carlo mode: the summary on screen is older than the plan (or has never been run).
+    pub mc_stale: bool = false
     /// FR-136 explain panel: which key figure is open (see `explain_metric`), `.None` = closed.
     pub explain: Option<u64> = .None
     /// FR-002/FR-140 saved plan copies (session-scoped): clone a plan, rename it, open or delete it.
@@ -156,8 +165,12 @@ pub enum Msg {
     TrialSort(u64),
     /// Flip the sort direction of the "All simulations" table.
     TrialDir,
-    /// Pick the view-only return scenario: 0 Conservative, 1 Expected, 2 Optimistic.
+    /// Pick the view-only return scenario: 0 Pessimistic (Conservative), 1 Average (Expected).
     Scenario(u64),
+    /// Debounced recompute (scheduled after typed edits; ignored when nothing is pending).
+    RecalcNow,
+    /// Run the Monte Carlo batch for the current plan (on demand).
+    RunMonteCarlo,
     /// FR-136: open the derivation panel for key figure `k`; `ExplainClose` closes it.
     Explain(u64),
     ExplainClose,
@@ -188,11 +201,12 @@ pub fn initial_state() -> State {
 
 /// The view-only return scenario chosen in the UI.
 pub fn scenario_of(ix: u64) -> planner.engine.ReturnScenario {
-    match ix { 0u64 => .Conservative, 2u64 => .Optimistic, _ => .Expected }
+    if ix == 0u64 { .Conservative } else { .Expected }
 }
 
+/// UI label for the view-only return scenario: "Pessimistic" (Conservative) or "Average" (Expected).
 pub fn scenario_name(ix: u64) -> str {
-    planner.engine.scenario_label(scenario_of(ix))
+    if ix == 0u64 { "Pessimistic".clone() } else { "Average".clone() }
 }
 
 /// The plan with the view-only return scenario applied (FR-124): a copy with market returns
@@ -209,11 +223,13 @@ pub fn effective_plan(s: State) -> planner.core.Plan {
 ///   MonteCarloStochastic -> project_many(sims, seed) -> MultiSummary (bands, probabilities)
 ///   anything unsupported -> state.blocked (no rows, no metrics, no table)
 pub fn recompute(mut s: State) {
+    s.pending_recalc = false
     s.issues = planner.core.validate(s.plan)
     s.drill = .None
     s.settlements = []
     s.chart = planner.core.ChartData {}
     s.has_chart = false
+    s.mc_stale = false
     match planner.engine.unsupported_reason(s.plan) {
         .Some(why) => {
             s.blocked = why
@@ -252,14 +268,15 @@ pub fn recompute(mut s: State) {
                     }
                 }
                 .MonteCarloStochastic => {
+                    // Monte Carlo never runs on an edit: mark the summary stale and let the user
+                    // press "Run Monte Carlo" (the last good summary stays visible).
                     s.projection = planner.core.Projection {}
                     s.metrics = planner.core.Metrics {}
-                    let eff = effective_plan(s)
-                    let sims = eff.simulation.sims
-                    let runs = if sims < 1u32 { 1u32 } else if sims > 2000u32 { 2000u32 } else { sims }
-                    let sum = planner.engine.project_many(eff, runs, eff.simulation.seed)
-                    s.has_projection = sum.years.len() > 0
-                    s.mc = .Some(sum)
+                    s.mc_stale = true
+                    match s.mc {
+                        .Some(mc) => s.has_projection = mc.years.len() > 0
+                        .None => s.has_projection = false
+                    }
                 }
                 .HistoricalReturns | .MonteCarloHistorical => {
                     s.mc = .None
@@ -271,6 +288,20 @@ pub fn recompute(mut s: State) {
             }
         }
     }
+}
+
+/// Run the Monte Carlo batch for the current plan (the "Run Monte Carlo" button). Keeps the
+/// effect plan (scenario applied) and the plan's runs/seed.
+pub fn run_mc(mut s: State) {
+    if !(s.plan.simulation.mode is .MonteCarloStochastic) { return }
+    if planner.engine.unsupported_reason(s.plan) is .Some(_) { return }
+    let eff = effective_plan(s)
+    let sims = eff.simulation.sims
+    let runs = if sims < 1u32 { 1u32 } else if sims > 2000u32 { 2000u32 } else { sims }
+    let sum = planner.engine.project_many(eff, runs, eff.simulation.seed)
+    s.has_projection = sum.years.len() > 0
+    s.mc = .Some(sum)
+    s.mc_stale = false
 }
 
 /// Open one Monte Carlo trial as a single path (analysis only; the batch summary in `state.mc`

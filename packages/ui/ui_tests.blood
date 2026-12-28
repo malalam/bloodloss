@@ -9,6 +9,11 @@ fn demo_state() -> State {
     s
 }
 
+/// Flush the debounced recompute a typed edit (`Set`) schedules.
+fn flush(mut s: State) {
+    if s.pending_recalc { apply(mut s, .RecalcNow) }
+}
+
 test "the initial and demo states draw every tab at desktop and narrow widths" {
     assert initial_state().plan.accounts.len() == 1u64
     assert demo_state().plan.accounts.len() == 4u64
@@ -41,15 +46,18 @@ test "the initial state is the core minimal start-here plan" {
 test "editing a money field applies cents and an invalid entry keeps the old value" {
     let s = demo_state()
     apply(mut s, .Set("account.2.balance".clone(), "40k".clone()))
+    flush(mut s)
     assert s.plan.accounts[2].balance_cents == 4_000_000
     assert error_of(s, "account.2.balance") == ""
     assert text_of(s, "account.2.balance", "unused") == "40k"
 
     apply(mut s, .Set("account.2.balance".clone(), "lots".clone()))
+    flush(mut s)
     assert s.plan.accounts[2].balance_cents == 4_000_000
     assert error_of(s, "account.2.balance") != ""
 
     apply(mut s, .Set("account.2.balance".clone(), "45,500".clone()))
+    flush(mut s)
     assert s.plan.accounts[2].balance_cents == 4_550_000
     assert error_of(s, "account.2.balance") == ""
 }
@@ -57,14 +65,17 @@ test "editing a money field applies cents and an invalid entry keeps the old val
 test "percent fields round-trip through the draft and reject out-of-range input" {
     let s = demo_state()
     apply(mut s, .Set("market.inflation".clone(), "3.5".clone()))
+    flush(mut s)
     assert std.f64.abs(s.plan.market.inflation - 0.035) < 1e-9
     assert error_of(s, "market.inflation") == ""
 
     apply(mut s, .Set("market.inflation".clone(), "999".clone()))
+    flush(mut s)
     assert std.f64.abs(s.plan.market.inflation - 0.035) < 1e-9
     assert error_of(s, "market.inflation") != ""
 
     apply(mut s, .Set("account.0.bonds".clone(), "60".clone()))
+    flush(mut s)
     assert std.f64.abs(s.plan.accounts[0].percent_bonds - 60.0) < 1e-9
 }
 
@@ -72,10 +83,13 @@ test "optional fields accept blank to clear and reject junk" {
     let s = demo_state()
     assert s.plan.accounts[3].cost_basis_cents is .None
     apply(mut s, .Set("account.3.cost_basis".clone(), "25k".clone()))
+    flush(mut s)
     assert s.plan.accounts[3].cost_basis_cents == .Some(2_500_000)
     apply(mut s, .Set("account.3.cost_basis".clone(), "".clone()))
+    flush(mut s)
     assert s.plan.accounts[3].cost_basis_cents is .None
     apply(mut s, .Set("account.3.cost_basis".clone(), "abc".clone()))
+    flush(mut s)
     assert error_of(s, "account.3.cost_basis") != ""
 }
 
@@ -89,8 +103,10 @@ test "time points parse and format" {
     assert timepoint_text(.Age { age: 60u8 }) == "Age 60"
     let s = demo_state()
     apply(mut s, .Set("expense.0.start".clone(), "Age 70".clone()))
+    flush(mut s)
     assert s.plan.expenses[0].start == .Age { age: 70u8 }
     apply(mut s, .Set("expense.0.start".clone(), "whenever".clone()))
+    flush(mut s)
     assert s.plan.expenses[0].start == .Age { age: 70u8 }
     assert error_of(s, "expense.0.start") != ""
 }
@@ -98,8 +114,10 @@ test "time points parse and format" {
 test "enums are set by option index and rejected out of range" {
     let s = demo_state()
     apply(mut s, .Set("account.1.kind".clone(), "4".clone()))
+    flush(mut s)
     assert s.plan.accounts[1].kind is .TraditionalIra
     apply(mut s, .Set("account.1.kind".clone(), "99".clone()))
+    flush(mut s)
     assert s.plan.accounts[1].kind is .TraditionalIra
     assert error_of(s, "account.1.kind") != ""
     apply(mut s, .Toggle("account.1.disabled".clone()))
@@ -111,6 +129,7 @@ test "enums are set by option index and rejected out of range" {
 test "adding and removing list rows keeps ids unique and clears stale feedback" {
     let s = demo_state()
     apply(mut s, .Set("account.0.name".clone(), "Renamed".clone()))
+    flush(mut s)
     assert s.drafts.len() == 1u64
     apply(mut s, .AddAccount)
     assert s.plan.accounts.len() == 5u64
@@ -149,16 +168,21 @@ test "deleting an account removes the rules that targeted it" {
 test "contribution rule amount follows its kind" {
     let s = demo_state()
     apply(mut s, .Set("rule.2.amount_kind".clone(), "0".clone()))
+    flush(mut s)
     assert s.plan.contribution_rules[2].amount is .DollarAmount { .. }
     apply(mut s, .Set("rule.2.amount".clone(), "5k".clone()))
+    flush(mut s)
     assert s.plan.contribution_rules[2].amount is .DollarAmount { .. }
     apply(mut s, .Set("rule.2.amount_kind".clone(), "1".clone()))
+    flush(mut s)
     apply(mut s, .Set("rule.2.amount".clone(), "12.5".clone()))
+    flush(mut s)
     match s.plan.contribution_rules[2].amount {
         .PercentRemaining { percent } => assert std.f64.abs(percent - 12.5) < 1e-9
         _ => assert false
     }
     apply(mut s, .Set("rule.2.amount_kind".clone(), "2".clone()))
+    flush(mut s)
     assert s.plan.contribution_rules[2].amount is .Unlimited
 }
 
@@ -167,9 +191,13 @@ test "employer formula edits create and patch the formula" {
     apply(mut s, .Toggle("rule.1.employer".clone()))
     assert s.plan.contribution_rules[1].employer is .Some(_)
     apply(mut s, .Set("rule.1.match_rate".clone(), "50".clone()))
+    flush(mut s)
     apply(mut s, .Set("rule.1.match_upto".clone(), "6".clone()))
+    flush(mut s)
     apply(mut s, .Set("rule.1.match_cap".clone(), "1000".clone()))
+    flush(mut s)
     apply(mut s, .Set("rule.1.flat".clone(), "3".clone()))
+    flush(mut s)
     match s.plan.contribution_rules[1].employer {
         .Some(f) => {
             assert f.match_tiers.len() == 1u64
@@ -189,8 +217,10 @@ test "asset payment switches between cash and loan without losing loan terms" {
     apply(mut s, .AddAsset)
     assert s.plan.physical_assets[0].payment is .Cash
     apply(mut s, .Set("asset.0.payment".clone(), "1".clone()))
+    flush(mut s)
     assert s.plan.physical_assets[0].payment is .Loan { .. }
     apply(mut s, .Set("asset.0.loan_apr".clone(), "6.25".clone()))
+    flush(mut s)
     match s.plan.physical_assets[0].payment {
         .Loan { apr, .. } => assert std.f64.abs(apr - 0.0625) < 1e-9
         .Cash => assert false
@@ -200,6 +230,7 @@ test "asset payment switches between cash and loan without losing loan terms" {
 test "export and import round-trip through the preview and MemoryStore" {
     let s = demo_state()
     apply(mut s, .Set("plan.name".clone(), "Round trip".clone()))
+    flush(mut s)
     let text = encode_plan(s.plan)
     let store = MemoryStore {}
     store.save(text)
@@ -242,9 +273,12 @@ test "an import stays pending until confirmed or cancelled" {
 test "load demo and reset replace the plan and clear feedback" {
     let s = initial_state()
     apply(mut s, .Set("plan.name".clone(), "Mine".clone()))
+    flush(mut s)
     apply(mut s, .Set("plan.start_year".clone(), "bad".clone()))
+    flush(mut s)
     apply(mut s, .Theme)
     apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    flush(mut s)
     let dark_before = s.dark
     apply(mut s, .Reset)
     assert s.plan.name == "My plan"
@@ -273,6 +307,7 @@ test "tabs, theme and sections toggle" {
     apply(mut s, .SelectToggle("account.0.kind".clone()))
     assert s.open_sel == "account.0.kind"
     apply(mut s, .Set("account.0.name".clone(), "Checking".clone()))
+    flush(mut s)
     assert s.open_sel == ""
 }
 
@@ -284,6 +319,7 @@ test "headline metrics are exactly planner.engine.analyze of the projection" {
     assert s.metrics == planner.engine.analyze(s.plan, p)
     assert s.issues.len() == planner.core.validate(s.plan).len()
     apply(mut s, .Set("plan.start_month".clone(), "6".clone()))
+    flush(mut s)
     let p2 = planner.engine.project_fixed(s.plan)
     assert s.metrics == planner.engine.analyze(s.plan, p2)
 }
@@ -378,6 +414,7 @@ test "switching the country to Canada projects with Canadian rules and Canadian 
     let s = demo_state()
     assert s.blocked == "" && s.has_projection
     apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    flush(mut s)
     assert s.blocked == ""
     assert s.has_projection
     assert s.projection.rows.len() > 0u64
@@ -385,14 +422,19 @@ test "switching the country to Canada projects with Canadian rules and Canadian 
     // the demo's US account kinds are flagged by the plan check in a Canadian plan
     assert s.issues.len() > 0u64
     apply(mut s, .Set("member.0.province".clone(), "1".clone()))
+    flush(mut s)
     assert s.plan.members[0].province is .BritishColumbia
     apply(mut s, .Set("member.0.cpp_amount".clone(), "12k".clone()))
+    flush(mut s)
     assert s.plan.members[0].cpp_amount_at_65_cents == 1_200_000
     apply(mut s, .Set("member.0.oas_amount".clone(), "8k".clone()))
+    flush(mut s)
     assert s.plan.members[0].oas_amount_at_65_cents == 800_000
     apply(mut s, .Set("member.0.cpp_start_age".clone(), "67".clone()))
+    flush(mut s)
     assert s.plan.members[0].cpp_start_age == 67u8
     apply(mut s, .Set("member.0.cpp_start_age".clone(), "40".clone()))
+    flush(mut s)
     assert s.plan.members[0].cpp_start_age == 67u8
     assert error_of(s, "member.0.cpp_start_age") != ""
     let shell = ui.Window.headless(.Dark)
@@ -403,6 +445,7 @@ test "switching the country to Canada projects with Canadian rules and Canadian 
     assert ca.h > 20.0
     // back to the US and the Canadian rows disappear
     apply(mut s, .Set("plan.country".clone(), "0".clone()))
+    flush(mut s)
     assert s.projection.context.rules_id == "us-federal-2026.v1"
     let scene2 = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
     scene2.prefer(.Instant)
@@ -426,9 +469,11 @@ test "a plan asking for historical returns is rejected visibly and recovers" {
 test "simulation mode routes to the matching engine entry point" {
     let s = demo_state()
     apply(mut s, .Set("sim.sims".clone(), "20".clone()))
+    flush(mut s)
     assert s.plan.simulation.sims == 20u32
     // stochastic: one seeded trial
     apply(mut s, .Set("sim.mode".clone(), "1".clone()))
+    flush(mut s)
     assert s.plan.simulation.mode is .StochasticReturns
     assert s.mc is .None
     assert s.has_projection
@@ -437,6 +482,8 @@ test "simulation mode routes to the matching engine entry point" {
     assert s.metrics == planner.engine.analyze(s.plan, s.projection)
     // Monte Carlo
     apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    flush(mut s)
+    apply(mut s, .RunMonteCarlo)
     assert s.plan.simulation.mode is .MonteCarloStochastic
     match s.mc {
         .Some(mc) => assert mc.runs == 20u32
@@ -458,6 +505,8 @@ test "simulation mode routes to the matching engine entry point" {
     assert tbl.w > 100.0
     // back to fixed
     apply(mut s, .Set("sim.mode".clone(), "0".clone()))
+    flush(mut s)
+    apply(mut s, .RunMonteCarlo)
     assert s.mc is .None
     assert s.has_projection
     assert s.projection.rows.len() > 0u64
@@ -466,9 +515,11 @@ test "simulation mode routes to the matching engine entry point" {
 test "simulation run count is capped at 2000" {
     let s = demo_state()
     apply(mut s, .Set("sim.sims".clone(), "5000".clone()))
+    flush(mut s)
     assert error_of(s, "sim.sims") != ""
     assert s.plan.simulation.sims == 500u32
     apply(mut s, .Set("sim.sims".clone(), "100".clone()))
+    flush(mut s)
     assert s.plan.simulation.sims == 100u32
     assert error_of(s, "sim.sims") == ""
 }
@@ -477,6 +528,7 @@ test "single-run projections keep their tax settlement notes; Monte Carlo keeps 
     let s = demo_state()
     assert s.settlements.len() == s.projection.rows.len()
     apply(mut s, .Set("sim.mode".clone(), "1".clone()))
+    flush(mut s)
     assert s.settlements.len() == s.projection.rows.len()
     assert s.settlements.len() > 0u64
     // a settlement note with unpaid residual renders the settlement card
@@ -489,14 +541,20 @@ test "single-run projections keep their tax settlement notes; Monte Carlo keeps 
     let .Some(card) = scene.rect_of(ui.key("root").child("main").child("body").child("split").child("summary").child("settlement")) else { assert false; return }
     assert card.h > 10.0
     apply(mut s, .Set("sim.sims".clone(), "12".clone()))
+    flush(mut s)
     apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    flush(mut s)
+    apply(mut s, .RunMonteCarlo)
     assert s.settlements.len() == 0u64
 }
 
 test "Monte Carlo trials can be sorted, drilled into and left again" {
     let s = demo_state()
     apply(mut s, .Set("sim.sims".clone(), "16".clone()))
+    flush(mut s)
     apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    flush(mut s)
+    apply(mut s, .RunMonteCarlo)
     apply(mut s, .TrialSort(1u64))
     assert s.trial_sort == 1u64 && s.trial_desc
     apply(mut s, .TrialSort(1u64))
@@ -550,7 +608,10 @@ test "Monte Carlo trials can be sorted, drilled into and left again" {
 test "the all-simulations table is rendered in Monte Carlo mode" {
     let s = demo_state()
     apply(mut s, .Set("sim.sims".clone(), "12".clone()))
+    flush(mut s)
     apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    flush(mut s)
+    apply(mut s, .RunMonteCarlo)
     s.tab = .Results
     let shell = ui.Window.headless(.Dark)
     let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
@@ -608,6 +669,7 @@ test "a spending shortfall raises the run-out warning with suggestions" {
     let s = demo_state()
     assert !runout_warning(s).active
     apply(mut s, .Set("expense.0.amount".clone(), "100m".clone()))
+    flush(mut s)
     assert s.metrics.total_shortfall_cents > 0
     let w = runout_warning(s)
     assert w.active
@@ -622,23 +684,30 @@ test "a spending shortfall raises the run-out warning with suggestions" {
     assert card.h > 30.0
     // Monte Carlo mode warns from the summary's probability of success too
     apply(mut s, .Set("sim.sims".clone(), "16".clone()))
+    flush(mut s)
     apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    flush(mut s)
+    apply(mut s, .RunMonteCarlo)
     if s.mc is .Some(mc) { if mc.probability_of_success < 1.0 { assert runout_warning(s).active } }
 }
 
 test "SWR-target retirement strategy projects through the engine" {
     let s = demo_state()
     apply(mut s, .Set("plan.strategy".clone(), "1".clone()))
+    flush(mut s)
     assert s.plan.strategy is .SwrTarget { .. }
     assert s.blocked == "" && s.has_projection
     apply(mut s, .Set("plan.strategy_rate".clone(), "4.5".clone()))
+    flush(mut s)
     match s.plan.strategy {
         .SwrTarget { rate } => assert std.f64.abs(rate - 0.045) < 1e-9
         _ => assert false
     }
     apply(mut s, .Set("plan.strategy_rate".clone(), "50".clone()))
+    flush(mut s)
     assert error_of(s, "plan.strategy_rate") != ""
     apply(mut s, .Set("plan.strategy".clone(), "0".clone()))
+    flush(mut s)
     assert s.plan.strategy is .FixedAge { .. }
 }
 
@@ -649,10 +718,13 @@ test "return scenario is view-only and shifts the projection (FR-124)" {
     let rate_before = s.plan.market.stock_return
     apply(mut s, .Scenario(0u64))
     assert s.scenario == 0u64
-    assert scenario_name(s.scenario) == "Conservative"
+    assert scenario_name(s.scenario) == "Pessimistic"
     assert s.metrics.final_balance_cents < expected_final
+    // only two choices exist: anything but 0 selects Average (Expected)
     apply(mut s, .Scenario(2u64))
-    assert s.metrics.final_balance_cents > expected_final
+    assert s.scenario == 1u64
+    assert scenario_name(s.scenario) == "Average"
+    assert s.metrics.final_balance_cents == expected_final
     // the stored plan is untouched; export/import never carries the scenario
     assert s.plan.market.stock_return == rate_before
     let text = encode_plan(s.plan)
@@ -681,11 +753,14 @@ test "withdrawal order strategies and the custom order field (FR-073)" {
     let s = demo_state()
     assert s.plan.withdrawal_strategy is .Default
     apply(mut s, .Set("spend.withdrawal".clone(), "2".clone()))
+    flush(mut s)
     assert s.plan.withdrawal_strategy is .TaxableFirst
     assert s.has_projection
     apply(mut s, .Set("spend.withdrawal".clone(), "5".clone()))
+    flush(mut s)
     assert s.plan.withdrawal_strategy is .Custom { .. }
     apply(mut s, .Set("spend.custom_order".clone(), "acct-401k, acct-roth".clone()))
+    flush(mut s)
     match s.plan.withdrawal_strategy {
         .Custom { order } => {
             assert order.len() == 2u64
@@ -697,8 +772,10 @@ test "withdrawal order strategies and the custom order field (FR-073)" {
     assert custom_order_text(s.plan.withdrawal_strategy) == "acct-401k, acct-roth"
     // a custom order naming an unknown account is flagged by the plan check
     apply(mut s, .Set("spend.custom_order".clone(), "no-such-account".clone()))
+    flush(mut s)
     assert s.issues.len() > 0u64
     apply(mut s, .Set("spend.withdrawal".clone(), "0".clone()))
+    flush(mut s)
     assert s.plan.withdrawal_strategy is .Default
 }
 
@@ -706,10 +783,13 @@ test "account contribution end age and Roth employer match toggle (FR-013, FR-02
     let s = demo_state()
     assert s.plan.accounts[0u64].contribution_end_age is .None
     apply(mut s, .Set("account.0.contrib_end_age".clone(), "60".clone()))
+    flush(mut s)
     assert s.plan.accounts[0u64].contribution_end_age == .Some(60u8)
     apply(mut s, .Set("account.0.contrib_end_age".clone(), "".clone()))
+    flush(mut s)
     assert s.plan.accounts[0u64].contribution_end_age is .None
     apply(mut s, .Set("account.0.contrib_end_age".clone(), "200".clone()))
+    flush(mut s)
     assert error_of(s, "account.0.contrib_end_age") != ""
     assert s.plan.accounts[0u64].contribution_end_age is .None
     assert !s.plan.accounts[1u64].employer_contributions_roth
@@ -721,10 +801,13 @@ test "account contribution end age and Roth employer match toggle (FR-013, FR-02
 test "Canadian prior-year income feeds the OAS clawback field" {
     let s = demo_state()
     apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    flush(mut s)
     assert s.plan.tax.prior_year_income_cents is .None
     apply(mut s, .Set("tax.prior_income".clone(), "60k".clone()))
+    flush(mut s)
     assert s.plan.tax.prior_year_income_cents == .Some(6_000_000)
     apply(mut s, .Set("tax.prior_income".clone(), "".clone()))
+    flush(mut s)
     assert s.plan.tax.prior_year_income_cents is .None
     assert s.has_projection
 }
@@ -741,7 +824,10 @@ test "explain panel derives each key figure from engine outputs (FR-136)" {
     assert e3.steps.len() >= 4u64
     // Monte Carlo figures explain from the summary
     apply(mut s, .Set("sim.sims".clone(), "16".clone()))
+    flush(mut s)
     apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    flush(mut s)
+    apply(mut s, .RunMonteCarlo)
     let e4 = explain_metric(s, 4u64)
     assert e4.title == "Probability of success"
     assert e4.formula == "successes ÷ runs"
@@ -771,8 +857,9 @@ test "results chrome stamps the run: nominal dollars, rules id, scenario, mode" 
     let ctx = s.projection.context
     assert ctx.rules_id == "us-federal-2026.v1"
     apply(mut s, .Scenario(0u64))
-    assert scenario_name(s.scenario) == "Conservative"
+    assert scenario_name(s.scenario) == "Pessimistic"
     apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    flush(mut s)
     assert s.projection.context.rules_id == "ca-2026.v1"
 }
 
@@ -795,9 +882,11 @@ test "templates picker, clone plan, rename, open and delete (FR-006, FR-140, FR-
     assert s.plans[0u64].name == "Demo plan (copy)"
     // rename the saved copy
     apply(mut s, .Set("saved.0.name".clone(), "Retire at 60".clone()))
+    flush(mut s)
     assert s.plans[0u64].name == "Retire at 60"
     // edit the active plan, then open the copy: active and slot swap
     apply(mut s, .Set("plan.name".clone(), "Active plan".clone()))
+    flush(mut s)
     apply(mut s, .OpenPlan(0u64))
     assert s.plan.name == "Retire at 60"
     assert s.plans[0u64].name == "Active plan"
@@ -829,7 +918,9 @@ test "bond glide path toggle and fields (FR-029)" {
         .None => assert false
     }
     apply(mut s, .Set("market.glide_target".clone(), "80".clone()))
+    flush(mut s)
     apply(mut s, .Set("market.glide_age".clone(), "70".clone()))
+    flush(mut s)
     match s.plan.glide_path {
         .Some(g) => {
             assert std.f64.abs(g.target_bond_percent - 80.0) < 1e-9
@@ -839,6 +930,7 @@ test "bond glide path toggle and fields (FR-029)" {
     }
     assert s.has_projection
     apply(mut s, .Set("market.glide_age".clone(), "10".clone()))
+    flush(mut s)
     assert error_of(s, "market.glide_age") != ""
     apply(mut s, .Toggle("market.glide".clone()))
     assert s.plan.glide_path is .None
@@ -868,13 +960,17 @@ test "US Social Security fields on the member form (FR-035/103)" {
     let s = demo_state()
     assert s.plan.members[0u64].ss_amount_at_fra_cents == 0
     apply(mut s, .Set("member.0.ss_amount".clone(), "30k".clone()))
+    flush(mut s)
     assert s.plan.members[0u64].ss_amount_at_fra_cents == 3_000_000
     apply(mut s, .Set("member.0.ss_claim_age".clone(), "70".clone()))
+    flush(mut s)
     assert s.plan.members[0u64].ss_claim_age == 70u8
     apply(mut s, .Set("member.0.ss_claim_age".clone(), "55".clone()))
+    flush(mut s)
     assert s.plan.members[0u64].ss_claim_age == 70u8
     assert error_of(s, "member.0.ss_claim_age") != ""
     apply(mut s, .Set("member.0.ss_kind".clone(), "1".clone()))
+    flush(mut s)
     assert s.plan.members[0u64].ss_benefit_kind is .Spouse
     assert s.has_projection
 }
@@ -882,14 +978,18 @@ test "US Social Security fields on the member form (FR-035/103)" {
 test "Canada even income split toggle, province chrome and CPP/OAS breakdown" {
     let s = demo_state()
     apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    flush(mut s)
     assert !s.plan.tax.income_splitting
     apply(mut s, .Toggle("tax.splitting".clone()))
     assert s.plan.tax.income_splitting
     assert s.projection.context.province is .Some(_)
     apply(mut s, .Set("member.0.province".clone(), "1".clone()))
+    flush(mut s)
     assert s.projection.context.province is .Some(.BritishColumbia)
     apply(mut s, .Set("member.0.cpp_amount".clone(), "12k".clone()))
+    flush(mut s)
     apply(mut s, .Set("member.0.oas_amount".clone(), "8k".clone()))
+    flush(mut s)
     let cpp: i64 = 0
     let oas: i64 = 0
     for r in s.projection.rows { cpp += r.cpp_cents; oas += r.oas_cents }
@@ -910,16 +1010,22 @@ test "Roth conversion rules add, edit, toggle and remove (FR-079)" {
     apply(mut s, .AddConversion)
     assert s.plan.roth_conversions.len() == 1u64
     apply(mut s, .Set("conv.0.from".clone(), "0".clone()))
+    flush(mut s)
     apply(mut s, .Set("conv.0.to".clone(), "1".clone()))
+    flush(mut s)
     assert s.plan.roth_conversions[0u64].from_account_id == s.plan.accounts[0u64].id
     assert s.plan.roth_conversions[0u64].to_account_id == s.plan.accounts[1u64].id
     apply(mut s, .Set("conv.0.from_age".clone(), "45".clone()))
+    flush(mut s)
     apply(mut s, .Set("conv.0.to_age".clone(), "50".clone()))
+    flush(mut s)
     assert s.plan.roth_conversions[0u64].from_age == 45u8
     assert s.plan.roth_conversions[0u64].to_age == 50u8
     apply(mut s, .Set("conv.0.kind".clone(), "1".clone()))
+    flush(mut s)
     assert s.plan.roth_conversions[0u64].amount is .FillBracket { .. }
     apply(mut s, .Set("conv.0.amount".clone(), "12".clone()))
+    flush(mut s)
     match s.plan.roth_conversions[0u64].amount {
         .FillBracket { rate } => assert std.f64.abs(rate - 0.12) < 1e-9
         _ => assert false
@@ -945,6 +1051,7 @@ test "a contribution-limit overage raises the Contribution limits callout (FR-02
     let s = demo_state()
     let before = limit_warnings(s).len()
     apply(mut s, .Set("rule.0.amount".clone(), "100k".clone()))
+    flush(mut s)
     let w = limit_warnings(s)
     assert w.len() > before
     let has_401k = false
@@ -971,14 +1078,18 @@ test "Medicare premiums opt-in and ACA premium tax credit fields (US)" {
     assert !s.plan.include_medicare
     // ACA credit: retire at 60 so there are pre-65 years, then opt in
     apply(mut s, .Set("plan.strategy_age".clone(), "60".clone()))
+    flush(mut s)
     apply(mut s, .Toggle("plan.aca".clone()))
     assert s.plan.include_aca_credit
     assert s.plan.tax.aca_benchmark_premium_cents == 0
     apply(mut s, .Set("tax.aca_bench".clone(), "12k".clone()))
+    flush(mut s)
     apply(mut s, .Set("tax.aca_family".clone(), "2".clone()))
+    flush(mut s)
     assert s.plan.tax.aca_benchmark_premium_cents == 1_200_000
     assert s.plan.tax.aca_family_size == 2u8
     apply(mut s, .Set("tax.aca_family".clone(), "40".clone()))
+    flush(mut s)
     assert error_of(s, "tax.aca_family") != ""
     let aca: i64 = 0
     for r in s.projection.rows { aca += r.taxes.aca_credit_cents }
@@ -989,7 +1100,10 @@ test "Medicare premiums opt-in and ACA premium tax credit fields (US)" {
 test "Monte Carlo region label follows the summary's country and province" {
     let s = demo_state()
     apply(mut s, .Set("sim.sims".clone(), "8".clone()))
+    flush(mut s)
     apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    flush(mut s)
+    apply(mut s, .RunMonteCarlo)
     match s.mc.clone() {
         .Some(mc) => {
             assert mc_region(mc) == "United States"
@@ -997,7 +1111,11 @@ test "Monte Carlo region label follows the summary's country and province" {
         .None => assert false
     }
     apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    flush(mut s)
+    apply(mut s, .RunMonteCarlo)
     apply(mut s, .Set("member.0.province".clone(), "8".clone()))
+    flush(mut s)
+    apply(mut s, .RunMonteCarlo)
     match s.mc.clone() {
         .Some(mc) => {
             assert mc_region(mc) == "Canada · Ontario"
@@ -1022,7 +1140,10 @@ test "the Report tab renders a light print-friendly report (FR-153)" {
     assert inp.h > 100.0
     // Monte Carlo plans get the summary cards and the bands table
     apply(mut s, .Set("sim.sims".clone(), "8".clone()))
+    flush(mut s)
     apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    flush(mut s)
+    apply(mut s, .RunMonteCarlo)
     let scene2 = ui.Scene.open<Msg>(32768, 1200.0, 800.0)
     scene2.prefer(.Instant)
     let _ = scene2.step_with(s, mut shell, ui.OutlineText {}, draw)
@@ -1065,11 +1186,15 @@ test "printable HTML report is self-contained and uses the shared report text (F
     assert !html.contains("<script")
     assert html.contains("us-federal-2026.v1")
     apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    flush(mut s)
     let ca_html = report_html(s)
     assert ca_html.contains("ca-2026.v1")
     assert ca_html.contains("Canada")
     apply(mut s, .Set("sim.sims".clone(), "8".clone()))
+    flush(mut s)
     apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    flush(mut s)
+    apply(mut s, .RunMonteCarlo)
     let mc_html = report_html(s)
     assert mc_html.contains("Monte Carlo summary")
     assert mc_html.contains("yearly bands")
@@ -1156,6 +1281,7 @@ test "dirty flag: edits dirty the plan, Save/templates/imports clean it" {
     let s = demo_state()
     assert !s.dirty
     apply(mut s, .Set("plan.name".clone(), "Edited".clone()))
+    flush(mut s)
     assert s.dirty
     apply(mut s, .Save)
     assert !s.dirty
@@ -1183,6 +1309,7 @@ test "close prompt: clean closes at once, dirty prompts and Save/Discard/Cancel 
     apply(mut s, .CloseRequested)
     assert !s.close_prompt
     apply(mut s, .Set("plan.name".clone(), "Unsaved work".clone()))
+    flush(mut s)
     assert s.dirty
     apply(mut s, .CloseRequested)
     assert s.close_prompt
@@ -1195,6 +1322,7 @@ test "close prompt: clean closes at once, dirty prompts and Save/Discard/Cancel 
     assert !s.close_prompt
     assert !s.dirty
     apply(mut s, .Set("plan.name".clone(), "More work".clone()))
+    flush(mut s)
     apply(mut s, .CloseRequested)
     apply(mut s, .DiscardAndClose)
     assert !s.close_prompt
@@ -1202,6 +1330,7 @@ test "close prompt: clean closes at once, dirty prompts and Save/Discard/Cancel 
     // the prompt renders and Escape cancels it
     let t = demo_state()
     apply(mut t, .Set("plan.name".clone(), "Dirty".clone()))
+    flush(mut t)
     apply(mut t, .CloseRequested)
     let shell = ui.FakeShell {}
     let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
@@ -1217,6 +1346,7 @@ test "close prompt: clean closes at once, dirty prompts and Save/Discard/Cancel 
 test "session round-trip restores unsaved work and prefs; a clean session restores prefs only" {
     let s = demo_state()
     apply(mut s, .Set("plan.name".clone(), "Session plan".clone()))
+    flush(mut s)
     assert s.dirty
     s.dark = false
     s.palette = 2u64
@@ -1290,6 +1420,7 @@ test "top bar stays stable: tabs keep their width with dialogs open at 900 and 1
 test "actions menu: Save report / Load / Reset (with confirmation) and palette reset" {
     let s = demo_state()
     apply(mut s, .Set("plan.name".clone(), "Work".clone()))
+    flush(mut s)
     apply(mut s, .MoreToggle)
     assert s.more_open
     apply(mut s, .ResetAsk)
@@ -1371,7 +1502,10 @@ test "upgraded charts: render smoke, legend toggles, axis ticks and hover toolti
 test "Monte Carlo fan: gradient bands render, hover caption, legend present" {
     let s = demo_state()
     apply(mut s, .Set("sim.sims".clone(), "10".clone()))
+    flush(mut s)
     apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    flush(mut s)
+    apply(mut s, .RunMonteCarlo)
     s.tab = .Results
     let shell = ui.Window.headless(.Dark)
     let scene = ui.Scene.open<Msg>(32768, 1200.0, 2200.0)
@@ -1430,6 +1564,7 @@ test "ChartData wiring: bracket overlay chart, real mode, chart-driven legends (
     assert scene.rect_of(res.child("chart_tax").child("legend1").child("lmarg")) is .Some(_)
     // a new plan recomputes the chart data (different account name shows in hover caption)
     apply(mut s, .Set("account.0.name".clone(), "Rainy day".clone()))
+    flush(mut s)
     assert s.has_chart
     apply(mut s, .Hover(CHART_PORTFOLIO, 3u64))
     assert portfolio_caption(s).contains("Rainy day")
@@ -1456,7 +1591,10 @@ test "chart overlays: bracket-tops master chip, deduction line, MC phase strip l
     // MC fan: phase strip legend present and the fan still renders
     let m = demo_state()
     apply(mut m, .Set("sim.sims".clone(), "10".clone()))
+    flush(mut m)
     apply(mut m, .Set("sim.mode".clone(), "3".clone()))
+    flush(mut m)
+    apply(mut m, .RunMonteCarlo)
     m.tab = .Results
     let scene2 = ui.Scene.open<Msg>(32768, 1200.0, 2200.0)
     scene2.prefer(.Instant)
@@ -1481,14 +1619,22 @@ test "spouse flow: Add spouse, full per-member fields, max two, remove spouse" {
     assert s.plan.members.len() == 2u64
     // member 2 edits every field kind the same way as member 1
     apply(mut s, .Set("member.1.name".clone(), "Sam".clone()))
+    flush(mut s)
     assert s.plan.members[1u64].name == "Sam"
     apply(mut s, .Set("member.1.birth_year".clone(), "1993".clone()))
+    flush(mut s)
     apply(mut s, .Set("member.1.retirement_age".clone(), "62".clone()))
+    flush(mut s)
     apply(mut s, .Set("member.1.life_expectancy".clone(), "94".clone()))
+    flush(mut s)
     apply(mut s, .Set("member.1.salary".clone(), "60k".clone()))
+    flush(mut s)
     apply(mut s, .Set("member.1.ss_amount".clone(), "20k".clone()))
+    flush(mut s)
     apply(mut s, .Set("member.1.ss_claim_age".clone(), "68".clone()))
+    flush(mut s)
     apply(mut s, .Set("member.1.ss_kind".clone(), "1".clone()))
+    flush(mut s)
     assert s.plan.members[1u64].retirement_age == 62u8
     assert s.plan.members[1u64].life_expectancy == 94u8
     assert s.plan.members[1u64].salary_cents == 6_000_000
@@ -1498,11 +1644,15 @@ test "spouse flow: Add spouse, full per-member fields, max two, remove spouse" {
     assert s.has_projection
     // Canada: member 2 gets CPP/OAS fields, province stays the household's (member 1)
     apply(mut s, .Set("plan.country".clone(), "1".clone()))
+    flush(mut s)
     apply(mut s, .Set("member.1.cpp_amount".clone(), "9k".clone()))
+    flush(mut s)
     apply(mut s, .Set("member.1.oas_amount".clone(), "7k".clone()))
+    flush(mut s)
     assert s.plan.members[1u64].cpp_amount_at_65_cents == 900_000
     assert s.plan.members[1u64].oas_amount_at_65_cents == 700_000
     apply(mut s, .Set("member.1.province".clone(), "1".clone()))
+    flush(mut s)
     assert s.projection.context.province is .Some(_)
     assert s.has_projection
     // remove the spouse
@@ -1531,15 +1681,19 @@ test "account and income Owner select appears with two members; presets append s
     assert sup.name.contains("support")
     // both presets are editable like any other stream
     apply(mut s, .Set("income.0.amount".clone(), "120k".clone()))
+    flush(mut s)
     assert s.plan.incomes[0u64].amount_cents == 12_000_000
     apply(mut s, .Set("income.0.kind".clone(), "5".clone()))
+    flush(mut s)
     assert s.plan.incomes[0u64].kind is .OtherIncome
     // with a spouse, Owner selects assign accounts and income to member 1 or 2
     apply(mut s, .AddMember)
     assert s.plan.accounts[0u64].owner == 0u8
     apply(mut s, .Set("account.0.owner".clone(), "1".clone()))
+    flush(mut s)
     assert s.plan.accounts[0u64].owner == 1u8
     apply(mut s, .Set("income.1.owner".clone(), "1".clone()))
+    flush(mut s)
     assert s.plan.incomes[1u64].owner == 1u8
     assert s.has_projection
     // the Plan tab renders the spouse card, owner tabs and preset buttons
@@ -1557,4 +1711,118 @@ test "account and income Owner select appears with two members; presets append s
     scene2.prefer(.Instant)
     let _ = scene2.step_with(s, mut shell, ui.OutlineText {}, draw)
     assert scene2.rect_of(ui.key("root").child("main").child("body").child("results").child("chart_worth")) is .Some(_)
+}
+
+test "typing is debounced: Set marks pending, the 300 ms RecalcNow timer recomputes; UI-only messages keep rev" {
+    let s = demo_state()
+    let old_final = s.metrics.final_balance_cents
+    let rev0 = s.rev
+    // UI-only messages never bump rev (no session write) and never schedule a recompute
+    apply(mut s, .Hover(CHART_PORTFOLIO, 3u64))
+    apply(mut s, .HoverLeave(CHART_PORTFOLIO))
+    apply(mut s, .ToggleSeries(0u64))
+    apply(mut s, .Tab(.Results))
+    apply(mut s, .Explain(0u64))
+    apply(mut s, .ExplainClose)
+    assert s.rev == rev0
+    // a typed edit updates the plan at once but defers the projection
+    apply(mut s, .Set("plan.start_month".clone(), "6".clone()))
+    assert s.plan.start_month == 6u8
+    assert s.pending_recalc
+    assert s.rev == rev0 + 1u64
+    assert s.metrics.final_balance_cents == old_final
+    apply(mut s, .RecalcNow)
+    assert !s.pending_recalc
+    assert s.metrics == planner.engine.analyze(planner.engine.with_default_scenario(s.plan, scenario_of(s.scenario)), s.projection)
+    // RecalcNow bumps rev once, so the native host writes the debounced session draft there
+    assert s.rev == rev0 + 2u64
+    let rev1 = s.rev
+    apply(mut s, .RecalcNow)
+    assert s.rev == rev1
+    // structural actions recompute immediately (no pending state)
+    apply(mut s, .Toggle("account.0.disabled".clone()))
+    assert !s.pending_recalc
+    assert s.rev == rev1 + 1u64
+    // through the real on-path a typed edit schedules the timer; a Tick past 300 ms applies it
+    let t = demo_state()
+    let scene = ui.Scene.open<Msg>(16384, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(t, mut shell, ui.OutlineText {}, draw)
+    ui.dispatch_with(mut scene, mut t, .Set("plan.start_month".clone(), "6".clone()), draw, web_on)
+    assert t.pending_recalc
+    scene.input_with(mut t, .Tick { now_ns: 400_000_000u64 }, draw, web_on)
+    scene.input_with(mut t, .Tick { now_ns: 450_000_000u64 }, draw, web_on)
+    assert !t.pending_recalc
+    assert t.metrics.final_balance_cents != old_final
+}
+
+test "Monte Carlo runs on demand: idle card, Run button, stale marker after edits" {
+    let s = demo_state()
+    apply(mut s, .Set("sim.sims".clone(), "10".clone()))
+    flush(mut s)
+    apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    flush(mut s)
+    // switching into Monte Carlo never runs a batch by itself
+    assert s.mc is .None
+    assert s.mc_stale
+    s.tab = .Results
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(32768, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let res = ui.key("root").child("main").child("body").child("results")
+    assert scene.rect_of(res.child("mc_idle")) is .Some(_)
+    let run_btn = res.child("mc_idle").child("mc_run")
+    scene.input_with(mut s, .Activate { id: run_btn }, draw, web_on)
+    assert s.mc is .Some(_)
+    assert !s.mc_stale
+    match s.mc.clone() {
+        .Some(mc) => assert mc.runs == 10u32
+        .None => assert false
+    }
+    // editing the plan marks the summary stale but keeps it visible; re-run refreshes it
+    apply(mut s, .Set("plan.start_month".clone(), "6".clone()))
+    flush(mut s)
+    assert s.mc_stale
+    assert s.mc is .Some(_)
+    let scene2 = ui.Scene.open<Msg>(32768, 1200.0, 800.0)
+    scene2.prefer(.Instant)
+    let _ = scene2.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let res2 = ui.key("root").child("main").child("body").child("results")
+    assert scene2.rect_of(res2.child("mc_controls").child("mc_run")) is .Some(_)
+    let _ = scene2.step_with(s, mut shell, ui.OutlineText {}, draw)
+    scene2.input_with(mut s, .Activate { id: res2.child("mc_controls").child("mc_run") }, draw, web_on)
+    assert !s.mc_stale
+    // leaving Monte Carlo mode clears the stale flag
+    apply(mut s, .Set("sim.mode".clone(), "0".clone()))
+    flush(mut s)
+    assert !s.mc_stale
+    assert s.mc is .None
+    assert s.has_projection
+}
+
+test "scenario switch offers exactly two choices (Pessimistic / Average)" {
+    assert SCENARIO_LABELS.len() == 2u64
+    assert SCENARIO_LABELS[0u64] == "Pessimistic"
+    assert SCENARIO_LABELS[1u64] == "Average"
+    let s = demo_state()
+    assert s.scenario == 1u64
+    assert scenario_name(s.scenario) == "Average"
+    assert scenario_name(0u64) == "Pessimistic"
+    assert scenario_of(0u64) is .Conservative
+    assert scenario_of(1u64) is .Expected
+    // the report never mentions an optimistic scenario
+    let html = report_html(s)
+    assert !html.contains("Optimistic")
+    assert html.contains("Scenario Average")
+    s.tab = .Results
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(32768, 1200.0, 800.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let res = ui.key("root").child("main").child("body").child("results")
+    assert scene.rect_of(res.child("scenario").child("tabs").index(0u64).child("tab")) is .Some(_)
+    assert scene.rect_of(res.child("scenario").child("tabs").index(1u64).child("tab")) is .Some(_)
+    assert scene.rect_of(res.child("scenario").child("tabs").index(2u64).child("tab")) is .None
 }
