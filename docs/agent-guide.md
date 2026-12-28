@@ -661,6 +661,19 @@ with sources in `docs/methodology.md` §10:
 | `early_penalty_rate(kind, age) -> f64` | works | 10% for 401(k)/403(b)/IRA (Traditional and Roth) at age < 60; HSA 20% at age < 65; else 0.0 |
 | **P2 helpers (`7ca789b`, rules level only — not wired into the engine)**: US Social Security benefits — `fra_months`, `survivor_fra_months`, `retirement_benefit_factor/cents`, `annual_benefit_cents`, `spousal_benefit_factor/cents`, `survivor_benefit_factor/cents`, `BenefitKind` + `benefit_cents`; US Medicare IRMAA — `irmaa_part_b_cents`, `irmaa_part_d_cents`, `medicare_part_b_premium_cents`, `medicare_part_d_premium_cents`, `medicare_part_b_standard_cents`, `medicare_part_d_base_cents`, constants `MEDICARE_PART_B_STANDARD_2026_CENTS` / `MEDICARE_PART_D_BASE_2026_CENTS` / `MEDICARE_PART_B_DEDUCTIBLE_2026_CENTS`. `TaxFacts.roth_conversion_cents` (FR-079): ordinary income, no FICA, no early penalty, not NII. Details: `docs/methodology.md` §10.11 | works | |
 
+**Chart ladder data (`f602b58`, for the chart overlay lines)** — `planner.us`: `Bracket { lower_cents,
+upper_cents (0 = unbounded), rate }`, `BracketLadder { ordinary, preferential (LTCG 0/15/20%),
+standard_deduction_cents }`, `bracket_ladder(status, year, inflation_index)` (the exact 2026 tables
+`settle` uses, scaled); `ss_provisional_thresholds(status) -> (base, adjusted)` (not indexed);
+`IrmaaTier { lower_cents, upper_cents, part_b_surcharge_cents, part_d_surcharge_cents }` +
+`irmaa_tiers(filing_status, year, inflation_index)` (six 2026 IRMAA tiers); `marginal_rate_at(
+ordinary_taxable_income_cents, status, year, inflation_index)`. `planner.ca`: `Bracket` (same
+shape) and `BracketLadder { federal, provincial, federal_bpa_cents, provincial_bpa_cents,
+federal_age_amount_cents, federal_age_threshold_cents, provincial_age_amount_cents,
+provincial_age_threshold_cents, oas_clawback_threshold_cents, … }` via `bracket_ladder(province,
+year, inflation_index)` — federal/provincial brackets plus BPA/age/OAS/CPP thresholds, all indexed
+like `settle()`. Details: `docs/methodology.md` §13.1.
+
 Age-65+ credits (Canada, `8a0e2a2`): `federal_age_amount_cents`, `federal_age_credit_cents`,
 `provincial_age_amount_cents`, `provincial_age_credit_cents`, `provincial_tax_with_age`
 (`provincial_tax` unchanged); `TaxFacts.filer_65_plus` / `spouse_65_plus` (default false),

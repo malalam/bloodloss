@@ -2,20 +2,22 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `9dadb62` (engine **0.3.0**): the shared screens (`packages/ui`), the native
+Status at commit `f602b58` (engine **0.3.0**): the shared screens (`packages/ui`), the native
 desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm, installable PWA) are on
-`main`; `blood check` passes; `blood test` → 356 picked, 356 passed, 0 failed, 0 skipped.
+`main`; `blood check` passes; `blood test` → 367 picked, 367 passed, 0 failed, 0 skipped.
 
-**Palette (`9dadb62`)** — the default palette is now **Red** (classic crimson), one of **five**
-palettes selectable from the row of colour dots in the top bar (between the tabs and Light/Dark):
-**Red (default), Violet, Blue, Emerald, Amber** (each dot announces e.g. "Palette Red" to
-assistive tech). Dark Red: accent `#EF4444`, hover `#F87171`,
+**Palette (`9dadb62`, switcher moved to the Appearance popover in `0a45899`)** — the default
+palette is **Red** (classic crimson), one of **five** palettes chosen from the **⚙ gear button's
+"Appearance" popover**: **Red (default), Violet, Blue, Emerald, Amber**, each a named row with a
+colour swatch and a ✓ on the active one. Dark Red: accent `#EF4444`, hover `#F87171`,
 primary button `#DC2626`, accent text `#FCA5A5`, page `#141012`, cards `#1E1A1B`, nested
 `#262122`. Light Red: accent `#C52B30`, hover `#A51F25`, tint `#FEF2F2`, page `#FFFAFA`, white
 cards. Status colours stay green / amber / rose. The earlier violet palette is still available as
-**Violet**. Theme and palette are remembered across restarts on the desktop app (kept in the
-session file, §6); there is no OS-follow "System" mode yet (Light/Dark + palette are explicit
-choices), and the browser does not persist them. The web shell follows the Red default palette (`b2c7daf`): `theme-color` `#EF4444`, manifest background and page background `#141012`.
+**Violet**. Theme (Dark / Light) and palette live in the same Appearance popover and apply
+instantly; they are remembered across restarts on the desktop app (kept in the session file, §6);
+there is no OS-follow "System" mode yet, and the browser does not persist them. The web shell
+follows the Red default palette (`b2c7daf`): `theme-color` `#EF4444`, manifest background and page
+background `#141012`.
 
 **Visual pass (`44827be`, from thing3's notes; no control or label renames)** — screens, labels
 and flows below are unchanged; the look is:
@@ -88,11 +90,12 @@ memory for the session only** — there is no file save/load and no persistence 
 
 | Area | What it does |
 |---|---|
-| **Top bar** | **BloodLoss** title · **Plan name** field (edits `plan.name` live) · the five tabs **Plan · Results · Methodology · Help · Report** · the status line (last action's feedback) · **"N to fix"** badge (inline field validation errors) · **"N plan check"** badge (`planner.core.validate` issues) · **Light/Dark** theme toggle (shows the theme it switches to) · **Load demo** · **Save** · **Load** · **Reset** |
-| **Body** | The active tab, or the **import preview dialog** ("Load this plan?") while a loaded file waits for confirmation |
+| **Top bar** (`0a45899`) | Left: the **brand lockup** (animated blood-drop mark with a slow orbiting sheen + the **BloodLoss** wordmark; under 960 pt only the mark shows) · the **Plan name** field (edits `plan.name` live) · the five tabs **Plan · Results · Methodology · Help · Report** in a fixed-width slot (they never shrink when dialogs open) · **"N to fix"** / **"N plan check"** badges. Right: the primary **Save** button · a **⋯** menu (**Save report** · **Load plan…** · **Reset plan…**) · a **⚙** button opening the **Appearance** popover (Theme Dark/Light + the five palette rows; closes on Escape or a click outside). Status feedback appears as a **transient toast in the bottom-right**, not in the bar, so the bar never reflows |
+| **Body** | The active tab; notes/callouts (Plan check, Prepare your simulation, Runs short, Contribution limits, settlement line) sit below the top bar in the content area; **modal dialogs** (import preview, Reset confirmation, unsaved changes, explain) are centred overlays that reserve no layout |
 | **Footer** | "Planning estimates only — not tax, legal or investment advice.  Nominal dollars ($)  ·  United States [· Province]  ·  Start 2026-1  ·  <Fixed returns | Stochastic (seed S) | Monte Carlo (N runs, seed S)>  ·  Scenario <Conservative | Expected | Optimistic>  ·  Rules <rules_id>" (Canada adds the province; rules id `us-federal-2026.v1` or `ca-2026.v1`) |
 
-The dark theme is the default; **Light/Dark** switches the palette for the session.
+The dark theme and the Red palette are the defaults; Theme (Dark/Light) and Palette are chosen in
+the **⚙ Appearance** popover and apply instantly.
 
 **Recompute.** Every valid edit recomputes immediately: the projection comes from
 `planner.engine.project_fixed`, the headline cards from `planner.engine.analyze` (the same numbers
@@ -105,8 +108,9 @@ that message in a warning card instead of cards/table/metrics; the rest of the U
 
 ## 3. The Plan tab
 
-Two panes on wide windows (≥ 900 pt): the **inputs** column on the left (scrollable, 500 pt) and
-the **summary** column on the right; on narrow windows they stack into one scroll.
+Two panes on wide windows (≥ **1080 pt**): the **inputs** column on the left (scrollable, 500 pt)
+and the **summary** column on the right; below 1080 pt the inputs stack above the summary in one
+scroll.
 
 At the top of the Plan tab, a **Plan check** panel lists any `planner.core.validate` issues
 ("Plan check — N issue(s) to review", one bullet per message); it is hidden when there are none.
@@ -400,7 +404,7 @@ The Report tab lays out **all year rows** (no inner scroll) with a derivation bl
 headline figures and the print hint "Print this view from the browser (Cmd/Ctrl+P); in the
 desktop app, Save report writes a self-contained HTML report…".
 
-- **Save report** (top bar, ghost button, desktop app): writes a **self-contained printable HTML
+- **Save report** (**⋯** menu, desktop app): writes a **self-contained printable HTML
   report** (`planner.ui.report_html`: cover, inputs, figures with derivations, all year rows or
   Monte Carlo bands, methodology; inline CSS, no scripts) atomically to
   `$BLOODLOSS_REPORT` or `~/bloodloss-report.html` — open it in any browser and print to PDF.
@@ -416,8 +420,9 @@ announce their on/off state to assistive technology; Escape closes dialogs.
 
 - **Desktop app**: **Save** writes the whole plan as pretty-printed JSON **atomically**
   (`std.sys.Fs.write_atomic`) to `$BLOODLOSS_PLAN` if set, otherwise `~/bloodloss-plan.json`; the
-  status line confirms ("Saved to …" / "Could not write …"). **Load** reads that file and opens
-  the **import preview dialog** ("Load this plan?"): a summary of what would load (Name;
+  bottom-right toast confirms ("Saved to …" / "Could not write …"). **Load plan…** (in the **⋯**
+  menu; also the native Load) reads that file and opens the **import preview dialog** ("Load this
+  plan?"): a summary of what would load (Name;
   Country · currency; "Starts YYYY-M · N member(s) · N account(s) · N income(s) · N expense(s)";
   debts/assets/rules counts; the primary member's age, retirement age and life expectancy; a
   plan-check note), any migration warnings, and **Replace plan** / **Cancel**. Nothing is
@@ -440,9 +445,11 @@ announce their on/off state to assistive technology; Escape closes dialogs.
   only** (atomic single-slot JSON file + schema checks + import preview); FR-150 is not marked
   complete.
 - **Templates**: **New from template → Standard** loads `planner.core.demo_us()` (the old top-bar
-  **Load demo** button was removed); **Early retirement** and **Minimal** likewise. **Reset** starts
-  the Minimal plan named "My plan", keeps the chosen country and theme, resets the return scenario
-  to Expected and switches to the Plan tab (status "Started a new plan (country and theme kept)").
+  **Load demo** button was removed); **Early retirement** and **Minimal** likewise. **Reset plan…**
+  (in the **⋯** menu) always asks first in a **"Start a new plan?"** dialog (**Start new plan** /
+  **Cancel**; Escape cancels) and then starts the Minimal plan named "My plan", keeps the chosen
+  country and theme, resets the return scenario to Expected and switches to the Plan tab (toast
+  "Started a new plan (country and theme kept)").
 - **Temporary session (desktop, `9dadb62`)**: `~/bloodloss-session.json` (`$BLOODLOSS_SESSION`
   overrides the path) is **auto-saved after every action** and holds the working plan, theme,
   palette and an "unsaved draft" flag. On start the app restores it: "Restored your unsaved
@@ -459,7 +466,9 @@ announce their on/off state to assistive technology; Escape closes dialogs.
   saves a copy named "<name> (copy)". When copies exist a card **Saved plans — N (this session)**
   lists them with a **Plan name** field (rename), **Open** (swaps the active plan) and a quiet
   red **Delete**. Copies live for the session only (not persisted).
-- **Dialogs**: Escape or Close dismisses the explainability and import-preview dialogs.
+- **Dialogs**: modal dialogs (import preview, Reset confirmation, unsaved changes, explain) are
+  centred overlays; Escape or Close dismisses them; the Appearance popover closes on Escape or a
+  click outside.
 - The saved JSON is the `Plan` document described in [`agent-guide.md`](agent-guide.md) §2 — it
   can be produced by `planner.cli` (`example`) and edited by hand.
 

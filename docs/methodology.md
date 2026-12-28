@@ -1420,6 +1420,28 @@ deterministic for the same path; fails with `EngineError` (`UnsupportedCountry`,
 
 ---
 
+## 13.1 Chart ladder data (for the tax-overlay lines) **[implemented — data `f602b58`; chart UI in flight]**
+
+The overlay lines drawn over the tax charts come from the same tables `settle` uses — no literals in
+the UI:
+
+- **US** (`planner.us`): `bracket_ladder(status, year, inflation_index) -> BracketLadder { ordinary:
+  [Bracket { lower_cents, upper_cents, rate }] (7 brackets, the last unbounded with upper_cents 0),
+  preferential: 3 brackets (LTCG/qualified dividends 0% / 15% / 20%), standard_deduction_cents }`;
+  `ss_provisional_thresholds(status) -> (base, adjusted)` (statutory, not indexed);
+  `irmaa_tiers(filing_status, year, inflation_index) -> [IrmaaTier { lower_cents, upper_cents,
+  part_b_surcharge_cents, part_d_surcharge_cents }]` (six 2026 tiers);
+  `marginal_rate_at(ordinary_taxable_income_cents, status, year, inflation_index)`.
+- **Canada** (`planner.ca`): `bracket_ladder(province, year, inflation_index) -> BracketLadder
+  { federal, provincial, federal_bpa_cents, provincial_bpa_cents, federal_age_amount_cents,
+  federal_age_threshold_cents, provincial_age_amount_cents, provincial_age_threshold_cents,
+  oas_clawback_threshold_cents, … (CPP/OAS thresholds) }` — brackets plus BPA / age-amount /
+  OAS-clawback / CPP-OAS thresholds, all indexed like `settle()`.
+
+The chart upgrade that draws gradient area/bar marks, hover crosshair/tooltips, tax-bracket / NIIT /
+LTCG overlay lines and MC percentile-band fans is in flight in the UI; the data above has landed
+with unit tests.
+
 ## 13. Sources and verification
 
 | Ruleset / area | Year / version | Source (cited in code) | Status |

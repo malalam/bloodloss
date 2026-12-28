@@ -22,7 +22,7 @@ machine; nothing is sent to a server and no account is needed.
 > (`planner.cli`); the shared UI screens (`packages/ui`, 52 headless tests), the native desktop
 > app (`apps/native`) and the browser build with PWA shell (`apps/web`); independent QA fixtures,
 > invariants and oracles (`packages/qa`, 75 tests; `fixtures/`; `docs/qa/feature-status.md`).
-> **Workspace: 356 tests, 356 passing** (`blood test`; core 14, engine 91, us 48, ca 31, qa 80, cli 36, ui 56).
+> **Workspace: 367 tests, 367 passing** (`blood test`; engine version 0.3.0).
 >
 > Not modelled (deferred, see `docs/features-status.md`): historical backtest (no licensed
 > dataset yet), physical assets / real estate, a full two-member household (single member plus
@@ -80,9 +80,11 @@ scripts/build-native.sh     # builds ./bloodloss-native (apps/native, ui.app.run
 - **Start**: the app opens with the minimal plan; **New from template → Standard** loads the demo
   plan (`demo_us`), plus *Early retirement* / *Minimal*; **Clone plan** and a session saved-plans
   list (rename / open / delete) are in the same row.
-- **Look**: default palette **Red** (classic crimson), with a **5-palette switcher** in the top
-  bar — Red, Violet, Blue, Emerald, Amber — plus Light/Dark; theme and palette are remembered
-  across restarts.
+- **Look**: default palette **Red** (classic crimson), with a **5-palette switcher** (Red,
+  Violet, Blue, Emerald, Amber) and Light/Dark inside the top bar's **⚙ Appearance** popover;
+  theme and palette are remembered across restarts. The top bar carries an animated BloodLoss
+  brand lockup, fixed-width tabs, a primary **Save** and a **⋯** actions menu (Save report · Load
+  plan… · Reset plan… with a confirmation); status feedback is a bottom-right toast.
 - **Temporary session**: the working plan, theme, palette and an unsaved flag are auto-saved to
   `~/bloodloss-session.json` (`$BLOODLOSS_SESSION` overrides the path) after every action and
   restored on the next launch when there were unsaved edits ("Restored your unsaved session —
@@ -220,7 +222,7 @@ browser (Wasm); light/dark theme.
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Works in `planner.ca`, the engine and the UI** — CA facts/settle, FR-072 order, RRIF/RRSP minimums, CPP/OAS + clawback, age credits, limits, even-split couple; `rules_id` `ca-2026.v1`; UI country/province selector, CPP/OAS member fields, income-split toggle |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`9dadb62`) | `blood check` ok; `blood test`: 356 picked, **356 passed, 0 failed, 0 skipped** (ui 56); engine version 0.3.0 |
+| `blood check` / `blood test` (`f602b58`) | `blood check` ok; `blood test`: 367 picked, **367 passed, 0 failed, 0 skipped**; engine version 0.3.0 |
 
 ## Known limitations
 
