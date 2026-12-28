@@ -407,7 +407,8 @@ fn paint_mc_fan_core(s: State, mc: planner.core.MultiSummary, mut c: ui.canvas.C
     let left = CH_LEFT
     let right = w - CH_RIGHT_PAD
     let top = 12.0
-    let base = h - 10.0
+    let base = h - 22.0
+    let strip_y = h - 12.0
     let yrs = mc.years
     let n = yrs.len()
     if n == 0u64 { return }
@@ -417,7 +418,7 @@ fn paint_mc_fan_core(s: State, mc: planner.core.MultiSummary, mut c: ui.canvas.C
         if y.mean_balance_cents > peak { peak = y.mean_balance_cents }
     }
     let maxv = peak.to_f32()
-    let idxs = sample_n(n, 31)
+    let idxs = sample_n(n, 25)
     let k = idxs.len()
     let g = grid_stroke(look)
     c.line(click_pt(left, base), click_pt(right, base), g)
@@ -427,6 +428,23 @@ fn paint_mc_fan_core(s: State, mc: planner.core.MultiSummary, mut c: ui.canvas.C
     let acc = accent_color(look)
     let hi = accent_hover(look)
     let info = info_color(look)
+    // phase bands: a thin strip under the chart whose colour mix is the share of runs in
+    // Accumulation (blue), Retirement (green) and Bankrupt (red) each year.
+    let ph_a = info.with_alpha(0.55)
+    let ph_r = ok_color(look).with_alpha(0.55)
+    let ph_b = danger_color(look).with_alpha(0.65)
+    for j in 0..k {
+        let y = yrs[idxs[j]]
+        let xl = if j == 0u64 { left } else { (ch_x(left, right, j - 1u64, k) + ch_x(left, right, j, k)) * 0.5 }
+        let xr = if j + 1u64 >= k { right } else { (ch_x(left, right, j, k) + ch_x(left, right, j + 1u64, k)) * 0.5 }
+        let cw = xr - xl
+        let pa = y.prob_accumulation.to_f32()
+        let pr = y.prob_retirement.to_f32()
+        let pb = y.prob_bankrupt.to_f32()
+        if pa > 0.001 { c.line(click_pt(xl, strip_y), click_pt(xl + cw * pa, strip_y), ui.canvas.StrokeStyle { width: 6.0, ink: ph_a }) }
+        if pr > 0.001 { let x0 = xl + cw * pa; c.line(click_pt(x0, strip_y), click_pt(x0 + cw * pr, strip_y), ui.canvas.StrokeStyle { width: 6.0, ink: ph_r }) }
+        if pb > 0.001 { let x0 = xl + cw * (pa + pr); c.line(click_pt(x0, strip_y), click_pt(xl + cw, strip_y), ui.canvas.StrokeStyle { width: 6.0, ink: ph_b }) }
+    }
     if k >= 2u64 {
         // outer band P10..P90 (lighter) then inner band P25..P75 (stronger): gradient per vertex
         for j in 0..(k - 1u64) {
@@ -710,8 +728,10 @@ fn paint_bracket_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Look
     let hi = accent_hover(look)
     // bracket-top threshold lines (straight: they are thresholds, not data to smooth)
     let tops = cd.bracket_tops
+    let tops_off = (s.series_hidden & (1u64 << 24u64)) != 0u64
     let bshown: u64 = if tops.len() < 7u64 { tops.len() } else { 7u64 }
     for bi in 0..bshown {
+        if tops_off { continue }
         if (s.series_hidden & (1u64 << (16u64 + bi))) != 0u64 { continue }
         let ser = tops[bi]
         let ink = series_color(look, bi + 1u64).with_alpha(0.85)
@@ -722,6 +742,15 @@ fn paint_bracket_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Look
             if ser.values.len() > idxs[j] && ser.values.len() > idxs[j + 1u64] {
                 c.line(click_pt(x0, ch_y(base, top, ser.values[idxs[j]].to_f32(), maxv)), click_pt(x1, ch_y(base, top, ser.values[idxs[j + 1u64]].to_f32(), maxv)), st)
             }
+        }
+    }
+    // deduction allowance line (standard deduction / BPA): a muted smooth baseline
+    if cd.deduction_allowance.values.len() == n && k >= 2u64 {
+        let dst = ui.canvas.StrokeStyle { width: 1.4, ink: pal_of(look).muted.with_alpha(0.8), caps: ui.CAP_ROUND }
+        for j in 0..(k - 1u64) {
+            let x0 = ch_x(left, right, j, k)
+            let x1 = ch_x(left, right, j + 1u64, k)
+            smooth_seg(mut c, x0, ch_y(base, top, ser_at(cd.deduction_allowance, idxs[j]), maxv), x1, ch_y(base, top, ser_at(cd.deduction_allowance, idxs[j + 1u64]), maxv), dst)
         }
     }
     // ordinary taxable income: gradient area + line

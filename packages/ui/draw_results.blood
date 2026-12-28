@@ -216,7 +216,9 @@ fn draw_portfolio_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
                 legend_chip(mut v, "chip", "Real (today's $)", accent_color(look), s.real_mode, look, Msg.ToggleReal)
             }
         }
+        let reveal = v.spring("rv_worth", 1.0, motion.REFLOW)
         v.canvas("c", ui.Size { w: w, h: 196.0 }) { mut c, _ =>
+            c.set_clip(ui.Rect.new(0.0, 0.0, w * reveal + 1.0, 200.0))
             paint_portfolio_core(s, mut c, w, 196.0, look)
         }
         chart_hover(mut v, CHART_PORTFOLIO, n, w)
@@ -255,7 +257,9 @@ fn draw_cashflow_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
                 v.label_styled("Net savings band (green) / shortfall band (red)", st_muted(mut v, look))
             }
         }
+        let reveal = v.spring("rv_flow", 1.0, motion.REFLOW)
         v.canvas("c", ui.Size { w: w, h: 176.0 }) { mut c, _ =>
+            c.set_clip(ui.Rect.new(0.0, 0.0, w * reveal + 1.0, 180.0))
             paint_cashflow_core(s, mut c, w, 176.0, look)
         }
         chart_hover(mut v, CHART_FLOW, n, w)
@@ -271,9 +275,11 @@ fn draw_taxes_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
     if n == 0u64 { return }
     let peak: i64 = 1
     let highest: f64 = 0.01
+    let marg_top: f64 = 0.01
     for r in rows {
         if r.taxes.total_tax_cents > peak { peak = r.taxes.total_tax_cents }
         if r.taxes.effective_rate > highest { highest = r.taxes.effective_rate }
+        if r.taxes.marginal_rate > marg_top { marg_top = r.taxes.marginal_rate }
     }
     let caption = taxes_caption(s)
     let st = st_card(mut v, look)
@@ -308,11 +314,13 @@ fn draw_taxes_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
                 }
             }
         }
+        let reveal = v.spring("rv_tax", 1.0, motion.REFLOW)
         v.canvas("c", ui.Size { w: w, h: 164.0 }) { mut c, _ =>
+            c.set_clip(ui.Rect.new(0.0, 0.0, w * reveal + 1.0, 170.0))
             paint_taxes_core(s, mut c, w, 164.0, look)
         }
         chart_hover(mut v, CHART_TAX, n, w)
-        axis_ticks(mut v, look, "${planner.core.format_compact(peak, sym)} · rate ≤ ${planner.core.format_rate(highest, 1)}%")
+        axis_ticks(mut v, look, "${planner.core.format_compact(peak, sym)} · effective ≤ ${planner.core.format_rate(highest, 1)}% · marginal ≤ ${planner.core.format_rate(marg_top, 1)}%")
         v.label_styled(caption, if s.hover_chart == CHART_TAX { st_body(mut v, look) } else { st_muted(mut v, look) })
     }
 }
@@ -375,16 +383,22 @@ fn draw_bracket_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
                 v.rect("dot", ui.Box { style: st_dot(mut v, accent_hover(look)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
                 v.label_styled("Ordinary taxable income", st_muted(mut v, look))
             }
+            v.row("ltops", ui.Box { h: .Hug, w: .Hug, align: .Center }) { mut v =>
+                let tops_on = (s.series_hidden & (1u64 << 24u64)) == 0u64
+                legend_chip(mut v, "chip", "Bracket tops", series_color(look, 1u64), tops_on, look, Msg.ToggleSeries(24u64))
+            }
             let tops = cd.bracket_tops
             let shown: u64 = if tops.len() < 7u64 { tops.len() } else { 7u64 }
             for bi in 0..shown {
                 v.row_ix(bi, ui.Box { h: .Hug, w: .Hug, align: .Center }) { mut v =>
-                    let on = (s.series_hidden & (1u64 << (16u64 + bi))) == 0u64
+                    let on = (s.series_hidden & (1u64 << (16u64 + bi))) == 0u64 && (s.series_hidden & (1u64 << 24u64)) == 0u64
                     legend_chip(mut v, "chip", tops[bi].label, series_color(look, bi + 1u64), on, look, Msg.ToggleSeries(16u64 + bi))
                 }
             }
         }
+        let reveal = v.spring("rv_bracket", 1.0, motion.REFLOW)
         v.canvas("c", ui.Size { w: w, h: 150.0 }) { mut c, _ =>
+            c.set_clip(ui.Rect.new(0.0, 0.0, w * reveal + 1.0, 156.0))
             paint_bracket_core(s, mut c, w, 150.0, look)
         }
         chart_hover(mut v, CHART_BRACKET, s.projection.rows.len(), w)
@@ -712,8 +726,18 @@ fn draw_mc_fan(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, loo
                 v.rect("dot", ui.Box { style: st_dot(mut v, series_color(look, 2u64)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
                 v.label_styled("Mean", st_muted(mut v, look))
             }
+            v.row("lphase", ui.Box { h: .Hug, w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                v.rect("dot", ui.Box { style: st_dot(mut v, info_color(look).with_alpha(0.55)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                v.label_styled("Accumulation", st_muted(mut v, look))
+                v.rect("dot2", ui.Box { style: st_dot(mut v, ok_color(look).with_alpha(0.55)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                v.label_styled("Retirement", st_muted(mut v, look))
+                v.rect("dot3", ui.Box { style: st_dot(mut v, danger_color(look).with_alpha(0.65)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                v.label_styled("Bankrupt", st_muted(mut v, look))
+            }
         }
+        let reveal = v.spring("rv_mc", 1.0, motion.REFLOW)
         v.canvas("c", ui.Size { w: w, h: 196.0 }) { mut c, _ =>
+            c.set_clip(ui.Rect.new(0.0, 0.0, w * reveal + 1.0, 200.0))
             paint_mc_fan_core(s, mc, mut c, w, 196.0, look)
         }
         chart_hover(mut v, CHART_MC, n, w)
