@@ -1,6 +1,6 @@
 Package {
     name: "planner.cli"
-    version: "0.1.0"
+    version: "0.0.1"
     entry: "planner.cli.main"
     caps: [.Fs, .Stdio, .Env, .Process, .Net, .Tty, .Clock, .Random, .Db, .Scheduler]
     deps: [

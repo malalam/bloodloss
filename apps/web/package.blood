@@ -1,6 +1,6 @@
 Package {
     name: "bloodloss.web"
-    version: "0.1.0"
+    version: "0.0.1"
     deps: [
         Dep { name: "planner.ui", source: .Path { path: "../../packages/ui" } }
         Dep { name: "planner.core", source: .Path { path: "../../packages/core" } }

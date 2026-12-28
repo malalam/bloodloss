@@ -7,7 +7,7 @@
 /// Exit codes: 0 ok · 1 invalid plan or runtime failure · 2 usage error · 3 not implemented yet.
 namespace planner.cli
 
-pub const VERSION: str = "0.1.0"
+pub const VERSION: str = "0.0.1"
 
 /// Output format of `run`.
 @derive(Copy, Eq, Show)

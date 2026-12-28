@@ -1,6 +1,6 @@
 Package {
     name: "planner.qa"
-    version: "0.1.0"
+    version: "0.0.1"
     deps: [
         Dep { name: "planner.core", source: .Path { path: "../core" } }
         Dep { name: "planner.engine", source: .Path { path: "../engine" } }
