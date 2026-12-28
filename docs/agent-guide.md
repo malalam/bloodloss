@@ -146,7 +146,7 @@ payload. Defaults are in parentheses.
 | `SimulationMode` (`FixedReturns`) | `FixedReturns`, `StochasticReturns`, `HistoricalReturns`, `MonteCarloStochastic`, `MonteCarloHistorical` |
 | `Phase` (`Accumulation`, output) | `Accumulation`, `Retirement`, `Bankrupt` |
 | `ContributionAmount` | `{"DollarAmount":{"cents"}}`, `{"PercentRemaining":{"percent"}}`, `"Unlimited"` |
-| Engine outputs | `ReturnScenario`: `Conservative`/`Expected`/`Optimistic`; `EngineError`: `UnsupportedCountry`/`UnsupportedMode`/`{"ShortRatePath":{"need","got"}}` |
+| Engine outputs | `ReturnScenario`: `Conservative` (label "Pessimistic") / `Expected` (label "Average"); no optimistic/upward scenario (`286e541`); `EngineError`: `UnsupportedCountry`/`UnsupportedMode`/`{"ShortRatePath":{"need","got"}}` |
 
 ### 2.3 Annotated example
 
@@ -640,7 +640,7 @@ What exists in `planner.engine` today (`packages/engine/` — **implemented, eng
 | Roth conversions (FR-079) & limit breaches (FR-027/137) | works | `Plan.roth_conversions` executed at year-end settlement (US only, `bcc843b`); `YearRow.limit_breaches` filled per statutory group (`87c30fd`); US Social Security paid from `Member.ss_*` via `planner.us.benefit_cents` |
 | `chart_data(plan, projection) -> planner.core.ChartData` | works | chart-ready series for one projection (`0b73bab`, `charts.blood`): net worth by account / category / total / real, income and spending components and totals, contributions employee/employer, growth, withdrawals, taxes total/components/cumulative, taxable/ordinary taxable/AGI, effective + marginal rates, ACA credit, savings/withdrawal rates, returns + inflation, real CAGR |
 | `preprocess_plan(plan) -> Plan` | works | the expanded plan: original accounts, then generated pre-tax employer sub-accounts for Roth 401(k)/403(b) accounts (`<id>~employer`, `<name> - employer (pre-tax)`). `YearRow.accounts` indices follow `preprocess_plan(plan).accounts` first (plan accounts, then sub-accounts); the auto Extra savings bucket, if used, has `account == preprocess_plan(plan).accounts.len()` (last) — clarified `92579ef` |
-| **Return scenarios (FR-124, `returns.blood`, commit `998f328`)**: `ReturnScenario { Conservative, Expected, Optimistic }`, `DEFAULT_SCENARIO_SPREAD = 0.02`, `scenario_shift(scenario, conservative_spread, optimistic_spread) -> f64` (−c / 0 / +o), `with_return_scenario(plan, scenario, c, o) -> Plan` (copy: stock/bond/cash returns shifted by the spread, floored at −99%; yields capped at the shifted return and floored at 0; inflation unchanged), `with_default_scenario(plan, scenario)`, `project_scenario(plan, scenario) -> Projection` (= `project_single(with_default_scenario(...))`), `scenario_label(scenario) -> str` | works | view-only shift applied to a copy of the plan before projecting (fixed/stochastic/MC alike); nothing is stored in the plan; exposed in the UI as the view-only Return scenario switch |
+| **Return scenarios (FR-124, `returns.blood`, `998f328`; reduced to two in `286e541`)**: `ReturnScenario { Conservative, Expected }` (labels "Pessimistic" / "Average"), `DEFAULT_SCENARIO_SPREAD = 0.02`, `scenario_shift(scenario, conservative_spread) -> f64` (−spread / 0), `with_return_scenario(plan, scenario, conservative_spread) -> Plan` (copy: stock/bond/cash returns shifted by the spread, floored at −99%; yields capped at the shifted return and floored at 0; inflation unchanged), `with_default_scenario(plan, scenario)`, `project_scenario(plan, scenario) -> Projection` (= `project_single(with_default_scenario(...))`), `scenario_label(scenario) -> str` | works | view-only shift applied to a copy of the plan before projecting (fixed/stochastic/MC alike); nothing is stored in the plan; exposed in the UI as the view-only Return scenario switch |
 | `unsupported_reason(plan) -> Option<str>` / `unsupported_mode(plan) -> Option<str>` | works | why a plan cannot be projected before projecting — now equal: **only historical simulation modes** (both countries are implemented) |
 | `rejection_tag(plan) -> str`, `rejected_projection(plan, why)` | works | the tag and the empty projection used for rejected plans |
 | Helpers | works | `round_cents`, `to_monthly`, `abs_month` (`money.blood`); `sub_account_id` / `sub_account_name` (generated Roth employer sub-account); `percentile_sorted(xs, p) = sorted[floor(p × n)]` (`mc.blood`) |
@@ -810,8 +810,8 @@ command name is `args[0]`, as shown above.
 |---|---|
 | `example` | Prints a realistic demo plan (`planner.core.demo_us()`) as pretty JSON to stdout. No arguments. |
 | `validate <plan.json>` | Decodes the file (documents over **1 MB = 1,048,576 bytes** are rejected — FR-151), checks `schema_version == 1`, then runs `planner.core.validate`. Valid: prints `valid: <name> — <Country>, N member(s), N account(s), N income(s), N expense(s), N debt(s), N contribution rule(s)` on stdout and exits 0. Invalid: prints one `error: <field>: <message>` line per problem plus `<N> problem(s) found; the plan is not valid` to **stderr** and exits 1. A JSON syntax/type error prints `error: not a valid plan JSON: <details>` and exits 1. Country/account-kind mismatches are rejected both ways (US plan with RRSP; CA plan with 401(k)). |
-| `run <plan.json> [--json \| --csv] [--scenario conservative\|expected\|optimistic]` | Validates the plan, applies `--scenario` (default `expected`; see below), then runs `planner.engine.project_single(plan)` (dispatches on `simulation.mode`: FixedReturns → fixed path; StochasticReturns → seeded trial 0; a `MonteCarloStochastic` plan is rejected with `rules_id = "mode-mismatch:use-project-many"` — use `mc`) and prints, by default, a readable report; `--json` prints the `Projection` as pretty JSON; `--csv` prints the yearly-rows CSV (same format as `export-csv`). Invalid plan → same errors as `validate`, exit 1. |
-| `export-csv <plan.json> <out.csv> [--scenario conservative\|expected\|optimistic]` | Runs the projection under the scenario and writes the yearly-rows CSV to `<out.csv>`; prints `wrote <out.csv>`. |
+| `run <plan.json> [--json \| --csv] [--scenario pessimistic\|average]` | Validates the plan, applies `--scenario` (default `average`; aliases `conservative`/`expected`; `optimistic` rejected exit 2; see below), then runs `planner.engine.project_single(plan)` (dispatches on `simulation.mode`: FixedReturns → fixed path; StochasticReturns → seeded trial 0; a `MonteCarloStochastic` plan is rejected with `rules_id = "mode-mismatch:use-project-many"` — use `mc`) and prints, by default, a readable report; `--json` prints the `Projection` as pretty JSON; `--csv` prints the yearly-rows CSV (same format as `export-csv`). Invalid plan → same errors as `validate`, exit 1. |
+| `export-csv <plan.json> <out.csv> [--scenario pessimistic\|average]` | Runs the projection under the scenario and writes the yearly-rows CSV to `<out.csv>`; prints `wrote <out.csv>`. |
 | `mc <plan.json> [--sims N] [--seed S] [--json]` | Monte Carlo (US or Canada plan): validates the plan, runs `planner.engine.project_many(plan, sims, seed)` and prints a text summary by default (`BloodLoss Monte Carlo — <plan>`; `Runs N · seed S · rng stochastic-philox4x32-10/v1 · rng version 1`; `Start <year> (age S) · retirement age R · plan end age E · rules <rules_id>`; then Metrics: Probability of success `X% (k/N runs)`, Chance of retiring, Chance of bankruptcy, Final balance median / mean / P10..P90 / min..max, Retirement age `min · max · mean`, Portfolio at retirement mean, Lifetime taxes mean (penalties), Total shortfall mean, Bankruptcy age `min · max · mean`, Runs with tax residual; then `Yearly percentiles (total balance, nominal)` table: Year, Age, P10, P50, P90) or the `MultiSummary` (type `planner.core.MultiSummary`) as pretty JSON with `--json`. `--sims` 1..10000 (default `plan.simulation.sims`); `--seed` > 0 (default `plan.simulation.seed`). Same `(plan, sims, seed)` → byte-identical output. Invalid plan exits 1; a rejected plan (e.g. Canada) exits 1 with `error: the plan cannot be simulated: rejected:…`. |
 | `version` | Prints `bloodloss planner.cli 0.0.1`. |
 | `help` | Prints the usage text. |
@@ -826,7 +826,7 @@ longer produced (`mc` is implemented).
 ```text
 BloodLoss projection — <plan name>
 Start <year> (age <start age>) · retirement age <N> · plan end age <N> · years <start>–<end>
-Rules: <rules_id> · engine <engine_version> · scenario <Conservative|Expected|Optimistic> · <n> year rows
+Rules: <rules_id> · engine <engine_version> · scenario <Pessimistic|Average> · <n> year rows
 
 Year-by-year
   Year   Age  Phase         Balance        Income        Spend    Withdrawals       Taxes     Shortfall
@@ -886,18 +886,18 @@ column 17), `Payroll Tax (cents)`,
 
 Metadata block (`# key: value`): `BloodLoss yearly rows export v1`, `plan`, `country`,
 `currency` (`USD`/`CAD`), `rules_id` (`us-federal-2026.v1` / `ca-2026.v1`), **`scenario`
-(`Conservative` / `Expected` / `Optimistic`, inserted directly after `rules_id`)**, `start_year`,
+(`Pessimistic` / `Average`, inserted directly after `rules_id`)**, `start_year`,
 `end_year`, `rows`, `units`, `generated by: planner.cli 0.0.1`. The two country-aware labels come
 from `planner.cli.csv_header(country)` (column positions unchanged, 31 columns); `run --csv` and
 `export-csv` both use it, and CLI tests pin both headers (36 CLI tests).
 
-**`--scenario` (FR-124, commit `3e993b1`)**: accepted by `run` (text, `--json` and `--csv`) and
-`export-csv`. `planner.engine.with_default_scenario(plan, scenario)` is applied to a **copy** of
-the plan before projecting — `conservative` shifts stock/bond/cash returns by −2 points,
-`optimistic` by +2 points (floored at −99%, yields capped at the shifted return, inflation
-unchanged); `expected` (the default) leaves the plan untouched. The value is case-tolerant on
-its first letter; an unknown or missing value is a usage error (exit 2, `--scenario must be
-conservative, expected or optimistic, got <v>`).
+**`--scenario` (FR-124, `3e993b1`; two scenarios `8e90302`)**: accepted by `run` (text, `--json`
+and `--csv`) and `export-csv`. Values: **`pessimistic`** (alias `conservative`; shifts
+stock/bond/cash returns down by −2 points, floored at −99%, yields capped at the shifted return,
+inflation unchanged) and **`average`** (alias `expected`, the default; leaves the plan untouched —
+the optimistic/best case shown). There is **no `optimistic` value**: it is a usage error
+(exit 2), as is any unknown/missing value. Stamps read **`Pessimistic` / `Average`** (via
+`planner.engine.scenario_label`).
 
 ### CLI tests
 
@@ -971,7 +971,17 @@ The trait/function names are the engine owner's decision; watch `planner.engine`
 commit `325d810`) and `planner.core.minimal_plan()`; `planner.core.templates()` returns
 `[demo_us(), demo_early_retirement(), minimal_plan()]`. The UI starts from `minimal_plan` and
 The UI's **New from template → Standard** loads `demo_us()` (the old top-bar *Load demo* button
-was removed); *Early retirement* / *Minimal* load the other two. **Desktop session file**:
+was removed); *Early retirement* / *Minimal* load the other two. **Recompute & session semantics (`24e1b4b`)**: `State.rev` counts plan/preference changes
+only — UI-only messages (hover, tabs, dialogs, toggles, drill-down, debounced recompute,
+`RunMonteCarlo`, close/quit requests) do not bump it, and the native host writes
+`~/bloodloss-session.json` only when `rev` changed. A valid typed edit (`Msg.Set`) sets
+`pending_recalc`; `on`/`web_on` then schedule `Msg.RecalcNow` after 300 ms (coalesced) on the
+web; plan-name and rejected edits do not trigger it. Monte Carlo runs only on
+`Msg.RunMonteCarlo` (idle card → summary; a stale note when the plan changed since the run).
+`ReturnScenario` is UI state (`State.scenario` 0 = Pessimistic, 1 = Average, default 1), never
+written into the plan.
+
+**Desktop session file**:
 `~/bloodloss-session.json` (`$BLOODLOSS_SESSION` overrides) — JSON
 `{"schema_version":1,"plan":Plan,"dark":bool,"palette":0..4,"unsaved":bool}` (`palette` 0 Red
 default, 1 Violet, 2 Blue, 3 Emerald, 4 Amber), auto-saved after every action and restored on
@@ -983,7 +993,7 @@ Cancel).
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace (396 picked, **396 passed, 0 failed, 0 skipped** at `eb86ee2`: core 15, engine 104, us 56, ca 35, qa 86, cli 36, ui 64).
+  the whole workspace (406 picked, **406 passed, 0 failed, 0 skipped** at `aaa0039`: core 15, engine 106, us 56, ca 35, qa 91, cli 36, ui 67).
   `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
   `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests
   and return-scenario tests) + `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`,

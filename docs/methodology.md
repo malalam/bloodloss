@@ -13,8 +13,8 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
 > Last review: commit `98bb41a` (engine: opt-in Medicare/IRMAA + ACA credit, MultiSummary
 > country/province) on QA `e1d7e94`; `us-federal-2026.v1`, `ca-2026.v1`. `blood check` ok;
-> `blood test` → **396 picked: 396 passed, 0 failed, 0 skipped** at `eb86ee2` (household: core 15, engine 104, us 56, ca 35, qa 86, cli 36, ui 64).
-> Engine version **0.0.1**. CSV export labels are country-aware (Canada `Net Income (cents)` /
+> `blood test` → **406 picked: 406 passed, 0 failed, 0 skipped** at `aaa0039` (core 15, engine 106, us 56, ca 35, qa 91, cli 36, ui 67).
+> Engine version **0.0.1**. Return scenarios: **Pessimistic / Average** only (`286e541`). CSV export labels are country-aware (Canada `Net Income (cents)` /
 > `Provincial Tax (cents)`).
 > Implemented: `planner.core` (Province + Canada member fields incl. `ss_*`, `GlidePath`,
 > `WithdrawalStrategy`, `RothConversion`, `Account.contribution_end_age` /
@@ -415,62 +415,43 @@ same `(plan, seed, trial)`: tested ("determinism", "stochastic projection determ
 differs across seeds"). The generator is counter-based and versioned (§12.1); path identity does
 not depend on scheduling order.
 
-**Return scenarios — Conservative / Expected / Optimistic (FR-124) [implemented, commit
-`998f328`]** (`packages/engine/returns.blood`): a **view-only** shift of the plan's return
-assumptions — nothing is stored in the plan; the caller applies it to a copy before projecting
-(fixed, stochastic and Monte Carlo alike; not yet a UI switch).
+**Return scenarios — Pessimistic / Average (FR-124) [implemented, `998f328`; reduced to two in `286e541`]**
+(`packages/engine/returns.blood`): a **view-only** shift of the plan's return assumptions —
+nothing is stored in the plan; the caller applies it to a copy before projecting (fixed,
+stochastic and Monte Carlo alike). There are **two** scenarios only:
 
-- `ReturnScenario { Conservative, Expected, Optimistic }`; `DEFAULT_SCENARIO_SPREAD = 0.02`
-  (2 percentage points).
-- `scenario_shift(scenario, conservative_spread, optimistic_spread)` = `−conservative_spread` /
-  `0` / `+optimistic_spread` (separate spreads for the two directions, both defaulting to 2 pts).
-- `with_return_scenario(plan, scenario, conservative_spread, optimistic_spread) -> Plan` (a
-  copy): `stock_return`, `bond_return`, `cash_return` each move by the shift, **floored at
-  −99%**; `stock_yield` / `bond_yield` are capped at `max(shifted return, 0)` and floored at 0
-  (a yield stays a share of the total return); `inflation` is unchanged.
-- `with_default_scenario(plan, scenario)` uses the default spreads; `project_scenario(plan,
+| Scenario enum | Label | Effect |
+|---|---|---|
+| `Conservative` | **Pessimistic** | every return assumption shifted **down** by the conservative spread (default 2 percentage points) |
+| `Expected` | **Average** | the plan's own expected assumptions, unchanged — **explicitly the optimistic / best case shown** |
+
+There is deliberately **no upward scenario** (no Optimistic/+2 pts) and no scenario shifts
+returns up.
+
+- `ReturnScenario { Conservative, Expected }`; `DEFAULT_SCENARIO_SPREAD = 0.02` (2 percentage
+  points).
+- `scenario_shift(scenario, conservative_spread)` = `−conservative_spread` for `Conservative`,
+  `0` for `Expected` (one spread: there is only a downward direction).
+- `with_return_scenario(plan, scenario, conservative_spread) -> Plan` (a copy): `stock_return`,
+  `bond_return`, `cash_return` each move by the shift, **floored at −99%**; `stock_yield` /
+  `bond_yield` are capped at `max(shifted return, 0)` and floored at 0 (a yield stays a share of
+  the total return); `inflation` is unchanged.
+- `with_default_scenario(plan, scenario)` uses the default spread; `project_scenario(plan,
   scenario)` = `project_single(with_default_scenario(plan, scenario))`; `scenario_label(scenario)`
-  gives the label for exports/provenance ("Conservative" / "Expected" / "Optimistic").
-  **Exports (FR-124, `3e993b1`):** the UI switch shows the scenario in its caption and footer;
-  the CLI applies `--scenario conservative|expected|optimistic` to `run` (text, `--json`,
-  `--csv`) and `export-csv` via `with_default_scenario`, the `run` text header shows `scenario
-  <label>`, and the CSV metadata block carries `# scenario: <label>` directly after `# rules_id`.
-  (The spread itself, ±2.0 pts default, is documented, not stamped as a number.)
+  returns the provenance label **"Pessimistic"** (Conservative) / **"Average"** (Expected).
+- **UI/CLI (`24e1b4b`, `8e90302`)**: the UI switch has two tabs **Pessimistic / Average**, default
+  **Average** ("Pessimistic = returns −2 pts · Average = as entered, the best case shown"); the
+  footer, explain dialogs, Report tab and Methodology constants show `Scenario <Pessimistic |
+  Average>` / `return scenario: Pessimistic = returns −2 pts, Average = returns as entered`.
+  The CLI accepts `--scenario pessimistic|average` (legacy aliases `conservative|expected`) on
+  `run` (text, `--json`, `--csv`) and `export-csv`; `optimistic` is **rejected** as a usage error
+  (exit 2); the `run` text header shows `scenario <Pessimistic|Average>` and the CSV metadata
+  block carries `# scenario: <Pessimistic|Average>` after `# rules_id`. (The spread itself, 2.0
+  pts default, is documented, not stamped as a number.)
 
-**Return scenarios — Conservative / Expected / Optimistic (FR-124) [implemented, commit
-`998f328`]** (`packages/engine/returns.blood`): a **view-only** shift of the plan's return
-assumptions — nothing is stored in the plan; the caller applies it to a copy before projecting
-(fixed, stochastic and Monte Carlo alike; not yet a UI switch).
-
-- `ReturnScenario { Conservative, Expected, Optimistic }`; `DEFAULT_SCENARIO_SPREAD = 0.02`
-  (2 percentage points).
-- `scenario_shift(scenario, conservative_spread, optimistic_spread)` = `−conservative_spread` /
-  `0` / `+optimistic_spread` (separate spreads for the two directions, both defaulting to 2 pts).
-- `with_return_scenario(plan, scenario, conservative_spread, optimistic_spread) -> Plan` (a
-  copy): `stock_return`, `bond_return`, `cash_return` each move by the shift, **floored at
-  −99%**; `stock_yield` / `bond_yield` are capped at `max(shifted return, 0)` and floored at 0
-  (a yield stays a share of the total return); `inflation` is unchanged.
-- `with_default_scenario(plan, scenario)` uses the default spreads; `project_scenario(plan,
-  scenario)` = `project_single(with_default_scenario(plan, scenario))`; `scenario_label(scenario)`
-  gives the label for exports/provenance ("Conservative" / "Expected" / "Optimistic").
-
-**Return scenarios — Conservative / Expected / Optimistic (FR-124) [implemented, commit
-`998f328`]** (`packages/engine/returns.blood`): a **view-only** shift of the plan's return
-assumptions — nothing is stored in the plan; the caller applies it to a copy before projecting
-(fixed, stochastic and Monte Carlo alike; not yet a UI switch).
-
-- `ReturnScenario { Conservative, Expected, Optimistic }`; `DEFAULT_SCENARIO_SPREAD = 0.02`
-  (2 percentage points).
-- `scenario_shift(scenario, conservative_spread, optimistic_spread)` = `−conservative_spread` /
-  `0` / `+optimistic_spread` (separate spreads for the two directions, both defaulting to 2 pts).
-- `with_return_scenario(plan, scenario, conservative_spread, optimistic_spread) -> Plan` (a
-  copy): `stock_return`, `bond_return`, `cash_return` each move by the shift, **floored at
-  −99%**; `stock_yield` / `bond_yield` are capped at `max(shifted return, 0)` and floored at 0
-  (a yield stays a share of the total return); `inflation` is unchanged.
-- `with_default_scenario(plan, scenario)` uses the default spreads; `project_scenario(plan,
-  scenario)` = `project_single(with_default_scenario(plan, scenario))`; `scenario_label(scenario)`
-  gives the label for exports/provenance ("Conservative" / "Expected" / "Optimistic").
-
+**Performance (`286e541`)**: the bracket-fill Roth conversion uses a **secant solver** on settle
+taxable income instead of a linear search (release build: `project_fixed` on the demo plan
+1.07 ms → 0.35 ms; Monte Carlo 500 runs 0.46 s → 0.21 s). A light perf guard test pins it.
 ---
 
 ## 4. Inflation and real dollars
@@ -1438,13 +1419,8 @@ mean total shortfall, bankruptcy age, runs with tax residual, yearly P10/P50/P90
 or the `MultiSummary` as JSON.
 
 **Return scenarios** (FR-124) are applied by the caller (§3): `project_scenario(plan, scenario)`
-or `with_default_scenario(plan, scenario)`; view-only.
-
-**Return scenarios** (FR-124) are applied by the caller (§3): `project_scenario(plan, scenario)`
-or `with_default_scenario(plan, scenario)`; view-only.
-
-**Return scenarios** (FR-124) are applied by the caller (§3): `project_scenario(plan, scenario)`
-or `with_default_scenario(plan, scenario)`; view-only.
+or `with_default_scenario(plan, scenario)`; view-only, two scenarios **Pessimistic / Average**
+(`286e541`).
 
 **Performance (QA, 2026-12-27)**: 500 runs of the demo plan take 0.79 s wall time including
 process start; a single fixed projection of a 56-year plan takes 0.12 s. `project_many` is
@@ -1572,5 +1548,4 @@ for US NIIT/loss netting/Pub 915/SS/brackets/payroll and CA Manitoba 47k/100k + 
 Ontario reduction/surtax/OHP tiers, BC reduction, clawback prior-year, RRIF factors, 13
 provincial tables; `ca-retirement` fixture; FR-011/048 verified): 26 ✅ verified / 54 ◐ partial /
 40 ⬜ not started across the 120 FRs QA covers. After UI `48613be` (country selector + checklist)
-`blood check` ok; `blood test` → 259 picked: 258 passed, 0 failed, 1 refused (QA FR-124 scenario
 call arity — thing4 fixing). See `docs/features-status.md` for the FR-by-FR status.

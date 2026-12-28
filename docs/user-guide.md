@@ -2,9 +2,9 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `eb86ee2` (engine **0.0.1**): the shared screens (`packages/ui`), the native
+Status at commit `aaa0039` (engine **0.0.1**): the shared screens (`packages/ui`), the native
 desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm, installable PWA) are on
-`main`; `blood check` passes; `blood test` → 396 picked, 396 passed, 0 failed, 0 skipped.
+`main`; `blood check` passes; `blood test` → 406 picked, 406 passed, 0 failed, 0 skipped.
 
 **Palette (`9dadb62`, switcher moved to the Appearance popover in `0a45899`)** — the default
 palette is **Red** (classic crimson), one of **five** palettes chosen from the **⚙ gear button's
@@ -92,15 +92,19 @@ memory for the session only** — there is no file save/load and no persistence 
 |---|---|
 | **Top bar** (`0a45899`) | Left: the **brand lockup** (animated blood-drop mark with a slow orbiting sheen + the **BloodLoss** wordmark; under 960 pt only the mark shows) · the **Plan name** field (edits `plan.name` live) · the five tabs **Plan · Results · Methodology · Help · Report** in a fixed-width slot (they never shrink when dialogs open) · **"N to fix"** / **"N plan check"** badges. Right: the primary **Save** button · a **⋯** menu (**Save report** · **Load plan…** · **Reset plan…**) · a **⚙** button opening the **Appearance** popover (Theme Dark/Light + the five palette rows; closes on Escape or a click outside). Status feedback appears as a **transient toast in the bottom-right**, not in the bar, so the bar never reflows |
 | **Body** | The active tab; notes/callouts (Plan check, Prepare your simulation, Runs short, Contribution limits, settlement line) sit below the top bar in the content area; **modal dialogs** (import preview, Reset confirmation, unsaved changes, explain) are centred overlays that reserve no layout |
-| **Footer** | "Planning estimates only — not tax, legal or investment advice.  Nominal dollars ($)  ·  United States [· Province]  ·  Start 2026-1  ·  <Fixed returns | Stochastic (seed S) | Monte Carlo (N runs, seed S)>  ·  Scenario <Conservative | Expected | Optimistic>  ·  Rules <rules_id>" (Canada adds the province; rules id `us-federal-2026.v1` or `ca-2026.v1`) |
+| **Footer** | "Planning estimates only — not tax, legal or investment advice.  Nominal dollars ($)  ·  United States [· Province]  ·  Start 2026-1  ·  <Fixed returns | Stochastic (seed S) | Monte Carlo (N runs, seed S)>  ·  Scenario <Pessimistic | Average>  ·  Rules <rules_id>" (Canada adds the province; rules id `us-federal-2026.v1` or `ca-2026.v1`) |
 
 The dark theme and the Red palette are the defaults; Theme (Dark/Light) and Palette are chosen in
 the **⚙ Appearance** popover and apply instantly.
 
-**Recompute.** Every valid edit recomputes immediately: the projection comes from
-`planner.engine.project_fixed`, the headline cards from `planner.engine.analyze` (the same numbers
-as the CLI), the Plan check list from `planner.core.validate`. An invalid field edit shows a
-message under the field, leaves the stored value unchanged, and counts in "N to fix".
+**Recompute (`24e1b4b`).** The projection comes from `planner.engine.project_fixed`, the
+headline cards from `planner.engine.analyze` (the same numbers as the CLI), the Plan check list
+from `planner.core.validate`. Typing is **debounced** (≈300 ms, coalesced): a valid edit marks the
+projection pending and schedules a recalculation, the mode line shows `· updating…` until it
+runs, and the UI never stalls on a keystroke (plan-name edits and rejected edits do not
+recalculate). **Monte Carlo never runs on edits** — press **Run Monte Carlo**. An invalid field
+edit shows a message under the field, leaves the stored value unchanged, and counts in
+"N to fix".
 
 **Blocked plans.** If `planner.engine.unsupported_reason(plan)` says the engine cannot project
 this build's rules for the plan (a Canada plan, or a historical simulation mode), the screens show
@@ -307,13 +311,18 @@ refundable credit are computed.
 A mode line at the top names the engine entry point that ran: `Mode: fixed returns — one
 deterministic path from the market assumptions`, `Mode: stochastic — seeded trial 0, seed S`,
 `Mode: Monte Carlo — N runs, seed S` (historical → "not available in this build"), followed by
-`· Return scenario: <Conservative | Expected | Optimistic>`.
+`· Return scenario: <Pessimistic | Average>` (and `· updating…` while a typed edit's debounced recompute is pending).
 
-**Return scenario switch (view-only, FR-124)**: tabs **Return scenario (−2 pts / as entered /
-+2 pts)** — Conservative / Expected / Optimistic. The scenario shifts the market returns by
-±2 points on a copy for the projection only; it is **never saved into the plan** and never
-changes your inputs (Conservative floors any return at −99% and caps yields at the shifted
-return; inflation is unchanged).
+**Return scenario switch (view-only, FR-124, two scenarios since `24e1b4b`)**: tabs **Return
+scenario (Pessimistic = returns −2 pts · Average = as entered, the best case shown)** —
+**Pessimistic / Average**, default **Average**. **Pessimistic** shifts stock/bond/cash returns
+down by 2 points on a copy for the projection only; **Average** leaves the plan's own expected
+assumptions unchanged and is **explicitly the optimistic / best case shown** (there is no
+upward scenario). The choice is **never saved into the plan** and never changes your inputs
+(Pessimistic floors any return at −99% and caps yields at the shifted return; inflation is
+unchanged). The footer, Report tab, explain dialogs and Methodology constants read
+`Scenario <Pessimistic | Average>`. **CLI:** `--scenario pessimistic|average` (aliases
+`conservative|expected`; `optimistic` is rejected).
 
 Shows the headline cards, Plan check, **tax settlement notes**, three charts and the
 year-by-year table for the current plan.
@@ -343,8 +352,8 @@ apply, and labels the sub-national tax "provincial/territorial" for Canada; Mont
 include the batch region ("United States" / "Canada · <Province>"). The
 **Methodology** tab adds **"How each headline is derived"** (portfolio at retirement, success /
 runs short, retirement spending, lifetime taxes, Monte Carlo definitions) and **"Build
-constants"** ("Engine <ver> · US rules us-federal-2026.v1 · CA rules ca-2026.v1 · default return
-scenario spread ±2.0 pts") before "This run".
+constants"** ("Engine <ver> · US rules us-federal-2026.v1 · CA rules ca-2026.v1 · return scenario:
+Pessimistic = returns −2 pts, Average = returns as entered") before "This run".
 
 | Card | Value | Sub-line |
 |---|---|---|
@@ -398,6 +407,12 @@ distribution, donut, and NIIT / Social Security reference lines.
 Amounts are nominal except in the portfolio chart's `Real (today's $)` mode.
 
 ### 4.4 Monte Carlo results (when Simulation mode is Monte Carlo)
+
+**On demand (`24e1b4b`).** Monte Carlo **never runs on edits**. Before the first run an idle card
+says *"Monte Carlo hasn't been run yet"* with a primary **Run Monte Carlo (N runs)** button (same
+seed/runs as the plan). With a summary on screen the same button re-runs it; if the plan has
+changed since that run, a note says *"Plan changed since this run — press Run Monte Carlo to
+refresh (showing the last run)."* and the last run stays visible.
 
 - **Monte Carlo cards**: **Probability of success** (`P%`, "N of N runs met every year's
   spending"; tone by band: ≥80% good, ≥50% warning, else danger), **Chance of bankruptcy** ("no
@@ -512,10 +527,12 @@ announce their on/off state to assistive technology; Escape closes dialogs.
   **Load demo** button was removed); **Early retirement** and **Minimal** likewise. **Reset plan…**
   (in the **⋯** menu) always asks first in a **"Start a new plan?"** dialog (**Start new plan** /
   **Cancel**; Escape cancels) and then starts the Minimal plan named "My plan", keeps the chosen
-  country and theme, resets the return scenario to Expected and switches to the Plan tab (toast
+  country and theme, resets the return scenario to Average and switches to the Plan tab (toast
   "Started a new plan (country and theme kept)").
-- **Temporary session (desktop, `9dadb62`)**: `~/bloodloss-session.json` (`$BLOODLOSS_SESSION`
-  overrides the path) is **auto-saved after every action** and holds the working plan, theme,
+- **Temporary session (desktop, `9dadb62`; write-on-change `24e1b4b`)**: `~/bloodloss-session.json`
+  (`$BLOODLOSS_SESSION` overrides the path) is **written only when the plan or a preference
+  actually changes** — hover moves, tab switches, dialogs, the debounced recompute and a Monte
+  Carlo run do not touch the file — and holds the working plan, theme,
   palette and an "unsaved draft" flag. On start the app restores it: "Restored your unsaved
   session — Save to keep it as ~/bloodloss-plan.json" when the draft had edits; otherwise only
   theme and palette are restored. Explicit **Save** writes `~/bloodloss-plan.json` and clears the

@@ -4,7 +4,7 @@
 > written in Blood, with a deterministic monthly projection engine and annual tax settlement, US
 > federal and Canadian federal/provincial estimates, seeded stochastic/Monte Carlo analysis, a shared
 > native and browser/Wasm UI, CLI, chart/table drill-down and printable report. Native plans save
-> locally; the browser is in-memory only by decision. All 396 workspace tests pass (at commit `eb86ee2`). Estimates are
+> locally; the browser is in-memory only by decision. All 406 workspace tests pass (at commit `aaa0039`). Estimates are
 > educational, not tax/legal/investment advice. Full multi-member couple planning, historical
 > backtests pending licensed data, 50-state taxes, advanced pension/health/budgeting features, true
 > scenario comparison and parallel Monte Carlo are deferred.
@@ -13,16 +13,15 @@
 
 BloodLoss is a local-first retirement planner written entirely in [Blood](https://github.com/anomalyco/blood):
 one pure deterministic engine (US + Canada), a native desktop app (macOS; Windows experimental in Blood),
-a browser build (Wasm, installable PWA) and a CLI. 396 tests pass (core 15, engine 104, us 56, ca 35, qa 86, cli 36, ui 64); QA's independent verification record
-(`docs/qa/feature-status.md`) shows 34 requirements verified, 63 partial (implemented, headless/limited
+a browser build (Wasm, installable PWA) and a CLI. 406 tests pass (core 15, engine 106, us 56, ca 35, qa 91, cli 36, ui 67); QA's independent verification record
+(`docs/qa/feature-status.md`) shows 35 requirements verified, 62 partial (implemented, headless/limited
 evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
 
 ### Engine (`planner.engine` 0.0.1)
 - Monthly ledger with annual tax settlement; tax reserve pays the year's tax first; iterative settlement
   (≤10 passes, $1 tolerance) with per-year notes; deterministic from `(plan, returns, seed)`.
 - Fixed-age and sticky SWR-target retirement triggers; Fixed, seedable Stochastic and Monte Carlo
-  (`project_many`, Philox4x32-10, 500 runs ≈ 0.8 s, deterministic per seed); return scenarios
-  (Conservative/Expected/Optimistic, view-only).
+  (`project_many`, Philox4x32-10, 500 runs ≈ 0.2 s release build / ~0.8 s CLI wall incl. process start, deterministic per seed); return scenarios **Pessimistic / Average** only (Pessimistic = returns −2 pts, Average = plan assumptions, the optimistic/best case shown; view-only); bracket-fill secant solver (project_fixed demo 1.07→0.35 ms, MC 500 0.46→0.21 s).
 - US: tax-aware withdrawal order with 12% bracket fill, pre-59½ order, RMDs (SECURE 2.0, Uniform Lifetime
   Table), cost-basis pro-rata gains, early-withdrawal penalties, Roth conversions (fixed or fill-bracket),
   glide path, US Social Security claim-age benefit (retired worker / spouse / survivor helpers),
@@ -61,10 +60,10 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
   accounts and income streams when two members exist.
 
 ### Apps
-- `packages/ui` (64 headless tests): red-default look with 5 palettes and a ⚙ Appearance popover
+- `packages/ui` (67 headless tests): red-default look with 5 palettes and a ⚙ Appearance popover
   (theme + palette), animated BloodLoss brand lockup, primary Save + ⋯ actions menu (Save report · Load
   plan… · Reset plan… with confirm), bottom-right toasts, Plan (9 sections; split layout ≥1080 pt),
-  Results (cards, explain dialogs, scenario switch, year table, **upgraded charts** — gradient
+  Results (cards, explain dialogs, two-tab scenario switch Pessimistic/Average default Average, year table, **upgraded charts** — gradient
   area/bar marks, smooth curves, hover crosshair with nearest-year caption readout, clickable legend
   chips, stacked 7-component tax bars + effective-rate line, Monte Carlo fan with P10–P90 / P25–P75
   bands, P50 glow and mean line, *Taxable income vs bracket tops* card with bracket-top overlay lines,
@@ -87,6 +86,10 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
   (session-only). Not built: the P1 chart types (time-range selector,
   returns/contributions/withdrawals charts with RMD marker, phase distribution, donut, NIIT/SS
   reference lines).
+- Snappiness (`24e1b4b`): typed edits **debounce** the projection (~300 ms, coalesced; mode note shows
+  `· updating…`); **Monte Carlo runs only on demand** ("Run Monte Carlo" button, idle card before the first
+  run, stale note keeping the last run visible); the native session file is written **only when the plan or
+  a preference actually changes** (hover, tabs, dialogs, debounced recompute and MC runs don't write it).
 - `apps/native`: macOS window (red-default palette, macOS title-bar safe inset), Save/Load
   `~/bloodloss-plan.json` (atomic) with temporary session file and unsaved-changes prompt, Save report
   `~/bloodloss-report.html`. Windows target is experimental in Blood.
@@ -94,9 +97,9 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
   (native-only by decision).
 
 ### CLI (`planner.cli`)
-`example`, `validate`, `run [--json|--csv] [--scenario NAME]`, `export-csv [--scenario NAME]`, `mc
+`example`, `validate`, `run [--json|--csv] [--scenario pessimistic|average]`, `export-csv [--scenario pessimistic|average]` (aliases conservative/expected; optimistic rejected exit 2), `mc
 [--sims N] [--seed S] [--json]`, `version`, `help`. Country-aware CSV headers (US: AGI / State Tax;
-CA: Net Income / Provincial Tax) and scenario stamps in text and CSV metadata.
+CA: Net Income / Provincial Tax) and scenario stamps (Pessimistic / Average) in text and CSV metadata.
 
 ### Deferred to V2 (recorded in `DECISIONS.md`)
 Full two-member household filing and survivor planning; historical backtest (needs a licensed monthly
