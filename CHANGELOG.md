@@ -4,7 +4,7 @@
 > written in Blood, with a deterministic monthly projection engine and annual tax settlement, US
 > federal and Canadian federal/provincial estimates, seeded stochastic/Monte Carlo analysis, a shared
 > native and browser/Wasm UI, CLI, chart/table drill-down and printable report. Native plans save
-> locally; the browser is in-memory only by decision. All 406 workspace tests pass (at commit `aaa0039`). Estimates are
+> locally; the browser is in-memory only by decision. All 407 workspace tests pass (at commit `191f728`). Estimates are
 > educational, not tax/legal/investment advice. Full multi-member couple planning, historical
 > backtests pending licensed data, 50-state taxes, advanced pension/health/budgeting features, true
 > scenario comparison and parallel Monte Carlo are deferred.
@@ -13,7 +13,7 @@
 
 BloodLoss is a local-first retirement planner written entirely in [Blood](https://github.com/anomalyco/blood):
 one pure deterministic engine (US + Canada), a native desktop app (macOS; Windows experimental in Blood),
-a browser build (Wasm, installable PWA) and a CLI. 406 tests pass (core 15, engine 106, us 56, ca 35, qa 91, cli 36, ui 67); QA's independent verification record
+a browser build (Wasm, installable PWA) and a CLI. 407 tests pass (core 15, engine 106, us 56, ca 35, qa 91, cli 36, ui 68); QA's independent verification record
 (`docs/qa/feature-status.md`) shows 35 requirements verified, 62 partial (implemented, headless/limited
 evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
 
@@ -60,7 +60,7 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
   accounts and income streams when two members exist.
 
 ### Apps
-- `packages/ui` (67 headless tests): red-default look with 5 palettes and a ⚙ Appearance popover
+- `packages/ui` (68 headless tests): red-default look with 5 palettes and a ⚙ Appearance popover
   (theme + palette), animated BloodLoss brand lockup, primary Save + ⋯ actions menu (Save report · Load
   plan… · Reset plan… with confirm), bottom-right toasts, Plan (9 sections; split layout ≥1080 pt),
   Results (cards, explain dialogs, two-tab scenario switch Pessimistic/Average default Average, year table, **upgraded charts** — gradient
@@ -94,7 +94,12 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
   `~/bloodloss-plan.json` (atomic) with temporary session file and unsaved-changes prompt, Save report
   `~/bloodloss-report.html`. Windows target is experimental in Blood.
 - `apps/web`: the same screens as Wasm; PWA manifest + service worker shell; no browser persistence
-  (native-only by decision).
+  (native-only by decision). `scripts/build-web.sh` builds `--release --opt z --lto full`
+  (`surface.wasm` ~1.27 MB, was ~2.0 MB; `191f728`); charts appear instantly (no grow-in reveal), the
+  brand mark is static, pointer moves are coalesced to ≤ 1 hover update per animation frame and the
+  page is idle (no frames) when nothing moves; charts sample ≤ 17 points (≤ 14 segments).
+- Demo media (`32888c8`): `docs/media/demo.mp4`, `screenshot.png`, `screenshot-light.png` (README
+  embeds them; built with `tools/capture` + Bloodshot).
 
 ### CLI (`planner.cli`)
 `example`, `validate`, `run [--json|--csv] [--scenario pessimistic|average]`, `export-csv [--scenario pessimistic|average]` (aliases conservative/expected; no upward scenario; `optimistic` rejected exit 2), `mc

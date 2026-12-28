@@ -13,7 +13,7 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
 > Last review: commit `98bb41a` (engine: opt-in Medicare/IRMAA + ACA credit, MultiSummary
 > country/province) on QA `e1d7e94`; `us-federal-2026.v1`, `ca-2026.v1`. `blood check` ok;
-> `blood test` → **406 picked: 406 passed, 0 failed, 0 skipped** at `aaa0039` (core 15, engine 106, us 56, ca 35, qa 91, cli 36, ui 67).
+> `blood test` → **407 picked: 407 passed, 0 failed, 0 skipped** at `191f728` (core 15, engine 106, us 56, ca 35, qa 91, cli 36, ui 68).
 > Engine version **0.0.1**. Return scenarios: **Pessimistic / Average** only (`286e541`). CSV export labels are country-aware (Canada `Net Income (cents)` /
 > `Provincial Tax (cents)`).
 > Implemented: `planner.core` (Province + Canada member fields incl. `ss_*`, `GlidePath`,
@@ -1519,8 +1519,10 @@ legend lists every net-worth account (up to six) plus a `Real (today's $)` chip 
 vs `net_worth_real`. `2f9d8d7` finishes the wish-list: the bracket card draws the
 `deduction_allowance` line and adds a `Bracket tops` master toggle (all bracket lines at once);
 the taxes ticks row scales effective and marginal maxima; the MC fan adds a phase-share strip
-under the bands (Accumulation / Retirement / Bankrupt from `YearPercentiles` shares); every chart
-plays a one-shot grow-in reveal (`v.spring` + canvas clip; snaps under reduced motion). **Still
+under the bands (Accumulation / Retirement / Bankrupt from `YearPercentiles` shares); on native
+every chart plays a one-shot grow-in reveal (`v.spring` + canvas clip; snaps under reduced motion)
+and curves sample ≤ 17 points (≤ 14 segments) — the browser build draws charts instantly
+(`State.animate = false`, `191f728`) with hover coalesced to one update per animation frame. **Still
 pending (P1 chart types):** time-range selector, returns/contributions/withdrawals charts with RMD
 marker, phase distribution chart, donut, NIIT/SS reference lines. QA pins the `chart_data` invariants (`1d73921`) and the bracket-overlay values
 against the ladders (`0ae87bf`).

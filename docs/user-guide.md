@@ -2,9 +2,9 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `aaa0039` (engine **0.0.1**): the shared screens (`packages/ui`), the native
+Status at commit `191f728` (engine **0.0.1**): the shared screens (`packages/ui`), the native
 desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm, installable PWA) are on
-`main`; `blood check` passes; `blood test` → 406 picked, 406 passed, 0 failed, 0 skipped.
+`main`; `blood check` passes; `blood test` → 407 picked, 407 passed, 0 failed, 0 skipped.
 
 **Palette (`9dadb62`, switcher moved to the Appearance popover in `0a45899`)** — the default
 palette is **Red** (classic crimson), one of **five** palettes chosen from the **⚙ gear button's
@@ -90,7 +90,7 @@ memory for the session only** — there is no file save/load and no persistence 
 
 | Area | What it does |
 |---|---|
-| **Top bar** (`0a45899`) | Left: the **brand lockup** (animated blood-drop mark with a slow orbiting sheen + the **BloodLoss** wordmark; under 960 pt only the mark shows) · the **Plan name** field (edits `plan.name` live) · the five tabs **Plan · Results · Methodology · Help · Report** in a fixed-width slot (they never shrink when dialogs open) · **"N to fix"** / **"N plan check"** badges. Right: the primary **Save** button · a **⋯** menu (**Save report** · **Load plan…** · **Reset plan…**) · a **⚙** button opening the **Appearance** popover (Theme Dark/Light + the five palette rows; closes on Escape or a click outside). Status feedback appears as a **transient toast in the bottom-right**, not in the bar, so the bar never reflows |
+| **Top bar** (`0a45899`, `191f728`) | Left: the **brand lockup** (blood-drop mark + the **BloodLoss** wordmark; the mark is **static** since `191f728` — the drifting sheen arc was removed so an idle window asks for no frames; under 960 pt only the mark shows) · the **Plan name** field (edits `plan.name` live) · the five tabs **Plan · Results · Methodology · Help · Report** in a fixed-width slot (they never shrink when dialogs open) · **"N to fix"** / **"N plan check"** badges. Right: the primary **Save** button · a **⋯** menu (**Save report** · **Load plan…** · **Reset plan…**) · a **⚙** button opening the **Appearance** popover (Theme Dark/Light + the five palette rows; closes on Escape or a click outside). Status feedback appears as a **transient toast in the bottom-right**, not in the bar, so the bar never reflows |
 | **Body** | The active tab; notes/callouts (Plan check, Prepare your simulation, Runs short, Contribution limits, settlement line) sit below the top bar in the content area; **modal dialogs** (import preview, Reset confirmation, unsaved changes, explain) are centred overlays that reserve no layout |
 | **Footer** | "Planning estimates only — not tax, legal or investment advice.  Nominal dollars ($)  ·  United States [· Province]  ·  Start 2026-1  ·  <Fixed returns | Stochastic (seed S) | Monte Carlo (N runs, seed S)>  ·  Scenario <Pessimistic | Average>  ·  Rules <rules_id>" (Canada adds the province; rules id `us-federal-2026.v1` or `ca-2026.v1`) |
 
@@ -370,9 +370,11 @@ All charts draw from `planner.engine.chart_data` (no figures are derived in the 
 marks, smooth curves, subtle gridlines and compact axis ticks (`0` and the peak). **Hovering** the
 plot (mouse/trackpad) draws a crosshair and **replaces the caption with that year's readout**;
 moving off restores the normal caption. **Legend chips are clickable** to show/hide a series
-(session-only, not saved). Each chart plays a one-shot **grow-in reveal** when drawn (spring + clip;
-under reduced motion the animation snaps to the final frame with no timers). Four chart cards appear
-above the year-by-year table:
+(session-only, not saved). On the **native desktop build** each chart plays a one-shot **grow-in
+reveal** when drawn (spring + clip; under reduced motion it snaps to the final frame with no
+timers); the **browser build draws charts instantly** (`191f728`, `State.animate = false`). Curves
+sample **≤ 17 points (≤ 14 segments)** (`191f728`, ~20% fewer strokes/triangles per frame). Four
+chart cards appear above the year-by-year table:
 
 - **Portfolio balance over time** (`fcb877d` legend) — gradient area under the total balance,
   smooth curves with glow on the total line, coloured account lines for every net-worth account
@@ -564,7 +566,13 @@ announce their on/off state to assistive technology; Escape closes dialogs.
 
 ## 7. Browser build differences
 
-- Same screens and the same engine (Wasm); all computation is local.
+- Same screens and the same engine (Wasm); all computation is local. `scripts/build-web.sh` builds
+  `surface.wasm` with **`--release --opt z --lto full`** (`191f728`): about **1.27 MB** (was ~2.0 MB)
+  with equal/faster step times.
+- **No animations in the browser (`191f728`)**: charts appear instantly (no grow-in reveal), the
+  brand mark is static, and hovering a chart is coalesced to **at most one hover update per
+  animation frame** (immediate only while dragging) — when nothing moves the app is idle (no
+  frames), so idle CPU is negligible.
 - **Installable PWA / offline shell (FR-165, `3968e1d`)**: `apps/web/manifest.webmanifest`
   (name BloodLoss, theme colour `#EF4444`, background `#141012`, `standalone` display, icons 192/512 — aligned with the Red default, `b2c7daf`; page background `#141012`) and `apps/web/sw.js`
   cache the app shell — `index.html`, `js/*`, `js/ui.wgsl` and `surface.wasm` — with network-first
@@ -578,24 +586,24 @@ announce their on/off state to assistive technology; Escape closes dialogs.
 
 ## 8. Known limitations
 
-- **Engine 0.2.0 in this app**: **Fixed returns** (deterministic), **Stochastic** (one seeded
-  trial) and **Monte Carlo** (probability of success, fan chart, yearly bands) work in the app and
+- **Engine modes**: **Fixed returns** (deterministic), **Stochastic** (one seeded trial) and
+  **Monte Carlo** (probability of success, fan chart, yearly bands, on demand) work in the app and
   the CLI (`planner.cli mc`); historical backtest modes are rejected (no licensed dataset).
-- **Blocked plans**: a Canada plan or a historical simulation mode shows a blocked message
-  instead of results (`unsupported_reason`). The Canada rules exist in `planner.ca` but the
-  engine is not wired to them yet. A `MonteCarloStochastic` plan in the CLI `run` command is
-  rejected too (use `mc`).
-- **Not modelled by the engine yet**: physical assets (real estate / Section 121 deferred to V2),
-  withdrawal-start-age enforcement, multiple members (only the first is simulated), itemized
-  deductions, credits beyond basic personal + age amounts, employer ACA affordability test,
-  LTC costs, state-by-state income tax (flat placeholder rate only). Contribution limits are
-  enforced only by the Unlimited rule; overages are warned via **Contribution limits exceeded**.
-  Monte Carlo runs sequentially (deterministic, ~0.8 s for 500 runs; no worker pool/progress —
-  parallel execution deferred).
+- **Blocked plans**: historical simulation modes only — both countries (`planner.us`,
+  `planner.ca`) are implemented and dispatch by `plan.country`.
+- **Not modelled by the engine yet**: physical assets (real estate / §121 deferred to V2 — listed
+  but not simulated), `withdrawal_start_age` enforcement, itemized deductions, credits beyond
+  basic personal + age amounts (US) / the modelled federal + provincial tables (Canada), employer
+  ACA affordability test, LTC costs, state-by-state income tax (flat placeholder rate only).
+  Multi-member households are modelled for up to two members (see §3.1 / methodology §2.2a).
+  Monte Carlo runs sequentially (deterministic; ~0.2 s for 500 runs in the release build, ~0.8 s
+  CLI wall incl. process start; no worker pool/progress — parallel execution deferred).
 - **Debts**: monthly interest is capitalised for both simple and compound types.
 - **UI**: US or Canada 2026 via the Country (tax rules) tabs (US state tax is a flat placeholder
-  rate; Canada models basic personal + age credits only).
-- **Charts**: three nominal charts; fuller chart views and category tables are later slices.
+  rate; Canada models federal + provincial/territorial tables).
+- **Charts**: the four Results chart cards above (P0 core charts); the P1 chart types (time-range
+  selector, returns/contributions/withdrawals charts with RMD marker, phase distribution, donut,
+  NIIT/SS reference lines) are later slices.
 - **The app is early software** — expect changes; check `docs/features-status.md` (where code
   lives) and `docs/qa/feature-status.md` (QA's independent verification).
 - **Not financial, tax or legal advice.**

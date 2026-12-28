@@ -23,10 +23,10 @@ machine; nothing is sent to a server and no account is needed.
 > stochastic and Monte Carlo projections, withdrawal strategies, RMDs/RRIF minimums, Roth
 > conversions, glide path, US Social Security claiming, contribution-limit breaches, age-65+
 > credits, opt-in Medicare/IRMAA and ACA premium tax credit, return scenarios (Pessimistic / Average); the CLI
-> (`planner.cli`); the shared UI screens (`packages/ui`, 67 headless tests), the native desktop
+> (`planner.cli`); the shared UI screens (`packages/ui`, 68 headless tests), the native desktop
 > app (`apps/native`) and the browser build with PWA shell (`apps/web`); independent QA fixtures,
 > invariants and oracles (`packages/qa`, 91 tests; `fixtures/`; `docs/qa/feature-status.md`).
-> **Workspace: 406 tests, 406 passing** (`blood test`; engine version 0.0.1).
+> **Workspace: 407 tests, 407 passing** (`blood test`; engine version 0.0.1).
 >
 > Not modelled (deferred, see `docs/features-status.md`): historical backtest (no licensed
 > dataset yet), physical assets / real estate, full two-person filing beyond the aggregate household
@@ -87,13 +87,18 @@ scripts/build-native.sh     # builds ./bloodloss-native (apps/native, ui.app.run
   list (rename / open / delete) are in the same row.
 - **Look**: default palette **Red** (classic crimson), with a **5-palette switcher** (Red,
   Violet, Blue, Emerald, Amber) and Light/Dark inside the top bar's **⚙ Appearance** popover;
-  theme and palette are remembered across restarts. The top bar carries an animated BloodLoss
-  brand lockup, fixed-width tabs, a primary **Save** and a **⋯** actions menu (Save report · Load
-  plan… · Reset plan… with a confirmation); status feedback is a bottom-right toast.
-- **Temporary session**: the working plan, theme, palette and an unsaved flag are auto-saved to
-  `~/bloodloss-session.json` (`$BLOODLOSS_SESSION` overrides the path) after every action and
+  theme and palette are remembered across restarts. The top bar carries the BloodLoss brand
+  lockup (blood-drop mark + wordmark; the mark is static since `191f728` so an idle window asks
+  for no frames), fixed-width tabs, a primary **Save** and a **⋯** actions menu (Save report ·
+  Load plan… · Reset plan… with a confirmation); status feedback is a bottom-right toast.
+- **Temporary session**: the working plan, theme, palette and an unsaved flag live in
+  `~/bloodloss-session.json` (`$BLOODLOSS_SESSION` overrides the path), written **only when the
+  plan or a preference actually changes** (`24e1b4b` — not on hover/tab/legend clicks) and
   restored on the next launch when there were unsaved edits ("Restored your unsaved session —
   Save to keep it as ~/bloodloss-plan.json"). A crash or force-quit never loses edits.
+- **Responsiveness (`24e1b4b`, `191f728`)**: typing debounces the projection (~300 ms, mode line
+  shows `· updating…`); Monte Carlo runs only on demand (**Run Monte Carlo** button); hover redraws
+  only; charts on native play a one-shot grow-in reveal.
 - **Files**: explicit **Save** writes the plan to `$BLOODLOSS_PLAN` or `~/bloodloss-plan.json`
   (atomic, clears the session draft); **Load** reads it back through the import-preview dialog;
   **Save report** writes a self-contained printable HTML report to `~/bloodloss-report.html`
@@ -102,13 +107,13 @@ scripts/build-native.sh     # builds ./bloodloss-native (apps/native, ui.app.run
   changes"** with **Save and close** / **Discard and close** / **Cancel** (Escape = Cancel); a
   clean plan closes immediately.
 
-*Status: the app builds and the UI headless tests run (`blood test packages/ui`, 67 tests);
+*Status: the app builds and the UI headless tests run (`blood test packages/ui`, 68 tests);
 Windows native is experimental in Blood. See [`docs/user-guide.md`](docs/user-guide.md).*
 
 ### Browser build (Wasm)
 
 ```sh
-scripts/build-web.sh        # builds apps/web/surface.wasm (bloodloss.web -> wasm32)
+scripts/build-web.sh        # builds apps/web/surface.wasm (bloodloss.web -> wasm32, --release --opt z --lto full)
 scripts/serve-web.sh        # serves apps/web at http://localhost:8080/ (port optional)
 ```
 
@@ -116,7 +121,12 @@ Same screens and engine in the browser; the plan stays in memory (Save/Load are 
 no desktop session/prompt, theme/palette not persisted across reloads). It ships as an installable
 **PWA** (`manifest.webmanifest`, icons 192/512, `sw.js` offline shell cache — needs https or
 localhost) with the Red-default shell: `theme-color` `#EF4444`, manifest/page background `#141012`.
-*Status: `apps/web` (host JS, index.html, surface.blood) is on `main`.*
+**Browser behaviour (`191f728`)**: `scripts/build-web.sh` builds with `--release --opt z --lto full`
+so `surface.wasm` is about **1.27 MB** (was ~2.0 MB, faster to download/compile); charts appear
+instantly (no grow-in reveal) and the brand mark is static; pointer moves are coalesced to at most
+one hover update per animation frame, and when nothing moves the app is idle (no frames). Charts
+sample ≤ 17 points (≤ 14 segments). *Status: `apps/web` (host JS, index.html, surface.blood) is on
+`main`.*
 
 ### Run the CLI
 
@@ -184,7 +194,7 @@ browser (Wasm); light/dark theme.
 | `packages/engine` | `planner.engine` | Engine 0.0.1: US + Canada, FixedAge + sticky SwrTarget trigger, multi-member households (up to 2: per-member salary until own retirement, SS/CPP/OAS stop at life expectancy, RMD/RRIF by account owner, horizon = later life expectancy), monthly loop, withdrawals and withdrawal strategies, RMD/RRIF minimums, tax reserve and settlement, Roth conversions, glide path, SS claiming, limit breaches, opt-in Medicare/ACA, fixed + stochastic providers, Philox4x32-10 RNG, `project_many` Monte Carlo summary, return scenarios, `analyze` | **Works** — 106 tests (incl. chart_data, `bench_tests.blood` hot-path budget, Canada, MC, strategies, conversions, health costs, country-dispatched penalties, two-member households); historical backtest rejected (no dataset); physical assets and multi-member not simulated |
 | `packages/us` | `planner.us` | US federal rules and versioned tables (`settle`, `rmd_*`, `contribution_limit`, `early_penalty_rate`, SS claiming `benefit_cents`, IRMAA premiums, ACA premium tax credit; two-member MFJ: `TaxFacts.spouse_wages_cents`, `payroll_tax_household_cents`, `spouse_65_plus`) | **works** (56 tests) |
 | `packages/ca` | `planner.ca` | Canada 2026 federal/provincial rules, age amounts, CPP/OAS, RRIF minimums, limits (`ca-2026.v1`) | **works and wired into the engine and UI** (35 tests; country/province selector, CPP/OAS fields, even-split toggle; 8 CA engine tests, 8 QA oracles) |
-| `packages/ui` | `planner.ui` | Shared screens (`draw(s, v)` / `on(s, msg, cmds)`), state, PlanStore/import preview, results cards/charts (`charts.blood`: gradient marks, hover crosshair readouts, legend toggles, stacked tax bars + effective-rate line, MC fan bands)/table, Report tab, Plan management + templates, ⚙ Appearance popover (theme + 5 palettes), Add spouse + per-member cards, Owner tabs on accounts/income streams, income presets (inheritance / windfall, supportive income) | **works** — 67 headless tests; Red default palette, animated brand lockup, primary Save + ⋯ menu, toasts, macOS title-bar inset, PWA shell; Taxable income vs bracket tops card with bracket-top/deduction/marginal-rate overlay (fcb877d); P1 chart types pending |
+| `packages/ui` | `planner.ui` | Shared screens (`draw(s, v)` / `on(s, msg, cmds)`), state, PlanStore/import preview, results cards/charts (`charts.blood`: gradient marks, hover crosshair readouts, legend toggles, stacked tax bars + effective-rate line, MC fan bands)/table, Report tab, Plan management + templates, ⚙ Appearance popover (theme + 5 palettes), Add spouse + per-member cards, Owner tabs on accounts/income streams, income presets (inheritance / windfall, supportive income) | **works** — 68 headless tests; Red default palette, animated brand lockup, primary Save + ⋯ menu, toasts, macOS title-bar inset, PWA shell; Taxable income vs bracket tops card with bracket-top/deduction/marginal-rate overlay (fcb877d); P1 chart types pending |
 | `packages/cli` | `planner.cli` | CLI: plan JSON in, projection/CSV/Monte Carlo out | **works** (`validate`, `run`, `example`, `export-csv`, `mc`) |
 | `apps/native` | `bloodloss.app` | Native desktop entry (`ui.app.run`): Save/Load `~/bloodloss-plan.json` / `$BLOODLOSS_PLAN`, Save report `~/bloodloss-report.html` / `$BLOODLOSS_REPORT`, temporary session `~/bloodloss-session.json` / `$BLOODLOSS_SESSION`, unsaved-changes prompt on close/quit | **works** (macOS; Windows experimental in Blood) |
 | `apps/web` | `bloodloss.web` | Wasm exports (`surface.blood`) + `index.html` + JS host (`js/`) + `ui.wgsl` + PWA (`manifest.webmanifest`, `sw.js`, icons) | **works** (in-memory plan; no browser persistence) |
@@ -222,12 +232,12 @@ browser (Wasm); light/dark theme.
 | US federal 2026 tax rules (brackets, standard deduction + age 65+, LTCG stacking, NIIT, Social Security taxation + claim-age benefit formulas, capital losses, FICA, flat state placeholder, RMDs, contribution limits, early penalties, IRMAA premiums, ACA credit) | **Works** — 56 tests in `packages/us` |
 | Projection engine 0.0.1 — US + Canada, tax reserve pays the year's tax first, FixedAge + sticky SwrTarget trigger, withdrawal strategies, RMDs/RRIF minimums, Roth conversions, glide path, SS claiming, limit breaches, opt-in Medicare/IRMAA + ACA credit, return scenarios, Roth employer sub-account, contribution end age, savings/withdrawal rates, fixed/stochastic/Monte Carlo, Philox RNG, settlement notes, metrics | **Works** — 91 engine tests; physical assets, withdrawal-start-age enforcement and multi-member households not implemented |
 | CLI (`validate`, `run [--json/--csv]`, `example`, `export-csv`, `mc`) | **Works** — `packages/cli` tests; `mc` prints the Monte Carlo summary or `--json` |
-| UI: screens, native app, browser build | **Works** (67 headless tests) — Red default palette + 5-palette switcher (Red/Violet/Blue/Emerald/Amber), macOS title-bar inset, temporary session autosave + "You have unsaved changes" Save/Discard/Cancel prompt, Fixed / Stochastic / Monte Carlo modes, MC cards + fan chart + bands table, all-trial table + drill-down, tax settlement notes, explain dialogs on key figures, Results chrome + Report tab + Save report HTML, Plan check + warning callouts, templates, clone, session saved-plans, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
+| UI: screens, native app, browser build | **Works** (68 headless tests) — Red default palette + 5-palette switcher (Red/Violet/Blue/Emerald/Amber), macOS title-bar inset, temporary session autosave + "You have unsaved changes" Save/Discard/Cancel prompt, Fixed / Stochastic / Monte Carlo modes, MC cards + fan chart + bands table, all-trial table + drill-down, tax settlement notes, explain dialogs on key figures, Results chrome + Report tab + Save report HTML, Plan check + warning callouts, templates, clone, session saved-plans, import preview, atomic save; native via `scripts/build-native.sh`, web via `scripts/build-web.sh` |
 | QA fixtures + invariants | **91 tests** — 18 plan fixtures + rule-only US / Canada / SS / IRMAA / ACA oracles + invariants (`docs/qa/feature-status.md`; FINAL snapshot at `32b4d99` (406 passed at `aaa0039`; D8 resolved): 35 ✅ verified / 62 ◐ partial / 2 ⏸ deferred / 21 ⬜ not started, 0 ✖; 356 workspace tests pass at `9dadb62`) |
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table (on demand "Run Monte Carlo"); 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Works in `planner.ca`, the engine and the UI** — CA facts/settle, FR-072 order, RRIF/RRSP minimums, CPP/OAS + clawback, age credits, limits, even-split couple; `rules_id` `ca-2026.v1`; UI country/province selector, CPP/OAS member fields, income-split toggle |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`aaa0039`) | `blood check` ok; `blood test`: 406 picked, **406 passed, 0 failed, 0 skipped**; engine version 0.0.1 |
+| `blood check` / `blood test` (`191f728`) | `blood check` ok; `blood test`: 407 picked, **407 passed, 0 failed, 0 skipped**; engine version 0.0.1 |
 
 ## Known limitations
 
