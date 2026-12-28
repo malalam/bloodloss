@@ -1,0 +1,119 @@
+/// Demo capture: renders the BloodLoss screens headlessly (no GPU window needed for the
+/// pixels? — it uses the real headless renderer) and writes one BMP per frame plus stills.
+/// Used to produce the README screenshot and the demo video (see scripts/capture-demo.sh).
+namespace capture
+
+fn w32(x: u64, mut o: Vec<u8>) {
+    o.push(x.to_u8()); o.push((x >> 8u64).to_u8()); o.push((x >> 16u64).to_u8()); o.push((x >> 24u64).to_u8())
+}
+
+/// BGRA top-down pixels -> 32-bit BMP (bottom-up rows).
+fn bmp(px: buf<u8>, pw: u64, ph: u64) -> Vec<u8> {
+    let row = pw * 4u64
+    let size = 54u64 + row * ph
+    let out = Vec.with_capacity<u8>(size)
+    out.push(66u8); out.push(77u8)
+    w32(size, mut out); w32(0u64, mut out); w32(54u64, mut out); w32(40u64, mut out); w32(pw, mut out); w32(ph, mut out)
+    out.push(1u8); out.push(0u8); out.push(32u8); out.push(0u8)
+    w32(0u64, mut out); w32(row * ph, mut out); w32(2835u64, mut out); w32(2835u64, mut out); w32(0u64, mut out); w32(0u64, mut out)
+    let y: u64 = 0u64
+    loop {
+        let rowy = ph - 1u64 - y
+        for x in 0..pw {
+            let off = (rowy * pw + x) * 4u64
+            out.push(px.get(off)); out.push(px.get(off + 1u64)); out.push(px.get(off + 2u64)); out.push(255u8)
+        }
+        y += 1u64
+        if y >= ph { break }
+    }
+    move out
+}
+
+fn pad4(n: u64) -> str {
+    if n < 10u64 { return "000${n}" }
+    if n < 100u64 { return "00${n}" }
+    if n < 1000u64 { return "0${n}" }
+    "${n}"
+}
+
+/// Script: message i, then hold frames[i] frames.
+fn script_msg(i: u64) -> planner.ui.Msg {
+    match i {
+        0u64 => .Template(0)
+        1u64 => .Tab(.Results)
+        2u64 => .Hover(1, 30)
+        3u64 => .HoverLeave(1)
+        4u64 => .Scenario(0)
+        5u64 => .Scenario(1)
+        6u64 => .Set("sim.mode".clone(), "3".clone())
+        7u64 => .RunMonteCarlo
+        8u64 => .Hover(4, 20)
+        9u64 => .HoverLeave(4)
+        10u64 => .Tab(.Report)
+        11u64 => .Set("sim.mode".clone(), "0".clone())
+        12u64 => .Tab(.Plan)
+        13u64 => .ThemeChoice(false)
+        14u64 => .AppearanceToggle
+        15u64 => .AppearanceClose
+        16u64 => .Tab(.Results)
+        _ => .Tab(.Plan)
+    }
+}
+
+fn script_hold(i: u64) -> u64 {
+    match i {
+        0u64 => 24u64
+        1u64 => 10u64
+        2u64 => 20u64
+        3u64 => 4u64
+        4u64 => 18u64
+        5u64 => 6u64
+        6u64 => 12u64
+        7u64 => 26u64
+        8u64 => 20u64
+        9u64 => 4u64
+        10u64 => 18u64
+        11u64 => 4u64
+        12u64 => 4u64
+        13u64 => 18u64
+        14u64 => 14u64
+        15u64 => 4u64
+        16u64 => 20u64
+        _ => 0u64
+    }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host } {
+        let s = planner.ui.initial_state()
+        let w = ui.Scene.open<planner.ui.Msg>(16384, 1200.0, 800.0)
+        let sh = ui.Window.open(1200.0, 800.0, "BloodLoss", .Dark, .Headless {})
+        defer sh.close()
+        if !sh.is_open() { return 2u8 }
+        let out_dir = std.sys.Env.var("CAPTURE_DIR") ?? "/tmp/bloodloss-demo".clone()
+        let t0 = 1_000_000_000u64
+        let n: u64 = 0u64
+        for i in 0..17u64 {
+            let m = script_msg(i)
+            planner.ui.apply(mut s, move m)
+            let hold_n = script_hold(i)
+            w.invalidate()
+            for _ in 0..hold_n {
+                let now_ns = t0 + n * 66_666_667u64
+                w.input_with(mut s, .Tick { now_ns: now_ns }, planner.ui.draw, planner.ui.web_on)
+                let kind = w.step_host_with(s, mut sh, planner.ui.draw)
+                let _ = sh.present_offscreen(mut w, kind, w.wants_frame())
+                let sz = sh.pixel_size()
+                let total = sz.byte_len()
+                let px: buf<u8> = std.buf.filled<u8>(total, 0u8)
+                let _ = { let dst: [u8] = std.buf.slice_u8_mut(mut px, 0u64, total); sh.read_pixels(mut dst) }
+                let path = "${out_dir}/frames/f${pad4(n)}.bmp"
+                std.sys.Fs.write(path, bmp(px, sz.w.to_u64(), sz.h.to_u64())) catch { _ => return 3u8 }
+                n += 1
+            }
+        }
+        let frames_txt = "/tmp/bloodloss-demo/frames.txt"
+        std.sys.Fs.write(frames_txt, std.bytes.of_str("${n}")) catch { _ => return 4u8 }
+        0u8
+    }
+}

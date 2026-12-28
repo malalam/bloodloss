@@ -1,0 +1,8 @@
+[
+ {"op":"generate","id":"brand","source":{"type":"text","text":"BloodLoss","size":92,"color":"#FFFFFF","weight":"bold","align":"center"}},
+ {"op":"generate","id":"tagline","source":{"type":"text","text":"local-first retirement planner · US + Canada · written in Blood","size":34,"color":"#FFE2E2","weight":"regular","align":"center"}},
+ {"op":"generate","id":"outro","source":{"type":"text","text":"v0.0.1 · github.com/malalam/bloodloss","size":34,"color":"#FFFFFF","weight":"bold","align":"center"}},
+ {"op":"add","clip":{"id":"title_brand","src":"brand","track":2,"at":0,"in":0,"duration":44,"rect":[0,930,1600,120],"fade_in":6,"fade_out":8}},
+ {"op":"add","clip":{"id":"title_tag","src":"tagline","track":3,"at":0,"in":0,"duration":44,"rect":[0,1050,1600,60],"fade_in":6,"fade_out":8}},
+ {"op":"add","clip":{"id":"outro_cap","src":"outro","track":4,"at":196,"in":0,"duration":30,"rect":[0,1100,1600,60],"fade_in":5,"fade_out":6}}
+]

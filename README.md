@@ -11,6 +11,10 @@ machine; nothing is sent to a server and no account is needed.
 - **Analysis** — fixed returns, Monte Carlo, historical backtest.
 - **Outputs** — year-by-year tables, charts, key metrics, CSV/JSON export, print report.
 
+![BloodLoss Results tab — Monte Carlo analysis](docs/media/screenshot.png)
+
+▶ **[Watch the demo (15 s, MP4)](docs/media/demo.mp4)** — scripted session: Plan → Results with chart hover → Pessimistic scenario → Monte Carlo on demand → Report → light theme with the Appearance menu. Light theme + Appearance menu: [`docs/media/screenshot-light.png`](docs/media/screenshot-light.png). Rebuild them with `sh scripts/capture-demo.sh` ([`tools/capture`](tools/capture) renders the app headlessly; the clip is titled and encoded with [Bloodshot](https://github.com/anomalyco/blood).
+
 > **Status: feature-complete P1 (early, pre-alpha toolchain).** What works today, tested end to
 > end: the plan model, JSON codec, validation, demo plans and formatting (`planner.core`); US
 > federal 2026 tax rules (`planner.us`, 56 tests) and Canada 2026 federal/provincial rules, CPP/OAS,
@@ -21,12 +25,13 @@ machine; nothing is sent to a server and no account is needed.
 > credits, opt-in Medicare/IRMAA and ACA premium tax credit, return scenarios (Pessimistic / Average); the CLI
 > (`planner.cli`); the shared UI screens (`packages/ui`, 67 headless tests), the native desktop
 > app (`apps/native`) and the browser build with PWA shell (`apps/web`); independent QA fixtures,
-> invariants and oracles (`packages/qa`, 75 tests; `fixtures/`; `docs/qa/feature-status.md`).
+> invariants and oracles (`packages/qa`, 91 tests; `fixtures/`; `docs/qa/feature-status.md`).
 > **Workspace: 406 tests, 406 passing** (`blood test`; engine version 0.0.1).
 >
 > Not modelled (deferred, see `docs/features-status.md`): historical backtest (no licensed
-> dataset yet), physical assets / real estate, a full two-member household (single member plus
-> the Canada even-split couple mode and US MFJ brackets), browser persistence (native-only),
+> dataset yet), physical assets / real estate, full two-person filing beyond the aggregate household
+> model (a spouse can be added: per-member salary, benefits, owner-based RMDs, US MFJ — with no
+> automatic survivor benefit step-up and unchanged spending after a death), browser persistence (native-only),
 > parallel Monte Carlo (sequential on purpose, ~0.2 s for 500 runs in the release build; ~0.8 s CLI wall incl. process start), 50-state income tax
 > (flat placeholder rate), itemized deductions, pensions/annuities, budgeting, a side-by-side
 > scenario comparison view.
