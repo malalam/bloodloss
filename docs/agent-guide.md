@@ -947,7 +947,7 @@ Cancel).
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace (371 picked, **371 passed, 0 failed, 0 skipped** at `0b73bab`).
+  the whole workspace (373 picked, **373 passed, 0 failed, 0 skipped** at `92579ef`).
   `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
   `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests
   and return-scenario tests) + `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`,
