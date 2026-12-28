@@ -2088,6 +2088,145 @@ test "FR-132 ladder data: CA federal/provincial ladders equal settle (boundaries
     }
 }
 
+// ───────────────────────────── chart data (engine 0b73bab): invariants over every fixture ─────────────────────────────
+
+priv fn series_ok(sr: planner.core.Series, n: u64) -> bool { sr.values.len() == n }
+
+priv fn series_sum_at(group: Vec<planner.core.Series>, i: u64) -> f64 {
+    let t: f64 = 0.0
+    for s in group { t += s.values[i] }
+    t
+}
+
+priv fn every_series_has_values(group: Vec<planner.core.Series>, n: u64) -> bool {
+    for s in group { if !series_ok(s, n) { return false } }
+    true
+}
+
+/// Chart-ready series for a projection must reconcile with the year rows (FR-132):
+///   years/ages mirror the rows; net_worth_total == total_balance_cents; the by-account and
+///   by-category stacks sum to it; net_worth_real == nominal / inflation_index; income_total ==
+///   income_cents == sum(income components); spending likewise; tax components sum to
+///   total_tax_cents (incl. oas_clawback); taxes_cumulative is the running sum; employee/employer
+///   contributions, growth, withdrawals, shortfall, taxable/ordinary/AGI, rates and returns copy
+///   the row fields; net_cash_flow = income - expenses - tax; real_cagr is consistent; every
+///   series has one value per row.
+test "FR-132 chart data: every series reconciles with the year rows (all fixtures)" {
+    provide { std.sys.Host } {
+        for name in planner.qa.fixture_names() {
+            let plan_text = std.sys.Fs.read_text("fixtures/${name}/plan.json")?
+            let plan = std.json.decode<planner.core.Plan>(plan_text)?
+            let proj = planner.engine.project_fixed(plan.clone())
+            let cd = planner.engine.chart_data(plan.clone(), proj.clone())
+            let n = proj.rows.len()
+            assert cd.years.len() == n
+            assert cd.ages.len() == n
+            assert cd.net_worth_total.values.len() == n
+            assert every_series_has_values(cd.net_worth_by_account.clone(), n)
+            assert every_series_has_values(cd.net_worth_by_category.clone(), n)
+            assert every_series_has_values(cd.income_components.clone(), n)
+            assert every_series_has_values(cd.spending_components.clone(), n)
+            assert every_series_has_values(cd.tax_components.clone(), n)
+            assert cd.net_worth_by_category.len() == 4
+            let running_tax: f64 = 0.0
+            for i in 0..n {
+                let r = proj.rows[i]
+                if cd.years[i] != r.year || cd.ages[i] != r.age { dbg("${name} ${r.year}: year/age mismatch") }
+                assert cd.years[i] == r.year && cd.ages[i] == r.age
+                // net worth: total, by-account stack, by-category stack, real
+                let tot = r.total_balance_cents.to_f64()
+                if cd.net_worth_total.values[i] != tot { dbg("${name} ${r.year}: net_worth_total ${cd.net_worth_total.values[i]} != ${tot}") }
+                assert cd.net_worth_total.values[i] == tot
+                let by_acc = series_sum_at(cd.net_worth_by_account.clone(), i)
+                if by_acc != tot { dbg("${name} ${r.year}: by_account sum ${by_acc} != ${tot}") }
+                assert by_acc == tot
+                let by_cat = series_sum_at(cd.net_worth_by_category.clone(), i)
+                if by_cat != tot { dbg("${name} ${r.year}: by_category sum ${by_cat} != ${tot}") }
+                assert by_cat == tot
+                let cpi = r.inflation_index
+                let real_exp = if cpi > 0.0 { tot / cpi } else { tot }
+                let dreal = cd.net_worth_real.values[i] - real_exp
+                if dreal > 0.01 || dreal < -0.01 { dbg("${name} ${r.year}: net_worth_real ${cd.net_worth_real.values[i]} != ${real_exp}") }
+                assert dreal <= 0.01 && dreal >= -0.01
+                // income and spending components reconcile with the row totals
+                let inc = r.income_cents.to_f64()
+                assert cd.income_total.values[i] == inc
+                let inc_parts = series_sum_at(cd.income_components.clone(), i)
+                if inc_parts != inc { dbg("${name} ${r.year}: income components sum ${inc_parts} != income ${inc}") }
+                assert inc_parts == inc
+                let exp = r.expenses_cents.to_f64()
+                assert cd.spending_total.values[i] == exp
+                let exp_parts = series_sum_at(cd.spending_components.clone(), i)
+                if exp_parts != exp { dbg("${name} ${r.year}: spending components sum ${exp_parts} != expenses ${exp}") }
+                assert exp_parts == exp
+                // taxes: components (incl. OAS clawback) sum to the row total; cumulative runs
+                let tt = r.taxes.total_tax_cents.to_f64()
+                assert cd.taxes_total.values[i] == tt
+                let tx_parts = series_sum_at(cd.tax_components.clone(), i)
+                if tx_parts != tt { dbg("${name} ${r.year}: tax components sum ${tx_parts} != total tax ${tt}") }
+                assert tx_parts == tt
+                running_tax += tt
+                assert cd.taxes_cumulative.values[i] == running_tax
+                assert cd.net_cash_flow.values[i] == inc - exp - tt
+                // per-account sums copied from the row
+                let ce: i64 = 0
+                let cr: i64 = 0
+                let gr: i64 = 0
+                for a in r.accounts {
+                    ce += a.contributions_cents
+                    cr += a.employer_cents
+                    gr += a.growth_cents
+                }
+                assert cd.contributions_employee.values[i] == ce.to_f64()
+                assert cd.contributions_employer.values[i] == cr.to_f64()
+                assert cd.growth.values[i] == gr.to_f64()
+                assert cd.withdrawals.values[i] == r.withdrawals_cents.to_f64()
+                assert cd.shortfall.values[i] == r.shortfall_cents.to_f64()
+                // tax detail, rates and returns mirror the row
+                assert cd.taxable_income.values[i] == r.taxes.taxable_income_cents.to_f64()
+                assert cd.ordinary_taxable_income.values[i] == r.taxes.ordinary_taxable_income_cents.to_f64()
+                assert cd.agi.values[i] == r.taxes.agi_cents.to_f64()
+                assert cd.aca_credit.values[i] == r.taxes.aca_credit_cents.to_f64()
+                assert cd.effective_rate.values[i] == r.taxes.effective_rate
+                assert cd.marginal_rate.values[i] == r.taxes.marginal_rate
+                assert cd.savings_rate.values[i] == r.savings_rate
+                assert cd.withdrawal_rate.values[i] == r.withdrawal_rate
+                assert cd.stock_return.values[i] == r.stock_return
+                assert cd.bond_return.values[i] == r.bond_return
+                assert cd.cash_return.values[i] == r.cash_return
+                assert cd.inflation.values[i] == r.inflation
+            }
+            // real CAGR: 0 in the first row, (real[n]/real[0])^(1/n) - 1 afterwards
+            assert cd.real_cagr.values.len() == n
+            assert cd.real_cagr.values[0] == 0.0
+            let r0 = cd.net_worth_real.values[0]
+            for i in 1..n {
+                if r0 > 0.0 && cd.net_worth_real.values[i] > 0.0 {
+                    let want = std.f64.pow(cd.net_worth_real.values[i] / r0, 1.0 / i.to_f64()) - 1.0
+                    let d = cd.real_cagr.values[i] - want
+                    if d > 0.000000001 || d < -0.000000001 { dbg("${name} ${i}: real_cagr ${cd.real_cagr.values[i]} != ${want}") }
+                    assert d <= 0.000000001 && d >= -0.000000001
+                } else {
+                    assert cd.real_cagr.values[i] == 0.0
+                }
+            }
+            // component ids are canonical
+            for s in cd.tax_components {
+                assert s.id.starts_with("tax:")
+                assert s.values.len() == n
+            }
+            for s in cd.income_components {
+                assert s.id.starts_with("income:")
+                assert s.values.len() == n
+            }
+            for s in cd.spending_components {
+                assert s.id.starts_with("spending:")
+                assert s.values.len() == n
+            }
+        }
+    }
+}
+
 // ───────────────────────────── engine acceptance fixtures ─────────────────────────────
 // Every fixture is described in fixtures/<name>/expected.json (plan + hand arithmetic).
 
