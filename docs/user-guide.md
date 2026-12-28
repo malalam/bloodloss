@@ -2,9 +2,9 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `f602b58` (engine **0.0.1**): the shared screens (`packages/ui`), the native
+Status at commit `6a3ec18` (engine **0.0.1**): the shared screens (`packages/ui`), the native
 desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm, installable PWA) are on
-`main`; `blood check` passes; `blood test` → 367 picked, 367 passed, 0 failed, 0 skipped.
+`main`; `blood check` passes; `blood test` → 378 picked, 378 passed, 0 failed, 0 skipped.
 
 **Palette (`9dadb62`, switcher moved to the Appearance popover in `0a45899`)** — the default
 palette is **Red** (classic crimson), one of **five** palettes chosen from the **⚙ gear button's
@@ -326,14 +326,31 @@ scenario spread ±2.0 pts") before "This run".
 
 With no projection the cards show "–".
 
-### 4.3 Charts (Fixed returns / Stochastic modes)
+### 4.3 Charts (Fixed returns / Stochastic modes) — upgraded in `6a3ec18`
 
-- **Portfolio balance over time** — total + account stack lines, area, retirement marker, with a
-  caption of the peak and year/age range.
-- **Income vs spending by year** — bars for income and spending, with the peak per year; the
-  caption also notes lifetime Medicare premiums when Medicare is included.
-- **Taxes by year** — bars of total tax per year (nominal), with the peak; the caption notes ACA
+All charts draw from `planner.engine.chart_data` (no figures are derived in the UI): gradient
+marks, smooth curves, subtle gridlines and compact axis ticks (`0` and the peak). **Hovering** the
+plot (mouse/trackpad) draws a crosshair and **replaces the caption with that year's readout**;
+moving off restores the normal caption. **Legend chips are clickable** to show/hide a series
+(session-only, not saved).
+
+- **Portfolio balance over time** — gradient area under the total balance, smooth curves,
+  coloured account lines with clickable legend chips (click a chip to hide/show that account
+  line), axis ticks for `0` and the peak. Hover readout: `year · age · total · each shown
+  account`. The caption notes the peak, year/age range and retirement marker.
+- **Income vs spending by year** — paired gradient bars (income blue, spending amber) with a
+  band between the bar tops: **green** when income covers spending, **red** for a shortfall.
+  Hover readout: year, income, expenses and net; the caption also notes lifetime Medicare
+  premiums when Medicare is included.
+- **Taxes by year** — **stacked bars** split into **Federal, Capital gains, NIIT, State/Prov,
+  Payroll, Penalties, OAS clawback** (each with a clickable legend chip) plus an **Effective
+  rate** line (its own scale from 0 to the highest effective rate, shown in the ticks row).
+  Hover readout: total tax, federal, capital gains and the effective rate; the caption notes ACA
   credits and the OAS clawback when present.
+
+*(Chart-ready overlay series for bracket/NIIT/LTCG lines — `ChartData.bracket_tops` and
+`deduction_allowance`, plus `bracket_ladder` — exist in the engine/API; drawing those overlay
+lines on the chart is still pending in the UI.)*
 
 All amounts are nominal.
 
@@ -343,9 +360,10 @@ All amounts are nominal.
   spending"; tone by band: ≥80% good, ≥50% warning, else danger), **Chance of bankruptcy** ("no
   run ran out of money" or bankruptcy age min–max), **Median final balance** (P10 · P90),
   **Mean lifetime taxes** (mean portfolio at retirement).
-- **Fan chart** — "Portfolio balance — Monte Carlo bands": P10–P90 band, P10/P90 lines, the P50
-  median line, legend "P10–P90 band" / "P50 median", and a caption `Peak P90 $X · P50 final $X ·
-  N runs, seed S · ages A–B · rules <rules_id>`.
+- **Fan chart** (`6a3ec18`) — "Portfolio balance — Monte Carlo bands": outer **P10–P90** gradient
+  band, inner **P25–P75** band, P10/P90 edge lines, a glowing **P50** median line and a **mean**
+  line; legend chips for the bands/median; hover readout shows `year/age/mean/P10/P50/P90`; the
+  caption reads `Peak P90 $X · P50 final $X · N runs, seed S · ages A–B · rules <rules_id>`.
 - **Yearly bands table** — "Monte Carlo — yearly bands (N runs)": Year, Age, Mean balance, P10,
   P50, P90, Mean taxes, phase shares (`Retired` / `Bankrupt` shares of runs that year), with a
   footnote: "Retired = share of runs in the retirement phase that year; Bankrupt = share that ran
