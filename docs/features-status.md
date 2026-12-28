@@ -23,7 +23,7 @@ headless; 10 fixtures + US/CA rule oracles; D1–D5, D7 resolved; D6 info note; 
 wasm 1,615,885 B; perf 0.12 s single / 0.79 s 500 MC runs; headless WebGPU screenshot needs a
 real GPU window — recorded as a QA limitation).
 
-Last updated: commit `5a5eebc` (QA doc refreshed at `1d73921`: 374 passed at that snapshot, qa 83, ui 58; chart_data series invariants + ladder oracles; FR-132 data verified, UI chart upgrade pending; native 2,664,477 B / wasm 1,952,814 B). Current tree: `blood check` ok; **`blood test` 379 picked → 379 passed, 0 failed, 0 skipped**; engine version **0.0.1** (v0.0.1 release freeze). QA verdict column: **33 ✅ verified / 64 ◐ partial / 2 ⏸ deferred / 21 ⬜ not started / 0 ✖**.
+Last updated: commit `5a5eebc` (QA doc refreshed at `1d73921`: 374 passed at that snapshot, qa 83, ui 58; chart_data series invariants + ladder oracles; FR-132 data verified, UI chart upgrade pending; native 2,664,477 B / wasm 1,952,814 B). Current tree: `blood check` ok; **`blood test` 380 picked → 380 passed, 0 failed, 0 skipped**; engine version **0.0.1** (v0.0.1 release freeze). QA verdict column: **33 ✅ verified / 64 ◐ partial / 2 ⏸ deferred / 21 ⬜ not started / 0 ✖**.
 
 On `main` (commit `da2b019`, engine `98bb41a`, engine version **0.0.1**): `planner.core` (plan
 model incl. `Province`, Canada member fields `province` / `cpp_*` / `oas_*`, US `ss_*`,

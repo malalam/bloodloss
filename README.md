@@ -222,7 +222,7 @@ browser (Wasm); light/dark theme.
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Works in `planner.ca`, the engine and the UI** — CA facts/settle, FR-072 order, RRIF/RRSP minimums, CPP/OAS + clawback, age credits, limits, even-split couple; `rules_id` `ca-2026.v1`; UI country/province selector, CPP/OAS member fields, income-split toggle |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`6a3ec18`) | `blood check` ok; `blood test`: 379 picked, **380 passed, 0 failed, 0 skipped**; engine version 0.0.1 |
+| `blood check` / `blood test` (`6a3ec18`) | `blood check` ok; `blood test`: 380 picked, **380 passed, 0 failed, 0 skipped**; engine version 0.0.1 |
 
 ## Known limitations
 
