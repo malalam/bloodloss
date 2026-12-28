@@ -1438,9 +1438,21 @@ the UI:
   oas_clawback_threshold_cents, … (CPP/OAS thresholds) }` — brackets plus BPA / age-amount /
   OAS-clawback / CPP-OAS thresholds, all indexed like `settle()`.
 
-The chart upgrade that draws gradient area/bar marks, hover crosshair/tooltips, tax-bracket / NIIT /
-LTCG overlay lines and MC percentile-band fans is in flight in the UI; the data above has landed
-with unit tests.
+**Chart-ready series (`0b73bab`, `planner.engine.chart_data(plan, projection) -> ChartData`)**:
+`ChartData` carries `years`/`ages` plus `Series { id, label, values, color_slot }` groups:
+net worth by account (`acct:<id>`, from `preprocess_plan`), net worth by category (`cat:cash`,
+`cat:taxable`, `cat:tax_deferred`, `cat:tax_free`), net worth total and today's-dollar `net_worth_real`;
+income components (`income:<id>` from `YearRow.income_parts`), spending components (`spending:<id>`
+from `YearRow.expense_parts`), total income/spending, contributions employee/employer, growth,
+withdrawals, taxes total and `tax_components` (`tax:federal`, `tax:capital_gains`, `tax:niit`,
+`tax:state`, `tax:payroll`, `tax:penalties`, `tax:oas_clawback` — sum = `taxes_total`),
+`taxes_cumulative`, `taxable_income`, `ordinary_taxable_income` (from `TaxYear.
+ordinary_taxable_income_cents`), `agi`, `effective_rate`, `marginal_rate`, `aca_credit`,
+`savings_rate`, `withdrawal_rate`, `stock_return`, `bond_return`, `cash_return`, `inflation`,
+`shortfall`, `net_cash_flow`, and `real_cagr` (cumulative today's-dollar CAGR of the total
+portfolio from the first row). All-zero components are omitted. The chart upgrade that renders
+gradient area/bar marks, hover crosshair/tooltips, tax-bracket / NIIT / LTCG overlay lines and MC
+percentile-band fans is in flight in the UI; the data above has landed with unit tests.
 
 ## 13. Sources and verification
 

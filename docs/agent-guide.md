@@ -546,6 +546,31 @@ What a projection returns — the contract the CLI and UI read. All are `std.Jso
 | `inflation_index` | `f64` | cumulative CPI factor since plan start (start = 1.0) |
 | `stock_return`, `bond_return`, `cash_return`, `inflation` | `f64` | the rates applied that year (annual, nominal) |
 
+**Chart-ready shapes (`planner.core.result`, `0b73bab`)**:
+
+- `AmountPart { id: str, label: str, cents: i64 }` — a named breakdown part. `YearRow.income_parts`
+  ids: `salary`, `wage`, `social_security`, `pension`, `annuity`, `tax_free`, `other`, `rental`,
+  `self_employment`, `cpp`, `oas`; `YearRow.expense_parts` ids: `spending`, `expenses`, `debt`,
+  `medicare`, `leftover_spent`. `TaxYear.ordinary_taxable_income_cents` is also added (for the
+  bracket-overlay lines).
+- `Series { id: str, label: str, values: Vec<f64>, color_slot: u8 }` — one chart series aligned to
+  `ChartData.years` / `ages` (cents as f64 for nominal series; rates as decimals); `color_slot`
+  0..=5 is a stable categorical colour hint within a chart group.
+- `ChartData { years, ages, net_worth_by_account, net_worth_by_category (cat:cash, cat:taxable,
+  cat:tax_deferred, cat:tax_free), net_worth_total, net_worth_real, income_components,
+  income_total, spending_components, spending_total, contributions_employee,
+  contributions_employer, growth, withdrawals, taxes_total, shortfall,
+  net_cash_flow (income_total − spending_total − taxes_total; negative = funded by withdrawals),
+  tax_components (tax:federal, tax:capital_gains, tax:niit, tax:state, tax:payroll,
+  tax:penalties, tax:oas_clawback — sum = taxes_total), taxes_cumulative, taxable_income,
+  ordinary_taxable_income, agi, effective_rate, marginal_rate, aca_credit, savings_rate,
+  withdrawal_rate, stock_return, bond_return, cash_return, inflation,
+  real_cagr (cumulative today's-dollar CAGR of the total portfolio from the first row) }` — one
+  `Series` per component in canonically ordered groups; all-zero components are omitted. Built by
+  `planner.engine.chart_data(plan, projection) -> planner.core.ChartData` (`packages/engine/
+  charts.blood`; uses `preprocess_plan` so account series include the extra-savings bucket and
+  generated Roth-employer sub-accounts).
+
 `Metrics` — headline numbers for one projection (nominal cents unless noted): `success`,
 `retirement_age`, `years_to_retirement`, `portfolio_at_retirement_cents`, `final_balance_cents`,
 `bankruptcy_age`, `lifelong_taxes_cents`, `lifelong_penalties_cents`, `lifetime_growth_cents`,
@@ -605,6 +630,7 @@ What exists in `planner.engine` today (`packages/engine/` — **implemented, eng
 | `analyze(plan, projection) -> planner.core.Metrics` | works | key metrics; `success` = retirement age reached and no shortfall in any year; `retirement_spending_cents` = Σ `spending_target_cents` over every non-`Accumulation` row; `retirement_age` = `context.retirement_age` (for `SwrTarget`: the age retirement actually began, or `end_age + 1` when never triggered) — see `docs/methodology.md` §2.5 |
 | `plan_months(plan) -> u64` | works | number of simulated months (0 if the plan starts at/after life expectancy) |
 | Roth conversions (FR-079) & limit breaches (FR-027/137) | works | `Plan.roth_conversions` executed at year-end settlement (US only, `bcc843b`); `YearRow.limit_breaches` filled per statutory group (`87c30fd`); US Social Security paid from `Member.ss_*` via `planner.us.benefit_cents` |
+| `chart_data(plan, projection) -> planner.core.ChartData` | works | chart-ready series for one projection (`0b73bab`, `charts.blood`): net worth by account / category / total / real, income and spending components and totals, contributions employee/employer, growth, withdrawals, taxes total/components/cumulative, taxable/ordinary taxable/AGI, effective + marginal rates, ACA credit, savings/withdrawal rates, returns + inflation, real CAGR |
 | `preprocess_plan(plan) -> Plan` | works | the expanded plan: original accounts, then the auto Extra savings bucket slot, then generated pre-tax employer sub-accounts for Roth 401(k)/403(b) accounts (`<id>~employer`, `<name> - employer (pre-tax)`) — row `account` indices follow this order |
 | **Return scenarios (FR-124, `returns.blood`, commit `998f328`)**: `ReturnScenario { Conservative, Expected, Optimistic }`, `DEFAULT_SCENARIO_SPREAD = 0.02`, `scenario_shift(scenario, conservative_spread, optimistic_spread) -> f64` (−c / 0 / +o), `with_return_scenario(plan, scenario, c, o) -> Plan` (copy: stock/bond/cash returns shifted by the spread, floored at −99%; yields capped at the shifted return and floored at 0; inflation unchanged), `with_default_scenario(plan, scenario)`, `project_scenario(plan, scenario) -> Projection` (= `project_single(with_default_scenario(...))`), `scenario_label(scenario) -> str` | works | view-only shift applied to a copy of the plan before projecting (fixed/stochastic/MC alike); nothing is stored in the plan; exposed in the UI as the view-only Return scenario switch |
 | `unsupported_reason(plan) -> Option<str>` / `unsupported_mode(plan) -> Option<str>` | works | why a plan cannot be projected before projecting — now equal: **only historical simulation modes** (both countries are implemented) |
@@ -921,7 +947,7 @@ Cancel).
 
 - Tests live in sibling `*_tests.blood` files next to the code: `test "name" { assert a == b }`.
   `blood test packages/core` runs the package's tests plus their 1-hop callers. `blood test` runs
-  the whole workspace (356 picked, **356 passed, 0 failed, 0 skipped** at `9dadb62`, ui 56).
+  the whole workspace (371 picked, **371 passed, 0 failed, 0 skipped** at `0b73bab`).
   `packages/core/core_tests.blood`, `packages/us/us_tests.blood` (30),
   `packages/ca/ca_tests.blood` (24), `packages/engine/engine_tests.blood` (incl. 8 Canada tests
   and return-scenario tests) + `packages/engine/mc_tests.blood`, `packages/cli/cli_tests.blood`,
