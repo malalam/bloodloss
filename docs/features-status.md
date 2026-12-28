@@ -23,10 +23,10 @@ headless; 10 fixtures + US/CA rule oracles; D1–D5, D7 resolved; D6 info note; 
 wasm 1,615,885 B; perf 0.12 s single / 0.79 s 500 MC runs; headless WebGPU screenshot needs a
 real GPU window — recorded as a QA limitation).
 
-Last updated: commit `0b73bab` (chart-ready series: `planner.engine.chart_data`,
+Last updated: commit `92579ef` (YearRow.accounts index convention clarified) on `0b73bab` (chart-ready series: `planner.engine.chart_data`,
 `planner.core.ChartData`/`Series`/`AmountPart`, YearRow income/expense parts, TaxYear.
 ordinary_taxable_income_cents) on `f602b58` (bracket ladders) and `0a45899` (top bar / Appearance
-popover / toasts). `blood check` ok; **`blood test` 371 picked → 371 passed, 0 failed, 0 skipped**;
+popover / toasts). `blood check` ok; **`blood test` 373 picked → 373 passed, 0 failed, 0 skipped**;
 engine version 0.3.0. QA verdict column is the `a89de1f` snapshot (33 verified / 64 partial / 2
 deferred / 21 not started) — QA re-smoke for this wave queued (`f9558e1`).
 

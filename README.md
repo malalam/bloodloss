@@ -22,7 +22,7 @@ machine; nothing is sent to a server and no account is needed.
 > (`planner.cli`); the shared UI screens (`packages/ui`, 52 headless tests), the native desktop
 > app (`apps/native`) and the browser build with PWA shell (`apps/web`); independent QA fixtures,
 > invariants and oracles (`packages/qa`, 75 tests; `fixtures/`; `docs/qa/feature-status.md`).
-> **Workspace: 371 tests, 371 passing** (`blood test`; engine version 0.3.0).
+> **Workspace: 373 tests, 373 passing** (`blood test`; engine version 0.3.0).
 >
 > Not modelled (deferred, see `docs/features-status.md`): historical backtest (no licensed
 > dataset yet), physical assets / real estate, a full two-member household (single member plus
@@ -222,7 +222,7 @@ browser (Wasm); light/dark theme.
 | Monte Carlo (`project_many`, CLI `mc`, UI Monte Carlo mode) | **Works** — engine summary + per-trial `TrialStats`, CLI `mc` text/JSON, UI cards + P10–P90 fan chart + yearly bands table; 500 runs ≈ 1 s; sequential (no worker pool); fixed vol/correlation constants |
 | Canadian rules (`planner.ca`, `ca-2026.v1`) | **Works in `planner.ca`, the engine and the UI** — CA facts/settle, FR-072 order, RRIF/RRSP minimums, CPP/OAS + clawback, age credits, limits, even-split couple; `rules_id` `ca-2026.v1`; UI country/province selector, CPP/OAS member fields, income-split toggle |
 | Historical backtest | **Rejected visibly** — empty projection with `rules_id` `unsupported-simulation-mode` (no licensed dataset yet) |
-| `blood check` / `blood test` (`0b73bab`) | `blood check` ok; `blood test`: 371 picked, **371 passed, 0 failed, 0 skipped**; engine version 0.3.0 |
+| `blood check` / `blood test` (`92579ef`) | `blood check` ok; `blood test`: 373 picked, **373 passed, 0 failed, 0 skipped**; engine version 0.3.0 |
 
 ## Known limitations
 

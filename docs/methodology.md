@@ -189,7 +189,7 @@ At the last month of each tax year (after settlement) one `YearRow` is recorded:
 | `age` | primary member's age at December of that year |
 | `phase` | `Bankrupt` when the year ends with total balance ≤ 0 **and** a shortfall > 0 (sticky); else `Retirement` if retired by the end of the year; else `Accumulation` |
 | `total_balance_cents` | sum of every enabled account's ending balance (incl. the auto "Extra savings" bucket when used); nominal cents |
-| `accounts` | one `AccountYear` per enabled account (`account` = index into `plan.accounts`; the auto Extra savings bucket, if used, has `account == plan.accounts.len()`): `balance_cents`, `contributions_cents`, `employer_cents`, `withdrawals_cents`, `growth_cents`, `realized_gains_cents` |
+| `accounts` | one `AccountYear` per enabled account (`account` follows `preprocess_plan(plan).accounts` — plan accounts then generated Roth-employer sub-accounts; the auto Extra savings bucket, if used, has `account == preprocess_plan(plan).accounts.len()`, last — `92579ef`): `balance_cents`, `contributions_cents`, `employer_cents`, `withdrawals_cents`, `growth_cents`, `realized_gains_cents` |
 | `income_cents` | cash income received in the year = salary while working + income streams (gross, before withholding). **Excludes RMDs and portfolio withdrawals** |
 | `expenses_cents` | outflows = expense entities + the retirement spending target + debt payments + leftover money spent under the `Spend` leftover rule |
 | `contributions_cents` | money added to accounts = employee contributions + employer contributions + leftover saved (`Save` leftover, including RMD proceeds routed there) + converted-in Roth amounts (FR-079) — D5 |
@@ -481,8 +481,9 @@ land in a **generated pre-tax sub-account** — id `<account id>~employer`, name
 (pre-tax)` — appended in the expanded plan **after** the original accounts and the auto Extra
 savings bucket (`plan.accounts.len()`); the sub-account is taxed on withdrawal and is
 **RMD-eligible**; `planner.engine.preprocess_plan(plan)` exposes the expanded account list.
-Row account indices: original accounts, then the Extra savings bucket, then generated
-sub-accounts. With `employer_contributions_roth = true` the employer money stays in the Roth
+Row account indices: `preprocess_plan(plan).accounts` first (plan accounts, then generated
+Roth-employer sub-accounts), then the auto Extra savings bucket last (`account ==
+preprocess_plan(plan).accounts.len()`; clarified `92579ef`). With `employer_contributions_roth = true` the employer money stays in the Roth
 account. Otherwise employer money is added to the same account as the employee's (balance,
 `AccountYear.employer_cents`, `YearRow.contributions_cents`); it adds to the cost basis only for
 taxable accounts.
@@ -496,7 +497,7 @@ taxable accounts.
 Cash not claimed by any rule (or all cash when retired) goes through `plan.leftover`:
 
 - `Save`: into the first enabled `Savings` account, or — if there is none — into an automatic
-  **"Extra savings" bucket** (slot `accounts.len()`; a `Savings`-like account that appears in
+  **"Extra savings" bucket** (last slot — `account == preprocess_plan(plan).accounts.len()`; a `Savings`-like account that appears in
   `YearRow.accounts` with `account = accounts.len()` only once it has been used). Saved leftover
   counts in `YearRow.contributions_cents` (employee + employer + leftover saved — D5, resolved in
   engine `16da60e`; e.g. the employer-match fixture pins 8,838,000c/yr = 10,000 deferral + 7,000
