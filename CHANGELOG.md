@@ -4,7 +4,7 @@
 > written in Blood, with a deterministic monthly projection engine and annual tax settlement, US
 > federal and Canadian federal/provincial estimates, seeded stochastic/Monte Carlo analysis, a shared
 > native and browser/Wasm UI, CLI, chart/table drill-down and printable report. Native plans save
-> locally; the browser is in-memory only by decision. All 380 workspace tests pass (at commit `0ae87bf`). Estimates are
+> locally; the browser is in-memory only by decision. All 381 workspace tests pass (at commit `fcb877d`). Estimates are
 > educational, not tax/legal/investment advice. Full multi-member couple planning, historical
 > backtests pending licensed data, 50-state taxes, advanced pension/health/budgeting features, true
 > scenario comparison and parallel Monte Carlo are deferred.
@@ -13,7 +13,7 @@
 
 BloodLoss is a local-first retirement planner written entirely in [Blood](https://github.com/anomalyco/blood):
 one pure deterministic engine (US + Canada), a native desktop app (macOS; Windows experimental in Blood),
-a browser build (Wasm, installable PWA) and a CLI. 380 tests pass (core 14, engine 97, us 53, ca 35, qa 85, cli 36, ui 60); QA's independent verification record
+a browser build (Wasm, installable PWA) and a CLI. 381 tests pass (core 14, engine 97, us 53, ca 35, qa 85, cli 36, ui 61); QA's independent verification record
 (`docs/qa/feature-status.md`) shows 33 requirements verified, 64 partial (implemented, headless/limited
 evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
 
@@ -41,13 +41,14 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
   + tiered match + cap, Roth employer sub-account, contribution end age, per-account salary override).
 
 ### Apps
-- `packages/ui` (60 headless tests): red-default look with 5 palettes and a ⚙ Appearance popover
+- `packages/ui` (61 headless tests): red-default look with 5 palettes and a ⚙ Appearance popover
   (theme + palette), animated BloodLoss brand lockup, primary Save + ⋯ actions menu (Save report · Load
   plan… · Reset plan… with confirm), bottom-right toasts, Plan (9 sections; split layout ≥1080 pt),
   Results (cards, explain dialogs, scenario switch, year table, **upgraded charts** — gradient
   area/bar marks, smooth curves, hover crosshair with nearest-year caption readout, clickable legend
   chips, stacked 7-component tax bars + effective-rate line, Monte Carlo fan with P10–P90 / P25–P75
-  bands, P50 glow and mean line), Monte Carlo cards/bands table/trial drill-down, Methodology, Help,
+  bands, P50 glow and mean line, *Taxable income vs bracket tops* card with bracket-top overlay lines,
+  a Real (today's $) nominal/real toggle and a Marginal rate (step) line), Monte Carlo cards/bands table/trial drill-down, Methodology, Help,
   Report tab (print-friendly; Save report writes a self-contained HTML file), templates/clone/session
   saved plans, import preview, validation + warnings (prep checklist, run-out suggestions,
   contribution limits).
@@ -71,7 +72,7 @@ Carlo (sequential by decision); browser persistence; formal screen-reader pass.
 ### Verified limitations
 Headless-only checks: native title-bar placement, offline service-worker activation, interactive print
 output and screen-reader behaviour could not be exercised in this environment.
-Chart scope at v0.0.1: P0 core charts are verified; P1 chart types (additional views), the bracket-top /
-deduction overlay lines with a marginal-rate step, and a Nominal/Real chart toggle are not yet built (their
-chart data — `bracket_tops`, `deduction_allowance`, `ordinary_taxable_income`, `marginal_rate` — is in
-`ChartData`).
+Chart scope at v0.0.1: P0 core charts are verified, including the bracket-top overlay card, the
+marginal-rate step line and the Real (today's $) switch (fcb877d); P1 chart types (time-range selector,
+returns/contributions/withdrawals charts with RMD marker, phase distribution, donut, NIIT/SS reference lines)
+are not yet built.

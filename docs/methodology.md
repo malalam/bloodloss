@@ -13,7 +13,7 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
 > Last review: commit `98bb41a` (engine: opt-in Medicare/IRMAA + ACA credit, MultiSummary
 > country/province) on QA `e1d7e94`; `us-federal-2026.v1`, `ca-2026.v1`. `blood check` ok;
-> `blood test` → **380 picked: 380 passed, 0 failed, 0 skipped** at `6a3ec18`.
+> `blood test` → **381 picked: 381 passed, 0 failed, 0 skipped** at `fcb877d`.
 > Engine version **0.0.1**. CSV export labels are country-aware (Canada `Net Income (cents)` /
 > `Provincial Tax (cents)`).
 > Implemented: `planner.core` (Province + Canada member fields incl. `ss_*`, `GlidePath`,
@@ -1459,15 +1459,20 @@ federal ordinary brackets for the filing status, CA = federal brackets, from
 standard deduction + the age-65 additional amount applied that year; CA = federal BPA maximum,
 phase-out not reflected). All-zero components are omitted. QA added chart_data invariants over
 all fixtures (`1d73921`: lengths = rows, stacks sum to totals, components sum to row totals incl.
-OAS clawback, real CAGR, net cash flow). The UI chart upgrade (`6a3ec18`,
-`packages/ui/charts.blood`) renders these series as gradient area/bar marks, smooth curves,
-hover-crosshair nearest-year caption readouts, clickable legend chips (session-only), stacked tax
-component bars with an effective-rate line, and MC P10–P90 / P25–P75 bands with P50 glow and a
-mean line. **Still pending in the UI** (data already present): drawing the bracket-top /
-deduction-allowance overlay lines (plus a marginal-rate step) from `bracket_tops`,
-`deduction_allowance` and `marginal_rate`, and a Nominal/Real chart toggle. QA pins the
-`chart_data` invariants (`1d73921`) and the bracket-overlay values against the ladders
-(`0ae87bf`).
+OAS clawback, real CAGR, net cash flow). The UI charts (`6a3ec18`
+and `fcb877d`, `packages/ui/charts.blood` + `draw_results.blood`) render these series as gradient
+area/bar marks, smooth curves, hover-crosshair nearest-year caption readouts, clickable legend
+chips (session-only), and MC P10–P90 / P25–P75 bands with P50 glow and a mean line. `fcb877d`
+draws the **bracket overlay**: the *Taxable income vs bracket tops* card plots
+`ordinary_taxable_income` against the `bracket_tops` horizontal threshold lines (each toggleable;
+US federal / CA federal ladder) with hover reading year, age, ordinary taxable income,
+`deduction_allowance`, `marginal_rate` and the next bracket top; the taxes card stacks
+`tax_components` with an effective-rate line and a **marginal-rate step** line; the portfolio
+legend lists every net-worth account (up to six) plus a `Real (today's $)` chip toggling nominal
+vs `net_worth_real`. **Still pending (P1 chart types):** time-range selector,
+returns/contributions/withdrawals charts with RMD marker, phase distribution, donut, NIIT/SS
+reference lines. QA pins the `chart_data` invariants (`1d73921`) and the bracket-overlay values
+against the ladders (`0ae87bf`).
 
 ## 13. Sources and verification
 

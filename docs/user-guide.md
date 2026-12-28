@@ -2,9 +2,9 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `6a3ec18` (engine **0.0.1**): the shared screens (`packages/ui`), the native
+Status at commit `fcb877d` (engine **0.0.1**): the shared screens (`packages/ui`), the native
 desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm, installable PWA) are on
-`main`; `blood check` passes; `blood test` → 380 picked, 380 passed, 0 failed, 0 skipped.
+`main`; `blood check` passes; `blood test` → 381 picked, 381 passed, 0 failed, 0 skipped.
 
 **Palette (`9dadb62`, switcher moved to the Appearance popover in `0a45899`)** — the default
 palette is **Red** (classic crimson), one of **five** palettes chosen from the **⚙ gear button's
@@ -326,34 +326,44 @@ scenario spread ±2.0 pts") before "This run".
 
 With no projection the cards show "–".
 
-### 4.3 Charts (Fixed returns / Stochastic modes) — upgraded in `6a3ec18`
+### 4.3 Charts (Fixed returns / Stochastic modes) — `6a3ec18` + `fcb877d`
 
 All charts draw from `planner.engine.chart_data` (no figures are derived in the UI): gradient
 marks, smooth curves, subtle gridlines and compact axis ticks (`0` and the peak). **Hovering** the
 plot (mouse/trackpad) draws a crosshair and **replaces the caption with that year's readout**;
 moving off restores the normal caption. **Legend chips are clickable** to show/hide a series
-(session-only, not saved).
+(session-only, not saved). Four chart cards appear above the year-by-year table:
 
-- **Portfolio balance over time** — gradient area under the total balance, smooth curves,
-  coloured account lines with clickable legend chips (click a chip to hide/show that account
-  line), axis ticks for `0` and the peak. Hover readout: `year · age · total · each shown
-  account`. The caption notes the peak, year/age range and retirement marker.
+- **Portfolio balance over time** (`fcb877d` legend) — gradient area under the total balance,
+  smooth curves with glow on the total line, coloured account lines for every net-worth account
+  (up to six) as clickable legend chips (click a chip to hide/show that account line), axis ticks
+  for `0` and the peak. A **`Real (today's $)` chip** switches the chart between **nominal** and
+  **today's dollars**; in real mode the hover readout/caption says today's dollars (`Real (today's
+  dollars)` basis) instead of the nominal peak. Hover readout: `year · age · total · each shown
+  account`.
 - **Income vs spending by year** — paired gradient bars (income blue, spending amber) with a
   band between the bar tops: **green** when income covers spending, **red** for a shortfall.
   Hover readout: year, income, expenses and net; the caption also notes lifetime Medicare
   premiums when Medicare is included.
-- **Taxes by year** — **stacked bars** split into **Federal, Capital gains, NIIT, State/Prov,
-  Payroll, Penalties, OAS clawback** (each with a clickable legend chip) plus an **Effective
-  rate** line (its own scale from 0 to the highest effective rate, shown in the ticks row).
-  Hover readout: total tax, federal, capital gains and the effective rate; the caption notes ACA
-  credits and the OAS clawback when present.
+- **Taxes by year** (`fcb877d`) — **stacked bars** split by the engine's tax components:
+  **Federal income tax · Capital gains tax · NIIT · State / provincial tax · Payroll tax ·
+  Penalties · OAS clawback** (each with a clickable legend chip, coloured per component id),
+  plus an **Effective rate** line and a **`Marginal rate (step)`** line. Hover readout: total
+  tax, federal, capital gains and the effective rate; the caption notes ACA credits and the OAS
+  clawback when present.
+- **Taxable income vs bracket tops** (`fcb877d`, new card) — **ordinary taxable income**
+  (gradient area + line) against the ordinary **bracket tops as horizontal threshold lines** for
+  the plan's filing status (US: federal brackets; CA: the federal ladder — provincial/territorial
+  brackets are not drawn), each bracket line toggleable via its legend chip (`<rate>% bracket
+  top`). Hover readout: year, age, ordinary taxable income, **deduction allowance** (US standard
+  deduction including the age-65 step; CA federal BPA), **marginal rate** and the **next bracket
+  top**.
 
-**Still coming from the UI work (not yet on `main`):** bracket-top and deduction overlay lines
-drawn from `ChartData.bracket_tops` / `deduction_allowance` (plus a marginal-rate step line) and a
-**Nominal / Real** toggle for the charts. The data behind them already exists in the engine/API
-(`planner.engine.chart_data`, `planner.us` / `planner.ca` `bracket_ladder`).
+**Still coming from the UI work (P1 chart types, not yet on `main`):** time-range selector
+(10/20/30/full), returns / contributions / withdrawals charts (with RMD marker), phase
+distribution, donut, and NIIT / Social Security reference lines.
 
-All amounts are nominal.
+Amounts are nominal except in the portfolio chart's `Real (today's $)` mode.
 
 ### 4.4 Monte Carlo results (when Simulation mode is Monte Carlo)
 
