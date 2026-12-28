@@ -99,7 +99,6 @@ export const STRIDE = Object.freeze({
   control: 64,
   surface: 64,
   uniforms: 16,
-  targetPx: 8,
 })
 
 export const QUAD = Object.freeze({
@@ -250,7 +249,6 @@ export const BINDING = Object.freeze({
   atlas: 6,
   atlasSamp: 7,
   triangles: 8,
-  targetPx: 9,
 })
 
 // Decodes the ABI v2 header flag/deadline pair into a single wakeup union.

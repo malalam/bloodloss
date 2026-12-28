@@ -31,15 +31,10 @@
 </div>
 <p id="error" role="alert" hidden></p>
 <script type="module">
-  import { start } from "./js/host.js"
+  // host.js starts the app itself when #surface exists (and reports failures in #error).
+  import "./js/host.js"
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").catch(err => console.warn("BloodLoss offline shell not registered:", err))
   }
-  start().catch(err => {
-    const box = document.getElementById("error")
-    box.hidden = false
-    box.textContent = "BloodLoss could not start: " + (err && err.message ? err.message : String(err))
-    console.error(err)
-  })
 </script>
 </html>

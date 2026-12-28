@@ -1,6 +1,6 @@
 // BloodLoss offline shell (FR-165): caches index.html, host JS, shader and surface.wasm.
 // Navigations are network-first with a cached fallback; assets are stale-while-revalidate.
-const CACHE = "bloodloss-shell-v2"
+const CACHE = "bloodloss-shell-v3"
 const SHELL = [
   "./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png",
   "./js/host.js", "./js/window.js", "./js/render.js", "./js/abi.js", "./js/editor.js", "./js/trap.js",
