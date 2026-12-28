@@ -62,9 +62,17 @@ pub struct TaxFacts {
     pub filer_65_plus: bool = false,
     /// For MFJ: the spouse was also age 65 or older (ignored for Single/HOH).
     pub spouse_65_plus: bool = false,
-    /// Gross wages (before pre-tax deferrals).
+    /// Primary filer's gross wages (before pre-tax deferrals).
     pub wages_cents: i64 = 0,
-    /// Employee pre-tax deferrals (traditional 401k/403b, HSA via payroll) reducing taxable wages.
+    /// Spouse's gross wages (before pre-tax deferrals), MFJ only; ignored for Single/HOH.
+    /// Payroll: each spouse has their own Social Security wage base (IRC 3121(a)(1): 6.2%
+    /// up to the wage base applies per person), while the 0.9% Additional Medicare Tax
+    /// threshold is applied to the COMBINED Medicare wages of both spouses on a joint return
+    /// (IRC 3101(b)(2)(A)(i) $250,000 for MFJ; Form 8959 Part II uses both spouses' wages).
+    /// Income tax brackets, standard deduction and credits use the combined income.
+    pub spouse_wages_cents: i64 = 0,
+    /// Employee pre-tax deferrals: HOUSEHOLD TOTAL for both spouses (traditional 401k/403b,
+    /// HSA via payroll) reducing combined taxable wages.
     /// Note: 401(k)/403(b) deferrals remain subject to FICA (IRC 3121(v)); they are NOT removed
     /// from the payroll-tax base here. (HSA cafeteria-plan contributions would be FICA-exempt;
     /// this model treats every pre-tax deferral as FICA-taxed - documented simplification.)
@@ -175,8 +183,11 @@ pub fn settle(facts: TaxFacts) -> TaxResult {
 
     // --- Ordinary income and AGI excluding Social Security --------------------------------
     let wages = pos(facts.wages_cents)
-    let deferrals = clamp_i64(facts.pre_tax_deferrals_cents, 0, wages)
-    let taxable_wages = wages - deferrals
+    // Spouse wages count only on a joint return; combined income for tax, per-person wage base.
+    let spouse_wages = if status == .MarriedFilingJointly { pos(facts.spouse_wages_cents) } else { 0 }
+    let total_wages = wages + spouse_wages
+    let deferrals = clamp_i64(facts.pre_tax_deferrals_cents, 0, total_wages)
+    let taxable_wages = total_wages - deferrals
     let withdrawals = pos(facts.tax_deferred_withdrawals_cents) + pos(facts.roth_conversion_cents)
     let other_ordinary = pos(facts.other_ordinary_income_cents)
     let interest = pos(facts.interest_and_nonqualified_dividends_cents)
@@ -228,13 +239,13 @@ pub fn settle(facts: TaxFacts) -> TaxResult {
     let state_tax = round_cents(state_rate * state_base.to_f64())
 
     // --- Payroll taxes (IRC 3101; SSA 2026 wage base $184,500) -----------------------------
-    let payroll_tax = payroll_tax_cents(wages, status, idx)
+    let payroll_tax = payroll_tax_household_cents(wages, spouse_wages, status, idx)
 
     // --- Total ----------------------------------------------------------------------------
     let early_penalty = pos(facts.early_penalty_cents)
     let total_tax = fed_tax + cg_tax + niit + state_tax + payroll_tax + early_penalty
     // Roth conversions are reported like taxable distributions, so they count in gross income.
-    let gross_income = wages + withdrawals + other_ordinary + interest + qualified_div + ss + st_net + lt_net
+    let gross_income = total_wages + withdrawals + other_ordinary + interest + qualified_div + ss + st_net + lt_net
     let effective_rate = if gross_income > 0 { total_tax.to_f64() / gross_income.to_f64() } else { 0.0 }
 
     TaxResult {
@@ -446,12 +457,23 @@ pub fn wage_base(inflation_index: f64) -> i64 {
 ///   0.9% Additional Medicare on wages over $200k Single/HOH or $250k MFJ
 /// Pre-tax 401(k)/403(b) deferrals are included in FICA wages (see TaxFacts).
 pub fn payroll_tax_cents(wages_cents: i64, status: planner.core.FilingStatus, inflation_index: f64) -> i64 {
-    let wages = pos(wages_cents)
-    if wages == 0 { return 0 }
-    let ss_wages = min_i64(wages, wage_base(inflation_index))
-    let addl_base = pos(wages - additional_medicare_threshold_cents(status))
-    let tax = ss_wages.to_f64() * 0.062 + wages.to_f64() * 0.0145 + addl_base.to_f64() * 0.009
-    round_cents(tax)
+    payroll_tax_household_cents(wages_cents, 0, status, inflation_index)
+}
+
+/// Household payroll tax on one or two earners (settle uses this). Each spouse has their own
+/// Social Security wage base (6.2% up to the wage base on each person's wages, IRC 3121(a)(1)),
+/// 1.45% Medicare on all wages, and 0.9% Additional Medicare on combined wages above the
+/// filing-status threshold ($250k MFJ, $200k Single/HOH; IRC 3101(b)(2)(A); Form 8959 Part II
+/// uses both spouses' wages on a joint return). Spouse wages are ignored unless MFJ.
+pub fn payroll_tax_household_cents(wages_cents: i64, spouse_wages_cents: i64, status: planner.core.FilingStatus, inflation_index: f64) -> i64 {
+    let w1 = pos(wages_cents)
+    let w2 = if status == .MarriedFilingJointly { pos(spouse_wages_cents) } else { 0 }
+    if w1 == 0 && w2 == 0 { return 0 }
+    let wb = wage_base(inflation_index)
+    let ss_wages = min_i64(w1, wb) + min_i64(w2, wb)
+    let total = w1 + w2
+    let addl_base = pos(total - additional_medicare_threshold_cents(status))
+    round_cents(ss_wages.to_f64() * 0.062 + total.to_f64() * 0.0145 + addl_base.to_f64() * 0.009)
 }
 
 // ---------------------------------------------------------------------------------------

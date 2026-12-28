@@ -1079,3 +1079,95 @@ test "us marginal rate at income" {
     assert planner.us.marginal_rate_at(5_000_000, .MarriedFilingJointly, 2026, 1.0) == 0.12   // 24,800-100,800 band
     assert planner.us.marginal_rate_at(2_000_000, .MarriedFilingJointly, 2026, 1.0) == 0.10
 }
+
+
+// --- Spouse wages (two-member households, MFJ): per-person SS wage base and per-person
+// 1.45% Medicare; 0.9% Additional Medicare on COMBINED wages over $250k (IRC 3121(a)(1),
+// 3101(b)(2)(A)(i), Form 8959 Part II); income tax on combined income ---------------------
+
+test "spouse wages payroll: wage base per person, combined additional medicare" {
+    // MFJ 200k + 200k: SS 6.2% x 184,500 x 2 = 22,878; Medicare 1.45% x 400,000 = 5,800;
+    // Additional Medicare 0.9% x (400,000 - 250,000) = 1,350 -> 30,028 = 3,002,800c
+    assert planner.us.payroll_tax_household_cents(20_000_000, 20_000_000, .MarriedFilingJointly, 1.0) == 3_002_800
+    let a = planner.us.settle(planner.us.TaxFacts { filing_status: .MarriedFilingJointly, wages_cents: 20_000_000, spouse_wages_cents: 20_000_000 })
+    assert a.payroll_tax_cents == 3_002_800
+    assert a.agi_cents == 40_000_000
+    assert a.standard_deduction_cents == 3_220_000
+    assert a.taxable_income_cents == 36_780_000
+    assert a.federal_income_tax_cents == 7_346_800
+    assert a.total_tax_cents == 10_349_600
+    assert a.marginal_rate == 0.24
+    assert a.gross_income_cents == 40_000_000
+
+    // 100k + 100k: neither reaches the wage base; combined 200,000 < 250,000 -> no addl
+    // payroll 6.2% x 200,000 (12,400) + 1.45% x 200,000 (2,900) = 15,300 = 1,530,000c
+    assert planner.us.payroll_tax_household_cents(10_000_000, 10_000_000, .MarriedFilingJointly, 1.0) == 1_530_000
+    let b = planner.us.settle(planner.us.TaxFacts { filing_status: .MarriedFilingJointly, wages_cents: 10_000_000, spouse_wages_cents: 10_000_000 })
+    assert b.payroll_tax_cents == 1_530_000
+    assert b.agi_cents == 20_000_000
+    assert b.taxable_income_cents == 16_780_000
+    assert b.federal_income_tax_cents == 2_634_000
+    assert b.total_tax_cents == 4_164_000
+    assert b.marginal_rate == 0.22
+
+    // 150k + 150k: combined 300,000 -> additional Medicare on 50,000 = 450 (not 0):
+    // SS 6.2% x 300,000 = 18,600 + Medicare 4,350 + 450 = 23,400 = 2,340,000c
+    assert planner.us.payroll_tax_household_cents(15_000_000, 15_000_000, .MarriedFilingJointly, 1.0) == 2_340_000
+
+    // single earner MFJ unchanged: 300,000 -> 1,623,900; 200,000 -> 1,433,900
+    assert planner.us.payroll_tax_household_cents(30_000_000, 0, .MarriedFilingJointly, 1.0) == 1_623_900
+    assert planner.us.payroll_tax_cents(20_000_000, .MarriedFilingJointly, 1.0) == 1_433_900
+}
+
+test "spouse wages ignored outside MFJ" {
+    // Single with spouse_wages set: identical to the same single-earner facts
+    let a = planner.us.settle(planner.us.TaxFacts { wages_cents: 5_000_000, spouse_wages_cents: 5_000_000 })
+    let b = planner.us.settle(planner.us.TaxFacts { wages_cents: 5_000_000 })
+    assert a.agi_cents == b.agi_cents
+    assert a.federal_income_tax_cents == b.federal_income_tax_cents
+    assert a.payroll_tax_cents == b.payroll_tax_cents
+    assert a.total_tax_cents == b.total_tax_cents
+    assert a.gross_income_cents == 5_000_000
+    assert a.agi_cents == 5_000_000
+    assert a.federal_income_tax_cents == 382_000
+    assert a.payroll_tax_cents == 382_500
+    assert a.total_tax_cents == 764_500
+
+    // HOH likewise ignores spouse_wages: std 24,150 -> taxable 25,850 -> tax 2,748.00;
+    // payroll 6.2% x 50,000 + 1.45% x 50,000 = 3,825.00; total 6,573.00
+    let h = planner.us.settle(planner.us.TaxFacts { filing_status: .HeadOfHousehold, wages_cents: 5_000_000, spouse_wages_cents: 5_000_000 })
+    assert h.taxable_income_cents == 2_585_000
+    assert h.federal_income_tax_cents == 274_800
+    assert h.payroll_tax_cents == 382_500
+    assert h.total_tax_cents == 657_300
+}
+
+test "mfj both 65 plus with spouse wages and combined deferrals" {
+    // 60k + 60k, both 65+: std 32,200 + 3,300 = 35,500 -> taxable 84,500 -> tax 9,644.00;
+    // payroll 6.2% x 120,000 (7,440) + 1.45% x 120,000 (1,740) = 9,180.00
+    let a = planner.us.settle(planner.us.TaxFacts { filing_status: .MarriedFilingJointly, wages_cents: 6_000_000, spouse_wages_cents: 6_000_000, filer_65_plus: true, spouse_65_plus: true })
+    assert a.additional_standard_deduction_cents == 330_000
+    assert a.standard_deduction_cents == 3_550_000
+    assert a.taxable_income_cents == 8_450_000
+    assert a.federal_income_tax_cents == 964_400
+    assert a.payroll_tax_cents == 918_000
+    assert a.total_tax_cents == 1_882_400
+    assert a.marginal_rate == 0.12
+
+    // only one spouse 65+: additional 1,650; taxable 86,150 -> tax 9,842.00
+    let b = planner.us.settle(planner.us.TaxFacts { filing_status: .MarriedFilingJointly, wages_cents: 6_000_000, spouse_wages_cents: 6_000_000, spouse_65_plus: true })
+    assert b.additional_standard_deduction_cents == 165_000
+    assert b.standard_deduction_cents == 3_385_000
+    assert b.taxable_income_cents == 8_615_000
+    assert b.federal_income_tax_cents == 984_200
+    assert b.total_tax_cents == 1_902_200
+
+    // pre_tax_deferrals is the household total: 30k + 30k wages with 70k deferrals ->
+    // taxable wages 0 (clamped at combined wages); payroll still on gross 60,000 = 4,590.00
+    let c = planner.us.settle(planner.us.TaxFacts { filing_status: .MarriedFilingJointly, wages_cents: 3_000_000, spouse_wages_cents: 3_000_000, pre_tax_deferrals_cents: 7_000_000 })
+    assert c.agi_cents == 0
+    assert c.federal_income_tax_cents == 0
+    assert c.payroll_tax_cents == 459_000
+    assert c.total_tax_cents == 459_000
+    assert c.gross_income_cents == 6_000_000
+}
