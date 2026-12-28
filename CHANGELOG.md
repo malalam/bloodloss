@@ -97,7 +97,7 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
   (native-only by decision). `scripts/build-web.sh` builds `--release --opt z --lto full`
   (`surface.wasm` ~1.27 MB, was ~2.0 MB; `191f728`); charts appear instantly (no grow-in reveal), the
   brand mark is static, pointer moves are coalesced to ≤ 1 hover update per animation frame and the
-  page is idle (no frames) when nothing moves; charts sample ≤ 17 points (≤ 14 segments).
+  page is idle (no frames) when nothing moves; charts sample ≤ 17 points (≤ 14 segments); service-worker cache bumped to v2 so the rebuilt bundle replaces a cached v1 shell (`dcc86a9`).
 - Demo media (`32888c8`): `docs/media/demo.mp4`, `screenshot.png`, `screenshot-light.png` (README
   embeds them; built with `tools/capture` + Bloodshot).
 

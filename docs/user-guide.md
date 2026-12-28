@@ -578,7 +578,8 @@ announce their on/off state to assistive technology; Escape closes dialogs.
   cache the app shell — `index.html`, `js/*`, `js/ui.wgsl` and `surface.wasm` — with network-first
   pages and stale-while-revalidate assets. `index.html` registers the service worker; this needs
   **https or localhost**, and after the first load the app works offline (installable from the
-  browser menu).
+  browser menu). The cache version is bumped when the shell changes (**v2**, `dcc86a9`, so the
+  rebuilt fast bundle — 1.27 MB wasm, coalesced hover, idle — replaces a cached v1 shell).
 - **Save/Load are still native-only and there is no browser persistence** (no
   localStorage/IndexedDB): the plan is lost when the tab closes; theme/palette are not persisted
   across reloads and the tab close cannot be intercepted (the desktop app's temporary session and
