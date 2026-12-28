@@ -1869,6 +1869,225 @@ test "CA penalty dispatch: US early withdrawal pays the 10% penalty, a Canadian 
     assert planner.engine.penalty_rate(ca.clone(), .Traditional401k, 40) == 0.0
 }
 
+// ───────────────────────────── chart ladder data (thing2 f602b58): ladders == settle ─────────────────────────────
+
+priv fn lmin(a: i64, b: i64) -> i64 { if a < b { a } else { b } }
+
+priv fn lround(x: f64) -> i64 {
+    if x >= 0.0 { (x + 0.5).to_i64() } else { (x - 0.5).to_i64() }
+}
+
+/// Integrate a US Bracket ladder over ordinary taxable income (unbounded last band upper == 0).
+priv fn integrate_us(bs: Vec<planner.us.Bracket>, income_cents: i64) -> i64 {
+    let tax: f64 = 0.0
+    for b in bs {
+        if income_cents > b.lower_cents {
+            let top = if b.upper_cents == 0 { income_cents } else { lmin(income_cents, b.upper_cents) }
+            if top > b.lower_cents { tax += (top - b.lower_cents).to_f64() * b.rate }
+        }
+    }
+    lround(tax)
+}
+
+/// Integrate a CA Bracket ladder over taxable income.
+priv fn integrate_ca(bs: Vec<planner.ca.Bracket>, income_cents: i64) -> i64 {
+    let tax: f64 = 0.0
+    for b in bs {
+        if income_cents > b.lower_cents {
+            let top = if b.upper_cents == 0 { income_cents } else { lmin(income_cents, b.upper_cents) }
+            if top > b.lower_cents { tax += (top - b.lower_cents).to_f64() * b.rate }
+        }
+    }
+    lround(tax)
+}
+
+priv fn check_contiguous_us(bs: Vec<planner.us.Bracket>, rates: Vec<f64>) {
+    assert bs.len() == rates.len()
+    let lower: i64 = 0
+    for i in 0..bs.len() {
+        assert bs[i].lower_cents == lower
+        assert bs[i].rate == rates[i]
+        if i + 1 < bs.len() {
+            assert bs[i].upper_cents > bs[i].lower_cents
+            lower = bs[i].upper_cents
+        } else {
+            assert bs[i].upper_cents == 0        // top band is unbounded
+        }
+    }
+}
+
+priv fn check_contiguous_ca(bs: Vec<planner.ca.Bracket>, rates: Vec<f64>) {
+    assert bs.len() == rates.len()
+    let lower: i64 = 0
+    for i in 0..bs.len() {
+        assert bs[i].lower_cents == lower
+        assert bs[i].rate == rates[i]
+        if i + 1 < bs.len() {
+            assert bs[i].upper_cents > bs[i].lower_cents
+            lower = bs[i].upper_cents
+        } else {
+            assert bs[i].upper_cents == 0
+        }
+    }
+}
+
+/// The US chart ladder is the exact table settle() uses: contiguous bands, 2026 rates, and the
+/// ladder integral equals the federal income tax at every band boundary and mid-band, for all
+/// three filing statuses (Single / MFJ / HOH). Preferential (LTCG) bands: 0% / 15% / 20% split at
+/// the 2026 breakpoints; marginal_rate_at matches settle's marginal rate; SS provisional
+/// thresholds and the six IRMAA tiers match the settle/IRMAA helpers.
+test "FR-132 ladder data: US bracket ladders equal settle at every band boundary and mid-band" {
+    let statuses: Vec<planner.core.FilingStatus> = [.Single, .MarriedFilingJointly, .HeadOfHousehold]
+    let rates: Vec<f64> = [0.10, 0.12, 0.22, 0.24, 0.32, 0.35, 0.37]
+    let pref_rates: Vec<f64> = [0.0, 0.15, 0.20]
+    for st in statuses {
+        let lad = planner.us.bracket_ladder(st, 2026, 1.0)
+        check_contiguous_us(lad.ordinary.clone(), rates.clone())
+        check_contiguous_us(lad.preferential.clone(), pref_rates.clone())
+        assert lad.standard_deduction_cents == planner.us.standard_deduction(st, 1.0)
+        // 2026 breakpoints (Rev. Proc. 2025-32)
+        if st == .Single {
+            assert lad.ordinary[0].upper_cents == 1_240_000
+            assert lad.ordinary[5].upper_cents == 64_060_000
+            assert lad.preferential[0].upper_cents == 4_945_000
+            assert lad.preferential[1].upper_cents == 54_550_000
+            assert lad.standard_deduction_cents == 1_610_000
+        } else if st == .MarriedFilingJointly {
+            assert lad.ordinary[0].upper_cents == 2_480_000
+            assert lad.ordinary[5].upper_cents == 76_870_000
+            assert lad.preferential[0].upper_cents == 9_890_000
+            assert lad.standard_deduction_cents == 3_220_000
+        } else {
+            assert lad.ordinary[0].upper_cents == 1_770_000
+            assert lad.ordinary[3].upper_cents == 20_175_000
+            assert lad.preferential[0].upper_cents == 6_620_000
+            assert lad.standard_deduction_cents == 2_415_000
+        }
+        // tax at every boundary and at the midpoint of every finite band + 1M above the top
+        for i in 0..7 {
+            let lo = lad.ordinary[i].lower_cents
+            let hi = if lad.ordinary[i].upper_cents == 0 { lo + 10_000_000 } else { lad.ordinary[i].upper_cents }
+            let mid = lo + (hi - lo) / 2
+            for taxable in [hi, mid] {
+                let other = taxable + lad.standard_deduction_cents
+                let r = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: st, other_ordinary_income_cents: other, inflation_index: 1.0 })
+                assert integrate_us(lad.ordinary.clone(), taxable) == r.federal_income_tax_cents
+                assert r.taxable_income_cents == taxable
+                // marginal rate: the band's own rate for a mid-band point (exact boundary -> that band)
+                if taxable == mid { assert planner.us.marginal_rate_at(taxable, st, 2026, 1.0) == lad.ordinary[i].rate }
+            }
+        }
+    }
+    // preferential ladder vs settle's LTCG stacking (Single): all-preferential income
+    let sl = planner.us.bracket_ladder(.Single, 2026, 1.0)
+    let std = sl.standard_deduction_cents
+    let r0 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, realized_ltcg_cents: 4_945_000 + std, inflation_index: 1.0 })
+    assert r0.capital_gains_tax_cents == 0
+    let r1 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, realized_ltcg_cents: 5_945_000 + std, inflation_index: 1.0 })
+    assert r1.capital_gains_tax_cents == 150_000
+    assert integrate_us(sl.preferential.clone(), 5_945_000) == 150_000
+    let r2 = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, realized_ltcg_cents: 55_550_000 + std, inflation_index: 1.0 })
+    assert r2.capital_gains_tax_cents == 7_640_750          // 4,945,000 x 0% + 49,605,000 x 15% + 1,000,000 x 20%
+    assert integrate_us(sl.preferential.clone(), 55_550_000) == 7_640_750
+    // marginal_rate_at == settle marginal rate around a boundary
+    assert planner.us.marginal_rate_at(0, .Single, 2026, 1.0) == 0.0
+    assert planner.us.marginal_rate_at(1_240_000, .Single, 2026, 1.0) == 0.10
+    assert planner.us.marginal_rate_at(1_240_001, .Single, 2026, 1.0) == 0.12
+    assert planner.us.marginal_rate_at(30_000_000, .Single, 2026, 1.0) == 0.35
+    let rb = planner.us.settle(planner.us.TaxFacts { year: 2026, filing_status: .Single, other_ordinary_income_cents: 2_850_001, inflation_index: 1.0 })
+    assert rb.marginal_rate == planner.us.marginal_rate_at(1_240_001, .Single, 2026, 1.0)
+    // SS provisional thresholds (IRC 86(c), not indexed)
+    let t1 = planner.us.ss_provisional_thresholds(.Single)
+    let t2 = planner.us.ss_provisional_thresholds(.MarriedFilingJointly)
+    let t3 = planner.us.ss_provisional_thresholds(.HeadOfHousehold)
+    assert t1.0 == 2_500_000 && t1.1 == 3_400_000
+    assert t2.0 == 3_200_000 && t2.1 == 4_400_000
+    assert t3.0 == 2_500_000 && t3.1 == 3_400_000
+    // IRMAA tiers: 6 tiers, bounds + surcharges agree with the irmaa_part_* helpers
+    let tiers = planner.us.irmaa_tiers(.Single, 2026, 1.0)
+    assert tiers.len() == 6
+    assert tiers[0].lower_cents == 0 && tiers[0].upper_cents == 10_900_000
+    assert tiers[1].lower_cents == 10_900_000 && tiers[1].upper_cents == 13_700_000
+    assert tiers[4].lower_cents == 20_500_000 && tiers[4].upper_cents == 50_000_000
+    assert tiers[5].lower_cents == 50_000_000 && tiers[5].upper_cents == 0
+    let part_b: Vec<i64> = [0, 8_120, 20_290, 32_460, 44_630, 48_700]
+    let part_d: Vec<i64> = [0, 1_450, 3_750, 6_040, 8_330, 9_100]
+    for i in 0..6 {
+        assert tiers[i].part_b_surcharge_cents == part_b[i]
+        assert tiers[i].part_d_surcharge_cents == part_d[i]
+        // a tier applies ABOVE its lower bound (the threshold itself still belongs to the tier below)
+        assert planner.us.irmaa_part_b_cents(tiers[i].lower_cents + 1, .Single, 1.0) == part_b[i]
+        assert planner.us.irmaa_part_d_cents(tiers[i].lower_cents + 1, .Single, 1.0) == part_d[i]
+        if i > 0 && i < 5 {
+            assert planner.us.irmaa_part_b_cents(tiers[i].lower_cents, .Single, 1.0) == part_b[i - 1]
+        }
+    }
+    // the top tier is unbounded and applies at or above its lower bound
+    assert planner.us.irmaa_part_b_cents(tiers[5].lower_cents, .Single, 1.0) == part_b[5]
+    let mfj = planner.us.irmaa_tiers(.MarriedFilingJointly, 2026, 1.0)
+    assert mfj.len() == 6
+    assert mfj[0].upper_cents == 21_800_000 && mfj[4].lower_cents == 41_000_000 && mfj[5].lower_cents == 75_000_000
+    assert mfj[5].upper_cents == 0 && mfj[5].part_b_surcharge_cents == 48_700
+}
+
+/// The CA chart ladder is the table settle() uses: federal 14/20.5/26/29/33% and the provincial
+/// band table per jurisdiction, plus the credit/threshold constants. The federal ladder integral
+/// minus the 14% BPA credit equals settle's federal tax at boundaries and mid-bands; the
+/// provincial ladder integral equals settle's provincial BASIC tax for all 13 provinces.
+test "FR-132 ladder data: CA federal/provincial ladders equal settle (boundaries, all 13 provinces)" {
+    let fed_rates: Vec<f64> = [0.14, 0.205, 0.26, 0.29, 0.33]
+    let on_rates: Vec<f64> = [0.0505, 0.0915, 0.1116, 0.1216, 0.1316]
+    let on = planner.ca.bracket_ladder(.Ontario, 2026, 1.0)
+    check_contiguous_ca(on.federal.clone(), fed_rates.clone())
+    check_contiguous_ca(on.provincial.clone(), on_rates.clone())
+    assert on.federal[0].upper_cents == 5_852_300
+    assert on.federal[1].upper_cents == 11_704_500
+    assert on.federal[2].upper_cents == 18_144_000
+    assert on.federal[3].upper_cents == 25_848_200
+    assert on.provincial[0].upper_cents == 5_389_100
+    assert on.provincial[3].upper_cents == 22_000_000
+    assert on.federal_bpa_cents == 1_645_200
+    assert on.provincial_bpa_cents == 1_298_900
+    assert on.federal_age_amount_cents == 920_800
+    assert on.federal_age_threshold_cents == 4_643_200
+    assert on.provincial_age_amount_cents == 634_200
+    assert on.provincial_age_threshold_cents == 4_721_000
+    assert on.oas_clawback_threshold_cents == 9_345_400
+    assert on.cpp_max_at_65_cents == 1_809_180
+    assert on.oas_max_at_65_cents == 915_000
+    // federal tax = ladder integral - 14% x BPA(net income); Alberta has no QC abatement
+    let points: Vec<i64> = [2_000_000, 4_000_000, 5_852_300, 8_000_000, 11_704_500, 15_000_000, 18_144_000, 22_000_000, 25_848_200, 30_000_000, 40_000_000]
+    for t in points {
+        let r = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Alberta, other_ordinary_income_cents: t, inflation_index: 1.0 })
+        let credit = lround(0.14 * planner.ca.federal_bpa_cents(t, 1.0).to_f64())
+        assert integrate_ca(on.federal.clone(), t) - credit == r.federal_tax_cents
+        let ab = planner.ca.bracket_ladder(.Alberta, 2026, 1.0)
+        assert integrate_ca(ab.provincial.clone(), t) == r.provincial_basic_tax_cents
+    }
+    // Quebec: federal tax is net of the 16.5% abatement (ITA s.120(2))
+    let qc = planner.ca.bracket_ladder(.Quebec, 2026, 1.0)
+    let qr = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: .Quebec, other_ordinary_income_cents: 10_000_000, inflation_index: 1.0 })
+    let q_before = integrate_ca(qc.federal.clone(), 10_000_000) - lround(0.14 * planner.ca.federal_bpa_cents(10_000_000, 1.0).to_f64())
+    assert q_before - lround(q_before.to_f64() * 0.165) == qr.federal_tax_cents
+    assert qr.federal_tax_cents == 1_201_793
+    // every province/territory: the ladder's provincial bands are the ones settle uses
+    let provinces: Vec<planner.core.Province> = [
+        .Alberta, .BritishColumbia, .Manitoba, .NewBrunswick, .NewfoundlandAndLabrador,
+        .NorthwestTerritories, .NovaScotia, .Nunavut, .Ontario, .PrinceEdwardIsland,
+        .Quebec, .Saskatchewan, .Yukon
+    ]
+    for prov in provinces {
+        let lad = planner.ca.bracket_ladder(prov, 2026, 1.0)
+        assert lad.federal.len() == 5
+        assert lad.provincial.len() >= 3
+        let pts: Vec<i64> = [2_000_000, 10_000_000, 20_000_000]
+        for t in pts {
+            let r = planner.ca.settle(planner.ca.TaxFacts { year: 2026, province: prov, other_ordinary_income_cents: t, inflation_index: 1.0 })
+            assert integrate_ca(lad.provincial.clone(), t) == r.provincial_basic_tax_cents
+        }
+    }
+}
+
 // ───────────────────────────── engine acceptance fixtures ─────────────────────────────
 // Every fixture is described in fixtures/<name>/expected.json (plan + hand arithmetic).
 
