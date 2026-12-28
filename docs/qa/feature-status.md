@@ -482,6 +482,27 @@ workspace holds capabilities). CSV fields are quoted by Blood's `csv` package
     rendering via ui.Window(.Headless) + read_pixels. UI redesign (purple palette, macOS
     title-bar inset) not yet on main when this snapshot was taken.
 
+## Next wave (in flight from the lead's note — QA checks queued, not yet landed on main)
+
+When these push, QA will verify and record evidence here:
+
+1. **Engine chart series (thing1)**: series lengths == projection rows; net-worth-by-account /
+   tax-category series sum to `total_balance_cents` per row; cash-flow components (income,
+   expenses, contributions, withdrawals) reconcile with the row fields; tax components sum to
+   `total_tax_cents` (incl. `oas_clawback_cents`); rate series consistent with the market rows.
+2. **Bracket ladders (thing2: `planner.us`/`planner.ca.bracket_ladder` + thresholds)**: ladder
+   against `settle` at each bracket boundary and mid-bracket (tax == ladder integration), both
+   countries, single/MFJ/HOH and provincial ladders.
+3. **Chart/data-viz upgrade (thing3)**: headless UI render tests draw without trap, non-empty
+   geometry, hover crosshair/tooltip math (chart x -> year, y -> value); gradient area/bar charts,
+   bracket overlays, MC fan bands, animated transitions (reduced-motion aware).
+4. **Top-bar redesign + gear-icon Appearance menu**: theme + palette inside the menu, palette dots
+   removed; gear opens/closes, Escape closes; **layout-shift check**: tab widths unchanged while a
+   dialog/notice (Load, Reset confirm, status notice) is open.
+5. **BloodLoss brand lockup**: animated lockup present and headless-safe (reduced motion).
+6. **Re-smoke**: native build + launch (window alive, session file), wasm build + serve + headless
+   load with no JS exception and manifest/theme-color intact.
+
 ## Re-verification checklist (for QA as things land)
 
 - [x] D1 fixed (engine 0.2.0 monthly_slice) -> `blood test packages/qa`: 24 passed, 0 failed.
