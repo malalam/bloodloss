@@ -121,12 +121,14 @@ Same screens and engine in the browser; the plan stays in memory (Save/Load are 
 no desktop session/prompt, theme/palette not persisted across reloads). It ships as an installable
 **PWA** (`manifest.webmanifest`, icons 192/512, `sw.js` offline shell cache — needs https or
 localhost) with the Red-default shell: `theme-color` `#EF4444`, manifest/page background `#141012`.
-**Browser behaviour (`191f728`)**: `scripts/build-web.sh` builds with `--release --opt z --lto full`
-so `surface.wasm` is about **1.27 MB** (was ~2.0 MB, faster to download/compile); charts appear
-instantly (no grow-in reveal) and the brand mark is static; pointer moves are coalesced to at most
-one hover update per animation frame, and when nothing moves the app is idle (no frames). Charts
-sample ≤ 17 points (≤ 14 segments). *Status: `apps/web` (host JS, index.html, surface.blood) is on
-`main`.*
+**Browser behaviour (`191f728`, `dcc86a9`)**: `scripts/build-web.sh` builds with `--release --opt z
+--lto full` so `surface.wasm` is about **1.27 MB** (was ~2.03 MB, faster to download/compile);
+charts appear instantly (no grow-in reveal; native keeps it) and the brand mark is static (idle page
+requests no frames — idle 2 s main-thread time 532 ms → 0.6 ms); pointer moves are coalesced to at
+most one hover update per animation frame (a 300-move burst sends 4 messages), and when nothing
+moves the app is idle. Charts sample ≤ 17 points (≤ 14 segments); service-worker cache is
+**`bloodloss-shell-v2`**. After rebuilding, hard-reload (or wait for the v2 service worker to
+replace a cached old shell). *Status: `apps/web` (host JS, index.html, surface.blood) is on `main`.*
 
 ### Run the CLI
 

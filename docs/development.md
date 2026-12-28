@@ -72,7 +72,7 @@ announced to the lead and reflected in docs.
 | Trace one test | `blood test --trace "validation catches bad input"` |
 | Build the native app | `scripts/build-native.sh` → `./bloodloss-native` (or in `apps/native`: `blood pkg lock && blood build -o ../../bloodloss-native`) |
 | Run a workspace program | `blood run planner.cli.main -- <args>` (from the package folder: `blood run -- <args>`) |
-| Build web Wasm | `scripts/build-web.sh` → `apps/web/surface.wasm` (runs `blood pkg lock`; `blood build bloodloss.web --cdylib --target wasm32-unknown-unknown -o apps/web/surface.wasm`) |
+| Build web Wasm | `scripts/build-web.sh` → `apps/web/surface.wasm` (runs `blood pkg lock`; `blood build bloodloss.web --cdylib --release --opt z --lto full --target wasm32-unknown-unknown -o apps/web/surface.wasm` → ~1.27 MB) |
 | Serve the web build | `scripts/serve-web.sh [port]` → `http://localhost:8080/` (python3 http.server over `apps/web`) |
 | Build a CLI binary | `blood build planner.cli.main -o bloodloss-cli` |
 | Signature / docs of a symbol | `blood show planner.core.Plan --docs` |
@@ -151,17 +151,26 @@ packages declare the Blood `ui` dependency with `allow_ffi: true` and the callba
 ### Web (Wasm)
 
 ```sh
-scripts/build-web.sh     # builds apps/web/surface.wasm
+scripts/build-web.sh     # builds apps/web/surface.wasm (--release --opt z --lto full)
 scripts/serve-web.sh     # serves apps/web at http://localhost:8080/
 ```
 
-The underlying Blood command is
-`blood build bloodloss.web --cdylib --target wasm32-unknown-unknown -o apps/web/surface.wasm`.
-`apps/web/` holds the committed page: `index.html`, `surface.blood` (15 exported ABI functions:
-`open_surface`, `step_surface`, `edit_surface`, `read_surface_*`), `js/` (host, renderer, ABI,
-editor, window, `ui.wgsl` shader). Only `surface.wasm` is built and it is git-ignored
-(`*.wasm`, `apps/web/dist/`). The browser build keeps the plan in memory only. See
+The underlying Blood command is `blood build bloodloss.web --cdylib --release --opt z --lto full
+--target wasm32-unknown-unknown -o apps/web/surface.wasm` — the size/speed flags shrink
+`surface.wasm` from ~2.03 MB to ~1.27 MB with equal/faster step times (~3.9 ms open in node vs
+5.8 ms unoptimised). `apps/web/` holds the committed page: `index.html`, `surface.blood` (15
+exported ABI functions: `open_surface`, `step_surface`, `edit_surface`, `read_surface_*`), `js/`
+(host, renderer, ABI, editor, window, `ui.wgsl` shader). Only `surface.wasm` is built and it is
+git-ignored (`*.wasm`, `apps/web/dist/`). The browser build keeps the plan in memory only. See
 `docs/guide/ui.md` (iOS/Web: `ui.App<Msg>` + `ui.web.Surface<Msg>`) and `pkg/ui/examples`.
+
+**Browser build performance (`191f728`, `dcc86a9`)**: the brand mark is static (no perpetual
+frame requests — idle 2 s main-thread time 532 ms → 0.6 ms), chart grow-in reveal is off in the
+browser (`State.animate = false` set in `apps/web/surface.blood`; the native app keeps it), pointer
+moves are coalesced to at most one hover dispatch per animation frame (a 300-move burst sends 4
+messages), and chart curves sample ≤ 17 points (≤ 14 segments). The service-worker cache was bumped
+to **`bloodloss-shell-v2`** so a cached old shell is replaced. After rebuilding, reload (a hard
+reload, or wait for the v2 service worker to activate and take over) to pick up the new bundle.
 
 ## 7. Documentation workflow
 

@@ -95,9 +95,12 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
   `~/bloodloss-report.html`. Windows target is experimental in Blood.
 - `apps/web`: the same screens as Wasm; PWA manifest + service worker shell; no browser persistence
   (native-only by decision). `scripts/build-web.sh` builds `--release --opt z --lto full`
-  (`surface.wasm` ~1.27 MB, was ~2.0 MB; `191f728`); charts appear instantly (no grow-in reveal), the
-  brand mark is static, pointer moves are coalesced to ≤ 1 hover update per animation frame and the
-  page is idle (no frames) when nothing moves; charts sample ≤ 17 points (≤ 14 segments); service-worker cache bumped to v2 so the rebuilt bundle replaces a cached v1 shell (`dcc86a9`).
+  (`surface.wasm` ~1.27 MB, was ~2.03 MB; `191f728`); charts appear instantly (no grow-in reveal;
+  native keeps it), the brand mark is static (idle 2 s main-thread time 532 ms → 0.6 ms), pointer
+  moves are coalesced to ≤ 1 hover update per animation frame (300-move burst → 4 sends) and the
+  page is idle (no frames) when nothing moves; charts sample ≤ 17 points (≤ 14 segments);
+  service-worker cache bumped to `bloodloss-shell-v2` so a rebuilt bundle replaces a cached v1 shell
+  (`dcc86a9`; hard-reload or wait for the new SW to activate).
 - Demo media (`32888c8`): `docs/media/demo.mp4`, `screenshot.png`, `screenshot-light.png` (README
   embeds them; built with `tools/capture` + Bloodshot).
 

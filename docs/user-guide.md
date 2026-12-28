@@ -567,12 +567,15 @@ announce their on/off state to assistive technology; Escape closes dialogs.
 ## 7. Browser build differences
 
 - Same screens and the same engine (Wasm); all computation is local. `scripts/build-web.sh` builds
-  `surface.wasm` with **`--release --opt z --lto full`** (`191f728`): about **1.27 MB** (was ~2.0 MB)
-  with equal/faster step times.
+  `surface.wasm` with **`--release --opt z --lto full`** (`191f728`): about **1.27 MB** (was
+  ~2.03 MB) with equal/faster step times.
 - **No animations in the browser (`191f728`)**: charts appear instantly (no grow-in reveal), the
-  brand mark is static, and hovering a chart is coalesced to **at most one hover update per
-  animation frame** (immediate only while dragging) — when nothing moves the app is idle (no
-  frames), so idle CPU is negligible.
+  brand mark is static (idle page requests no frames — idle 2 s main-thread time 532 ms → 0.6 ms),
+  and hovering a chart is coalesced to **at most one hover update per animation frame** (immediate
+  only while dragging; a 300-move burst sends 4 messages) — when nothing moves the app is idle, so
+  idle CPU is negligible. Curves sample ≤ 17 points (≤ 14 segments).
+- **After a rebuild (`dcc86a9`)**: the service-worker cache is **`bloodloss-shell-v2`**; hard-reload
+  the page (or wait for the v2 service worker to activate) to replace a cached old shell.
 - **Installable PWA / offline shell (FR-165, `3968e1d`)**: `apps/web/manifest.webmanifest`
   (name BloodLoss, theme colour `#EF4444`, background `#141012`, `standalone` display, icons 192/512 — aligned with the Red default, `b2c7daf`; page background `#141012`) and `apps/web/sw.js`
   cache the app shell — `index.html`, `js/*`, `js/ui.wgsl` and `surface.wasm` — with network-first
