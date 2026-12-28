@@ -10,6 +10,7 @@ pub const CHART_PORTFOLIO: u64 = 1
 pub const CHART_FLOW: u64 = 2
 pub const CHART_TAX: u64 = 3
 pub const CHART_MC: u64 = 4
+pub const CHART_BRACKET: u64 = 5
 
 const CH_LEFT: f32 = 8.0
 const CH_RIGHT_PAD: f32 = 8.0
@@ -82,6 +83,11 @@ fn click_pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
 
 // ---- 1. portfolio: gradient area under the total, smooth account lines, glow, crosshair -------
 
+fn ser_at(series: planner.core.Series, i: u64) -> f32 {
+    if i >= series.values.len() { return 0.0 }
+    series.values[i].to_f32()
+}
+
 fn paint_portfolio_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Look) {
     let left = CH_LEFT
     let right = w - CH_RIGHT_PAD
@@ -90,11 +96,19 @@ fn paint_portfolio_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Lo
     let rows = s.projection.rows
     let n = rows.len()
     if n == 0u64 { return }
-    let peak = row_peak_balance(rows)
-    let maxv = peak.to_f32()
+    let real = s.real_mode && s.has_chart
+    let total_src = if real { s.chart.net_worth_real } else { s.chart.net_worth_total }
+    let use_chart = s.has_chart && total_src.values.len() == n
+    // peak
+    let peak: f32 = 1.0
+    if use_chart {
+        for v in total_src.values { if v.to_f32() > peak { peak = v.to_f32() } }
+    } else {
+        peak = row_peak_balance(rows).to_f32()
+    }
+    let maxv = if peak > 0.0 { peak } else { 1.0 }
     let idxs = sample_n(n, 31)
     let k = idxs.len()
-    // subtle gridlines (top, middle, baseline)
     let g = grid_stroke(look)
     c.line(click_pt(left, base), click_pt(right, base), g)
     c.line(click_pt(left, top), click_pt(right, top), g)
@@ -105,51 +119,50 @@ fn paint_portfolio_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Lo
     let area_top = acc.with_alpha(0.34)
     let area_bot = acc.with_alpha(0.02)
     if k == 1u64 {
-        let r0 = rows[idxs[0u64]]
+        let y = if use_chart { ch_y(base, top, ser_at(total_src, idxs[0u64]), maxv) } else { ch_y(base, top, rows[idxs[0u64]].total_balance_cents.to_f32(), maxv) }
         let x = (left + right) * 0.5
-        let y = ch_y(base, top, r0.total_balance_cents.to_f32(), maxv)
         c.line(click_pt(x, base), click_pt(x, y), ui.canvas.StrokeStyle { width: 3.0, ink: acc })
         return
     }
-    // gradient area under the total line (2 triangles per segment, per-vertex colours)
+    // gradient area under the total (or real) line
     for j in 0..(k - 1u64) {
         let x0 = ch_x(left, right, j, k)
         let x1 = ch_x(left, right, j + 1u64, k)
-        let y0 = ch_y(base, top, rows[idxs[j]].total_balance_cents.to_f32(), maxv)
-        let y1 = ch_y(base, top, rows[idxs[j + 1u64]].total_balance_cents.to_f32(), maxv)
+        let v0 = if use_chart { ser_at(total_src, idxs[j]) } else { rows[idxs[j]].total_balance_cents.to_f32() }
+        let v1 = if use_chart { ser_at(total_src, idxs[j + 1u64]) } else { rows[idxs[j + 1u64]].total_balance_cents.to_f32() }
+        let y0 = ch_y(base, top, v0, maxv)
+        let y1 = ch_y(base, top, v1, maxv)
         c.tri(click_pt(x0, y0), click_pt(x1, y1), click_pt(x1, base), area_top, area_top, area_bot, 0u32)
         c.tri(click_pt(x0, y0), click_pt(x1, base), click_pt(x0, base), area_top, area_bot, area_bot, 0u32)
     }
-    // per-account stack lines (up to 3 visible accounts), smooth curves
-    let total_accts = rows[idxs[0u64]].accounts.len()
-    let shown: u64 = if total_accts < 3u64 { total_accts } else { 3u64 }
-    for a in 0..shown {
-        if (s.series_hidden & (1u64 << a)) != 0u64 { continue }
-        let st = ui.canvas.StrokeStyle { width: 1.6, ink: series_color(look, a + 1u64) }
+    // per-account stack lines from ChartData.net_worth_by_account (bits 0..7 toggle them)
+    if use_chart && !real {
+        let accts = s.chart.net_worth_by_account
+        let shown: u64 = if accts.len() < 6u64 { accts.len() } else { 6u64 }
+        for a in 0..shown {
+            if (s.series_hidden & (1u64 << a)) != 0u64 { continue }
+            let ser = accts[a]
+            if ser.values.len() != n { continue }
+            let st = ui.canvas.StrokeStyle { width: 1.6, ink: series_color(look, a + 1u64) }
+            for j in 0..(k - 1u64) {
+                let x0 = ch_x(left, right, j, k)
+                let x1 = ch_x(left, right, j + 1u64, k)
+                smooth_seg(mut c, x0, ch_y(base, top, ser.values[idxs[j]].to_f32(), maxv), x1, ch_y(base, top, ser.values[idxs[j + 1u64]].to_f32(), maxv), st)
+            }
+        }
+    }
+    // total (or real) line: glow + core
+    let glow = ui.canvas.StrokeStyle { width: 6.0, ink: acc.with_alpha(0.16), caps: ui.CAP_ROUND }
+    let core = ui.canvas.StrokeStyle { width: 2.2, ink: hi, caps: ui.CAP_ROUND }
+    for pass in 0..2u64 {
+        let st = if pass == 0u64 { glow } else { core }
         for j in 0..(k - 1u64) {
             let x0 = ch_x(left, right, j, k)
             let x1 = ch_x(left, right, j + 1u64, k)
-            let y0 = ch_y(base, top, row_stack(rows, idxs, j, a), maxv)
-            let y1 = ch_y(base, top, row_stack(rows, idxs, j + 1u64, a), maxv)
-            smooth_seg(mut c, x0, y0, x1, y1, st)
+            let v0 = if use_chart { ser_at(total_src, idxs[j]) } else { rows[idxs[j]].total_balance_cents.to_f32() }
+            let v1 = if use_chart { ser_at(total_src, idxs[j + 1u64]) } else { rows[idxs[j + 1u64]].total_balance_cents.to_f32() }
+            smooth_seg(mut c, x0, ch_y(base, top, v0, maxv), x1, ch_y(base, top, v1, maxv), st)
         }
-    }
-    // total line: soft glow + core, smooth
-    let glow = ui.canvas.StrokeStyle { width: 6.0, ink: acc.with_alpha(0.16), caps: ui.CAP_ROUND }
-    let core = ui.canvas.StrokeStyle { width: 2.2, ink: hi, caps: ui.CAP_ROUND }
-    for j in 0..(k - 1u64) {
-        let x0 = ch_x(left, right, j, k)
-        let x1 = ch_x(left, right, j + 1u64, k)
-        let y0 = ch_y(base, top, rows[idxs[j]].total_balance_cents.to_f32(), maxv)
-        let y1 = ch_y(base, top, rows[idxs[j + 1u64]].total_balance_cents.to_f32(), maxv)
-        smooth_seg(mut c, x0, y0, x1, y1, glow)
-    }
-    for j in 0..(k - 1u64) {
-        let x0 = ch_x(left, right, j, k)
-        let x1 = ch_x(left, right, j + 1u64, k)
-        let y0 = ch_y(base, top, rows[idxs[j]].total_balance_cents.to_f32(), maxv)
-        let y1 = ch_y(base, top, rows[idxs[j + 1u64]].total_balance_cents.to_f32(), maxv)
-        smooth_seg(mut c, x0, y0, x1, y1, core)
     }
     // retirement marker
     let marker = warn_color(look).with_alpha(0.7)
@@ -160,13 +173,13 @@ fn paint_portfolio_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Lo
             break
         }
     }
-    // hover crosshair + marker on the total line
+    // hover crosshair + marker
     if s.hover_chart == CHART_PORTFOLIO && s.hover_row < n {
         let hr = s.hover_row
         let x = if n <= 1u64 { (left + right) * 0.5 } else { left + (right - left) * hr.to_f32() / (n - 1u64).to_f32() }
         draw_crosshair(mut c, look, x, top, base)
-        let y = ch_y(base, top, rows[hr].total_balance_cents.to_f32(), maxv)
-        draw_marker(mut c, x, y, hi)
+        let v = if use_chart { ser_at(total_src, hr) } else { rows[hr].total_balance_cents.to_f32() }
+        draw_marker(mut c, x, ch_y(base, top, v, maxv), hi)
     }
 }
 
@@ -266,6 +279,18 @@ fn tax_comp_color(look: Look, k: u64) -> ui.Color {
     }
 }
 
+/// Colour for a tax component series, by its ChartData id.
+fn tax_series_ink(look: Look, ix: u64, id: str) -> ui.Color {
+    if id == "tax:federal" { return accent_color(look) }
+    if id == "tax:capital_gains" { return series_color(look, 1u64) }
+    if id == "tax:niit" { return series_color(look, 3u64) }
+    if id == "tax:state" { return series_color(look, 2u64) }
+    if id == "tax:payroll" { return series_color(look, 4u64) }
+    if id == "tax:penalties" { return series_color(look, 5u64) }
+    if id == "tax:oas_clawback" { return danger_color(look) }
+    series_color(look, ix + 1u64)
+}
+
 fn paint_taxes_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Look) {
     let left = CH_LEFT
     let right = w - CH_RIGHT_PAD
@@ -274,20 +299,26 @@ fn paint_taxes_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Look) 
     let rows = s.projection.rows
     let n = rows.len()
     if n == 0u64 { return }
+    let comps = s.chart.tax_components
+    let use_chart = s.has_chart && comps.len() > 0u64
+    // peak of the visible stack and max effective / marginal rates
     let peak: i64 = 1
-    let rate_max: f64 = 0.01
-    let rate_max = rate_max
-    let rmax: f64 = 0.01
-    let _ = rmax
     let highest: f64 = 0.01
-    for r in rows {
-        let comps = tax_components(r)
-        let sum: i64 = 0
-        let sum = sum
-        let total: i64 = 0
-        for k in 0..7u64 { if (s.series_hidden & (1u64 << (8u64 + k))) == 0u64 { total += comps[k] } }
+    let marg_top: f64 = 0.01
+    for i in 0..n {
+        let total: i64 = if use_chart {
+            let t: i64 = 0
+            for ci in 0..comps.len() {
+                if ci < 24u64 && (s.series_hidden & (1u64 << (8u64 + ci))) != 0u64 { continue }
+                t += ser_at(comps[ci], i).to_i64()
+            }
+            t
+        } else { rows[i].taxes.total_tax_cents }
         if total > peak { peak = total }
-        if r.taxes.effective_rate > highest { highest = r.taxes.effective_rate }
+        let er = if s.has_chart && s.chart.effective_rate.values.len() > i { s.chart.effective_rate.values[i] } else { rows[i].taxes.effective_rate }
+        if er > highest { highest = er }
+        let mr = if s.has_chart && s.chart.marginal_rate.values.len() > i { s.chart.marginal_rate.values[i] } else { rows[i].taxes.marginal_rate }
+        if mr > marg_top { marg_top = mr }
     }
     let maxv = peak.to_f32()
     let idxs = sample_n(n, 23)
@@ -299,38 +330,75 @@ fn paint_taxes_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Look) 
     let spacing = if k <= 1u64 { (right - left) } else { (right - left) / (k - 1u64).to_f32() }
     let bw = spacing * 0.30
     let half = if bw > 7.0 { 3.5 } else if bw < 1.0 { 0.5 } else { bw * 0.5 }
+    // stacked component bars
     for j in 0..k {
-        let r = rows[idxs[j]]
-        let comps = tax_components(r)
+        let i = idxs[j]
         let x = ch_x(left, right, j, k)
         let acc: i64 = 0
-        for comp in 0..7u64 {
-            if (s.series_hidden & (1u64 << (8u64 + comp))) != 0u64 { continue }
-            let v = comps[comp]
-            if v <= 0 { continue }
-            let y0 = ch_y(base, top, acc.to_f32(), maxv)
-            let y1 = ch_y(base, top, (acc + v).to_f32(), maxv)
-            c.line(click_pt(x - half, y0), click_pt(x - half, y1), ui.canvas.StrokeStyle { width: half * 2.0, ink: tax_comp_color(look, comp) })
-            acc += v
+        if use_chart {
+            for comp in 0..comps.len() {
+                if comp < 24u64 && (s.series_hidden & (1u64 << (8u64 + comp))) != 0u64 { continue }
+                let v = ser_at(comps[comp], i).to_i64()
+                if v <= 0 { continue }
+                let y0 = ch_y(base, top, acc.to_f32(), maxv)
+                let y1 = ch_y(base, top, (acc + v).to_f32(), maxv)
+                c.line(click_pt(x - half, y0), click_pt(x - half, y1), ui.canvas.StrokeStyle { width: half * 2.0, ink: tax_series_ink(look, comp, comps[comp].id) })
+                acc += v
+            }
+        } else {
+            let c7 = tax_components(rows[i])
+            for comp in 0..7u64 {
+                if (s.series_hidden & (1u64 << (8u64 + comp))) != 0u64 { continue }
+                let v = c7[comp]
+                if v <= 0 { continue }
+                let y0 = ch_y(base, top, acc.to_f32(), maxv)
+                let y1 = ch_y(base, top, (acc + v).to_f32(), maxv)
+                c.line(click_pt(x - half, y0), click_pt(x - half, y1), ui.canvas.StrokeStyle { width: half * 2.0, ink: tax_comp_color(look, comp) })
+                acc += v
+            }
         }
     }
     // effective-rate line on its own scale (0 .. max effective rate)
     let rate_ink = accent_hover(look)
     let rst = ui.canvas.StrokeStyle { width: 1.8, ink: rate_ink, caps: ui.CAP_ROUND }
     let rmx = if highest > 0.0 { highest } else { 0.01 }
+    if k >= 2u64 {
+        for j in 0..(k - 1u64) {
+            let x0 = ch_x(left, right, j, k)
+            let x1 = ch_x(left, right, j + 1u64, k)
+            smooth_seg(mut c, x0, ch_y(base, top, eff_rate_at(s, idxs[j]), rmx.to_f32()), x1, ch_y(base, top, eff_rate_at(s, idxs[j + 1u64]), rmx.to_f32()), rst)
+        }
+    }
+    // marginal-rate step line (scaled to its own top), dashed look via thin stroke
+    let mgr_ink = warn_color(look).with_alpha(0.8)
+    let mst = ui.canvas.StrokeStyle { width: 1.2, ink: mgr_ink, caps: ui.CAP_ROUND }
+    let mt = if marg_top > 0.0 { marg_top.to_f32() } else { 1.0 }
     for j in 0..(k - 1u64) {
         let x0 = ch_x(left, right, j, k)
         let x1 = ch_x(left, right, j + 1u64, k)
-        let y0 = ch_y(base, top, rows[idxs[j]].taxes.effective_rate.to_f32(), rmx.to_f32())
-        let y1 = ch_y(base, top, rows[idxs[j + 1u64]].taxes.effective_rate.to_f32(), rmx.to_f32())
-        smooth_seg(mut c, x0, y0, x1, y1, rst)
+        let y0 = ch_y(base, top, marg_rate_at(s, idxs[j]), mt)
+        let y1 = ch_y(base, top, marg_rate_at(s, idxs[j + 1u64]), mt)
+        c.line(click_pt(x0, y0), click_pt(x1, y0), mst)
+        c.line(click_pt(x1, y0), click_pt(x1, y1), mst)
     }
     if s.hover_chart == CHART_TAX && s.hover_row < n {
         let hr = s.hover_row
         let x = if n <= 1u64 { (left + right) * 0.5 } else { left + (right - left) * hr.to_f32() / (n - 1u64).to_f32() }
         draw_crosshair(mut c, look, x, top, base)
-        draw_marker(mut c, x, ch_y(base, top, rows[hr].taxes.effective_rate.to_f32(), rmx.to_f32()), rate_ink)
+        draw_marker(mut c, x, ch_y(base, top, eff_rate_at(s, hr), rmx.to_f32()), rate_ink)
     }
+}
+
+fn eff_rate_at(s: State, i: u64) -> f32 {
+    if s.has_chart && s.chart.effective_rate.values.len() > i { return s.chart.effective_rate.values[i].to_f32() }
+    if i < s.projection.rows.len() { return s.projection.rows[i].taxes.effective_rate.to_f32() }
+    0.0
+}
+
+fn marg_rate_at(s: State, i: u64) -> f32 {
+    if s.has_chart && s.chart.marginal_rate.values.len() > i { return s.chart.marginal_rate.values[i].to_f32() }
+    if i < s.projection.rows.len() { return s.projection.rows[i].taxes.marginal_rate.to_f32() }
+    0.0
 }
 
 // ---- 4. Monte Carlo fan: gradient P10-P90 and P25-P75 bands, median glow + mean -------------
@@ -462,20 +530,47 @@ pub fn portfolio_caption(s: State) -> str {
     let rows = s.projection.rows
     let n = rows.len()
     if n == 0u64 { return "".clone() }
+    let real = s.real_mode && s.has_chart
+    let cd = s.chart
+    let use_chart = s.has_chart && cd.net_worth_total.values.len() == n
     if s.hover_chart == CHART_PORTFOLIO && s.hover_row < n {
-        let r = rows[s.hover_row]
-        let line = "${r.year} · age ${r.age} · total ${planner.core.format_compact(r.total_balance_cents, sym)}".clone()
-        let line = line
-        let na = s.plan.accounts.len()
-        let shown: u64 = if na < 3u64 { na } else { 3u64 }
-        for a in 0..shown {
-            if (s.series_hidden & (1u64 << a)) != 0u64 { continue }
-            line.push(" · ${s.plan.accounts[a].name} ${planner.core.format_compact(acct_balance(r, a), sym)}")
+        let i = s.hover_row
+        let r = rows[i]
+        let basis = if real { "today's dollars" } else { "total" }
+        let total: i64 = if real {
+            ser_at(cd.net_worth_real, i).to_i64()
+        } else if use_chart { ser_at(cd.net_worth_total, i).to_i64() } else { r.total_balance_cents }
+        let line = "${r.year} · age ${r.age} · ${basis} ${planner.core.format_compact(total, sym)}".clone()
+        if !real {
+            if use_chart {
+                let accts = cd.net_worth_by_account
+                let shown: u64 = if accts.len() < 6u64 { accts.len() } else { 6u64 }
+                for a in 0..shown {
+                    if (s.series_hidden & (1u64 << a)) != 0u64 { continue }
+                    line.push(" · ${accts[a].label} ${planner.core.format_compact(ser_at(accts[a], i).to_i64(), sym)}")
+                }
+            } else {
+                let na = s.plan.accounts.len()
+                let shown: u64 = if na < 3u64 { na } else { 3u64 }
+                for a in 0..shown {
+                    if (s.series_hidden & (1u64 << a)) != 0u64 { continue }
+                    line.push(" · ${s.plan.accounts[a].name} ${planner.core.format_compact(acct_balance(r, a), sym)}")
+                }
+            }
         }
         return line
     }
-    let peak = row_peak_balance(rows)
-    "Peak ${planner.core.format_compact(peak, sym)} · ${rows[0u64].year}–${rows[n - 1u64].year} · age ${rows[0u64].age}–${rows[n - 1u64].age}"
+    let peak: i64 = if real {
+        let p: f32 = 1.0
+        for v in cd.net_worth_real.values { if v.to_f32() > p { p = v.to_f32() } }
+        p.to_i64()
+    } else if use_chart {
+        let p: f32 = 1.0
+        for v in cd.net_worth_total.values { if v.to_f32() > p { p = v.to_f32() } }
+        p.to_i64()
+    } else { row_peak_balance(rows) }
+    let basis = if real { "Real (today's dollars)" } else { "Peak" }
+    "${basis} ${planner.core.format_compact(peak, sym)} · ${rows[0u64].year}–${rows[n - 1u64].year} · age ${rows[0u64].age}–${rows[n - 1u64].age}"
 }
 
 pub fn cashflow_caption(s: State) -> str {
@@ -577,4 +672,108 @@ fn axis_ticks(mut v: ui.View<Msg>, look: Look, hi_label: str) {
         v.space()
         v.label_styled(hi_label, tick_st)
     }
+}
+
+
+// ---- 5. taxable income vs bracket tops (bracket overlay from ChartData) ------------------------
+
+fn bracket_max(s: State) -> f32 {
+    let cd = s.chart
+    let n = s.projection.rows.len()
+    let top: f32 = 1.0
+    for i in 0..n {
+        let v = ser_at(cd.ordinary_taxable_income, i)
+        if v > top { top = v }
+    }
+    for b in cd.bracket_tops {
+        for v in b.values { if v.to_f32() > top { top = v.to_f32() } }
+    }
+    top
+}
+
+fn paint_bracket_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Look) {
+    let left = CH_LEFT
+    let right = w - CH_RIGHT_PAD
+    let top = 10.0
+    let base = h - 10.0
+    let cd = s.chart
+    let n = s.projection.rows.len()
+    if n == 0u64 || !s.has_chart || cd.ordinary_taxable_income.values.len() != n { return }
+    let maxv = bracket_max(s)
+    let idxs = sample_n(n, 26)
+    let k = idxs.len()
+    let g = grid_stroke(look)
+    c.line(click_pt(left, base), click_pt(right, base), g)
+    c.line(click_pt(left, top), click_pt(right, top), g)
+    if k == 0u64 { return }
+    let acc = accent_color(look)
+    let hi = accent_hover(look)
+    // bracket-top threshold lines (straight: they are thresholds, not data to smooth)
+    let tops = cd.bracket_tops
+    let bshown: u64 = if tops.len() < 7u64 { tops.len() } else { 7u64 }
+    for bi in 0..bshown {
+        if (s.series_hidden & (1u64 << (16u64 + bi))) != 0u64 { continue }
+        let ser = tops[bi]
+        let ink = series_color(look, bi + 1u64).with_alpha(0.85)
+        let st = ui.canvas.StrokeStyle { width: 1.2, ink }
+        for j in 0..(k - 1u64) {
+            let x0 = ch_x(left, right, j, k)
+            let x1 = ch_x(left, right, j + 1u64, k)
+            if ser.values.len() > idxs[j] && ser.values.len() > idxs[j + 1u64] {
+                c.line(click_pt(x0, ch_y(base, top, ser.values[idxs[j]].to_f32(), maxv)), click_pt(x1, ch_y(base, top, ser.values[idxs[j + 1u64]].to_f32(), maxv)), st)
+            }
+        }
+    }
+    // ordinary taxable income: gradient area + line
+    let grad_top = acc.with_alpha(0.36)
+    let grad_bot = acc.with_alpha(0.02)
+    if k >= 2u64 {
+        for j in 0..(k - 1u64) {
+            let x0 = ch_x(left, right, j, k)
+            let x1 = ch_x(left, right, j + 1u64, k)
+            let y0 = ch_y(base, top, ser_at(cd.ordinary_taxable_income, idxs[j]), maxv)
+            let y1 = ch_y(base, top, ser_at(cd.ordinary_taxable_income, idxs[j + 1u64]), maxv)
+            c.tri(click_pt(x0, y0), click_pt(x1, y1), click_pt(x1, base), grad_top, grad_top, grad_bot, 0u32)
+            c.tri(click_pt(x0, y0), click_pt(x1, base), click_pt(x0, base), grad_top, grad_bot, grad_bot, 0u32)
+        }
+        let core = ui.canvas.StrokeStyle { width: 2.0, ink: hi, caps: ui.CAP_ROUND }
+        for j in 0..(k - 1u64) {
+            let x0 = ch_x(left, right, j, k)
+            let x1 = ch_x(left, right, j + 1u64, k)
+            smooth_seg(mut c, x0, ch_y(base, top, ser_at(cd.ordinary_taxable_income, idxs[j]), maxv), x1, ch_y(base, top, ser_at(cd.ordinary_taxable_income, idxs[j + 1u64]), maxv), core)
+        }
+    }
+    if s.hover_chart == CHART_BRACKET && s.hover_row < n {
+        let hr = s.hover_row
+        let x = if n <= 1u64 { (left + right) * 0.5 } else { left + (right - left) * hr.to_f32() / (n - 1u64).to_f32() }
+        draw_crosshair(mut c, look, x, top, base)
+        draw_marker(mut c, x, ch_y(base, top, ser_at(cd.ordinary_taxable_income, hr), maxv), hi)
+    }
+}
+
+pub fn bracket_caption(s: State) -> str {
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let cd = s.chart
+    let n = s.projection.rows.len()
+    if n == 0u64 || !s.has_chart { return "".clone() }
+    let sub_label = if s.plan.country is .Ca { " · provincial/territorial brackets not drawn (federal ladder only)" } else { " · ordinary federal brackets by filing status" }
+    if s.hover_chart == CHART_BRACKET && s.hover_row < n {
+        let i = s.hover_row
+        let r = s.projection.rows[i]
+        let ti = ser_at(cd.ordinary_taxable_income, i)
+        let allow = ser_at(cd.deduction_allowance, i)
+        let marg = if cd.marginal_rate.values.len() > i { cd.marginal_rate.values[i] } else { r.taxes.marginal_rate }
+        // the first bracket top above the taxable income is the next threshold
+        let next_top: f64 = 0.0
+        for b in cd.bracket_tops {
+            if b.values.len() > i {
+                let v = b.values[i]
+                if v.to_f32() >= ti { next_top = v; break }
+            }
+        }
+        let next_txt = if next_top > 0.0 { " · next bracket top ${planner.core.format_compact(next_top.to_i64(), sym)}" } else { "" }
+        return "${r.year} · age ${r.age} · ordinary taxable ${planner.core.format_compact(ti.to_i64(), sym)} · deduction allowance ${planner.core.format_compact(allow.to_i64(), sym)} · marginal rate ${planner.core.format_rate(marg, 1)}%${next_txt}"
+    }
+    let peak = bracket_max(s).to_i64()
+    "Ordinary taxable income vs bracket tops · up to ${planner.core.format_compact(peak, sym)}${sub_label}"
 }

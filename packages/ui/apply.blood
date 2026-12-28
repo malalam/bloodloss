@@ -122,6 +122,7 @@ pub fn apply(mut s: State, move msg: Msg) {
         .Hover(chart, row) => { s.hover_chart = chart; s.hover_row = row }
         .HoverLeave(chart) => { if s.hover_chart == chart { s.hover_chart = 0u64; s.hover_row = 0u64 } }
         .ToggleSeries(bit) => s.series_hidden = s.series_hidden ^ (1u64 << bit)
+        .ToggleReal => s.real_mode = !s.real_mode
         .AppearanceToggle => { s.appearance_open = !s.appearance_open; s.more_open = false }
         .AppearanceClose => s.appearance_open = false
         .MoreToggle => { s.more_open = !s.more_open; s.appearance_open = false }

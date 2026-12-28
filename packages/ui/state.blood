@@ -33,9 +33,15 @@ pub struct State {
     /// nearest row index under the pointer.
     pub hover_chart: u64 = 0,
     pub hover_row: u64 = 0,
-    /// Series legend toggles: bits 0..2 hide portfolio account lines; bits 8..14 hide tax
-    /// components (federal, cap gains, NIIT, state/prov, payroll, penalties, OAS clawback).
+    /// Series legend toggles: bits 0..7 hide portfolio account lines (index into
+    /// ChartData.net_worth_by_account); bits 8..14 hide tax components (index into
+    /// ChartData.tax_components); bits 16..23 hide bracket-top overlay lines.
     pub series_hidden: u64 = 0
+    /// Chart-ready series from planner.engine.chart_data for the single-run projection on screen.
+    pub chart: planner.core.ChartData = planner.core.ChartData {},
+    pub has_chart: bool = false,
+    /// Portfolio chart in today's dollars (ChartData.net_worth_real) instead of nominal.
+    pub real_mode: bool = false
     /// Open form sections (bit `i` = section `i` expanded).
     pub open_sections: u64 = 0x1FFu64
     /// Key of the open dropdown select, "" when none.
@@ -119,6 +125,8 @@ pub enum Msg {
     HoverLeave(u64),
     /// Toggle a chart legend series (bit `bit` of State.series_hidden).
     ToggleSeries(u64),
+    /// Portfolio chart: switch between nominal and real (today's dollars).
+    ToggleReal,
     /// Pick the theme directly from the Appearance menu (true = dark).
     ThemeChoice(bool),
     /// Open/close the top-bar popovers.
@@ -200,6 +208,8 @@ pub fn recompute(mut s: State) {
     s.issues = planner.core.validate(s.plan)
     s.drill = .None
     s.settlements = []
+    s.chart = planner.core.ChartData {}
+    s.has_chart = false
     match planner.engine.unsupported_reason(s.plan) {
         .Some(why) => {
             s.blocked = why
@@ -219,6 +229,10 @@ pub fn recompute(mut s: State) {
                     s.projection = d.projection
                     s.settlements = d.settlements
                     s.metrics = planner.engine.analyze(eff, s.projection)
+                    if s.has_projection {
+                        s.chart = planner.engine.chart_data(eff, s.projection)
+                        s.has_chart = true
+                    }
                 }
                 .StochasticReturns => {
                     s.mc = .None
@@ -228,6 +242,10 @@ pub fn recompute(mut s: State) {
                     s.projection = d.projection
                     s.settlements = d.settlements
                     s.metrics = planner.engine.analyze(eff, s.projection)
+                    if s.has_projection {
+                        s.chart = planner.engine.chart_data(eff, s.projection)
+                        s.has_chart = true
+                    }
                 }
                 .MonteCarloStochastic => {
                     s.projection = planner.core.Projection {}
@@ -265,6 +283,12 @@ pub fn drill_to(mut s: State, trial: u32) {
     s.settlements = d.settlements
     s.metrics = planner.engine.analyze(eff, s.projection)
     s.has_projection = s.projection.rows.len() > 0
+    s.chart = planner.core.ChartData {}
+    s.has_chart = false
+    if s.has_projection {
+        s.chart = planner.engine.chart_data(eff, s.projection)
+        s.has_chart = true
+    }
     s.drill = .Some(trial)
 }
 
@@ -275,6 +299,8 @@ pub fn drill_back(mut s: State) {
     s.projection = planner.core.Projection {}
     s.metrics = planner.core.Metrics {}
     s.settlements = []
+    s.chart = planner.core.ChartData {}
+    s.has_chart = false
     match s.mc {
         .Some(mc) => s.has_projection = mc.years.len() > 0
         .None => s.has_projection = false

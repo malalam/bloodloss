@@ -33,6 +33,7 @@ pub fn draw_results_tab(s: State, mut v: ui.View<Msg>, look: Look, tk: ui.tokens
             draw_portfolio_chart(s, mut v, look, w)
             draw_cashflow_chart(s, mut v, look, w)
             draw_taxes_chart(s, mut v, look, w)
+            draw_bracket_chart(s, mut v, look, w)
             draw_year_table(s, mut v, look)
         }
     }
@@ -102,6 +103,7 @@ fn draw_drill_view(s: State, trial: u32, mut v: ui.View<Msg>, look: Look, tk: ui
     draw_portfolio_chart(s, mut v, look, w)
     draw_cashflow_chart(s, mut v, look, w)
     draw_taxes_chart(s, mut v, look, w)
+    draw_bracket_chart(s, mut v, look, w)
     draw_year_table(s, mut v, look)
 }
 
@@ -177,23 +179,41 @@ fn draw_portfolio_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
     let rows = s.projection.rows
     let n = rows.len()
     if n == 0u64 { return }
-    let peak = row_peak_balance(rows)
+    let peak: i64 = if s.has_chart {
+        let p: f32 = 1.0
+        if s.real_mode {
+            for v in s.chart.net_worth_real.values { if v.to_f32() > p { p = v.to_f32() } }
+        } else {
+            for v in s.chart.net_worth_total.values { if v.to_f32() > p { p = v.to_f32() } }
+        }
+        p.to_i64()
+    } else { row_peak_balance(rows) }
     let caption = portfolio_caption(s)
     let st = st_card(mut v, look)
     v.col("chart_worth", ui.Box { style: st, gap: 6.0 }) { mut v =>
         v.label_styled("Portfolio balance over time", st_h2(mut v, look))
-        v.row("legend", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            let na = s.plan.accounts.len()
-            let shown: u64 = if na < 3u64 { na } else { 3u64 }
-            for a in 0..shown {
-                v.row_ix(a, ui.Box { h: .Hug, w: .Hug, align: .Center }) { mut v =>
-                    let on = (s.series_hidden & (1u64 << a)) == 0u64
-                    legend_chip(mut v, "chip", s.plan.accounts[a].name, series_color(look, a + 1u64), on, look, Msg.ToggleSeries(a))
+        v.row("legend", ui.Box { h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            if s.has_chart && s.chart.net_worth_by_account.len() > 0u64 {
+                let accts = s.chart.net_worth_by_account
+                let shown: u64 = if accts.len() < 6u64 { accts.len() } else { 6u64 }
+                for a in 0..shown {
+                    v.row_ix(a, ui.Box { h: .Hug, w: .Hug, align: .Center }) { mut v =>
+                        let on = (s.series_hidden & (1u64 << a)) == 0u64
+                        legend_chip(mut v, "chip", accts[a].label, series_color(look, a + 1u64), on, look, Msg.ToggleSeries(a))
+                    }
+                }
+            } else {
+                let na = s.plan.accounts.len()
+                let shown: u64 = if na < 3u64 { na } else { 3u64 }
+                for a in 0..shown {
+                    v.row_ix(a, ui.Box { h: .Hug, w: .Hug, align: .Center }) { mut v =>
+                        let on = (s.series_hidden & (1u64 << a)) == 0u64
+                        legend_chip(mut v, "chip", s.plan.accounts[a].name, series_color(look, a + 1u64), on, look, Msg.ToggleSeries(a))
+                    }
                 }
             }
-            v.row("tot", ui.Box { h: .Hug, w: .Hug, gap: 5.0, align: .Center }) { mut v =>
-                v.rect("dot", ui.Box { style: st_dot(mut v, accent_color(look)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
-                v.label_styled("Total", st_muted(mut v, look))
+            v.row("real", ui.Box { h: .Hug, w: .Hug, align: .Center }) { mut v =>
+                legend_chip(mut v, "chip", "Real (today's $)", accent_color(look), s.real_mode, look, Msg.ToggleReal)
             }
         }
         v.canvas("c", ui.Size { w: w, h: 196.0 }) { mut c, _ =>
@@ -263,19 +283,28 @@ fn draw_taxes_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
             for c in 0..4u64 {
                 v.row_ix(c, ui.Box { h: .Hug, w: .Hug, align: .Center }) { mut v =>
                     let on = (s.series_hidden & (1u64 << (8u64 + c))) == 0u64
-                    legend_chip(mut v, "chip", TAX_COMP_LABELS[c], tax_comp_color(look, c), on, look, Msg.ToggleSeries(8u64 + c))
+                    let label = if s.has_chart && s.chart.tax_components.len() > c { s.chart.tax_components[c].label.clone() } else { TAX_COMP_LABELS[c].clone() }
+                    let ink = if s.has_chart && s.chart.tax_components.len() > c { tax_series_ink(look, c, s.chart.tax_components[c].id) } else { tax_comp_color(look, c) }
+                    legend_chip(mut v, "chip", label, ink, on, look, Msg.ToggleSeries(8u64 + c))
                 }
             }
             v.row("lrate", ui.Box { h: .Hug, w: .Hug, gap: 5.0, align: .Center }) { mut v =>
                 v.rect("dot", ui.Box { style: st_dot(mut v, accent_hover(look)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
                 v.label_styled("Effective rate", st_muted(mut v, look))
             }
+            v.row("lmarg", ui.Box { h: .Hug, w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                v.rect("dot", ui.Box { style: st_dot(mut v, warn_color(look).with_alpha(0.8)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                v.label_styled("Marginal rate (step)", st_muted(mut v, look))
+            }
         }
         v.row("legend2", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
-            for c in 4..7u64 {
+            let ncomp: u64 = if s.has_chart && s.chart.tax_components.len() > 4u64 { s.chart.tax_components.len() } else { 7u64 }
+            for c in 4..ncomp {
                 v.row_ix(c, ui.Box { h: .Hug, w: .Hug, align: .Center }) { mut v =>
                     let on = (s.series_hidden & (1u64 << (8u64 + c))) == 0u64
-                    legend_chip(mut v, "chip", TAX_COMP_LABELS[c], tax_comp_color(look, c), on, look, Msg.ToggleSeries(8u64 + c))
+                    let label = if s.has_chart && s.chart.tax_components.len() > c { s.chart.tax_components[c].label.clone() } else if c < 7u64 { TAX_COMP_LABELS[c].clone() } else { "".clone() }
+                    let ink = if s.has_chart && s.chart.tax_components.len() > c { tax_series_ink(look, c, s.chart.tax_components[c].id) } else if c < 7u64 { tax_comp_color(look, c) } else { accent_color(look) }
+                    legend_chip(mut v, "chip", label, ink, on, look, Msg.ToggleSeries(8u64 + c))
                 }
             }
         }
@@ -328,6 +357,40 @@ fn plot_y(base: f32, top: f32, v: i64, maxv: i64) -> f32 {
     let r = v.to_f32() / maxv.to_f32()
     let clamped = if r < 0.0 { 0.0 } else if r > 1.0 { 1.0 } else { r }
     base - (base - top) * clamped
+}
+
+/// 5. Taxable income vs bracket tops (ChartData bracket overlay lines).
+fn draw_bracket_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
+    if !s.has_chart { return }
+    let cd = s.chart
+    if cd.ordinary_taxable_income.values.len() == 0u64 { return }
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let peak = bracket_max(s).to_i64()
+    let caption = bracket_caption(s)
+    let st = st_card(mut v, look)
+    v.col("chart_bracket", ui.Box { style: st, gap: 6.0 }) { mut v =>
+        v.label_styled("Taxable income vs bracket tops", st_h2(mut v, look))
+        v.row("legend", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+            v.row("ltax", ui.Box { h: .Hug, w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                v.rect("dot", ui.Box { style: st_dot(mut v, accent_hover(look)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                v.label_styled("Ordinary taxable income", st_muted(mut v, look))
+            }
+            let tops = cd.bracket_tops
+            let shown: u64 = if tops.len() < 7u64 { tops.len() } else { 7u64 }
+            for bi in 0..shown {
+                v.row_ix(bi, ui.Box { h: .Hug, w: .Hug, align: .Center }) { mut v =>
+                    let on = (s.series_hidden & (1u64 << (16u64 + bi))) == 0u64
+                    legend_chip(mut v, "chip", tops[bi].label, series_color(look, bi + 1u64), on, look, Msg.ToggleSeries(16u64 + bi))
+                }
+            }
+        }
+        v.canvas("c", ui.Size { w: w, h: 150.0 }) { mut c, _ =>
+            paint_bracket_core(s, mut c, w, 150.0, look)
+        }
+        chart_hover(mut v, CHART_BRACKET, s.projection.rows.len(), w)
+        axis_ticks(mut v, look, planner.core.format_compact(peak, sym))
+        v.label_styled(caption, if s.hover_chart == CHART_BRACKET { st_body(mut v, look) } else { st_muted(mut v, look) })
+    }
 }
 
 // ---- year-by-year table ---------------------------------------------------------------------

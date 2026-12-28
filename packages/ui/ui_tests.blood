@@ -1387,3 +1387,51 @@ test "Monte Carlo fan: gradient bands render, hover caption, legend present" {
     apply(mut s, .HoverLeave(CHART_MC))
     assert s.hover_chart == 0u64
 }
+
+test "ChartData wiring: bracket overlay chart, real mode, chart-driven legends (FR-132)" {
+    let s = demo_state()
+    assert s.has_chart
+    assert s.chart.net_worth_by_account.len() >= 4u64
+    assert s.chart.bracket_tops.len() >= 4u64
+    assert s.chart.ordinary_taxable_income.values.len() == s.projection.rows.len()
+    s.tab = .Results
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(32768, 1200.0, 3400.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let res = ui.key("root").child("main").child("body").child("results")
+    // bracket overlay chart renders with its legend chips
+    assert scene.rect_of(res.child("chart_bracket")) is .Some(_)
+    assert scene.rect_of(res.child("chart_bracket").child("legend").index(0u64).child("chip")) is .Some(_)
+    // portfolio legend now lists ChartData accounts; the Real chip toggles today's dollars
+    assert scene.rect_of(res.child("chart_worth").child("legend").child("real").child("chip")) is .Some(_)
+    apply(mut s, .ToggleReal)
+    assert s.real_mode
+    assert !s.dirty
+    let txt = portfolio_caption(s)
+    assert txt.contains("today's dollars")
+    apply(mut s, .Hover(CHART_PORTFOLIO, 10u64))
+    assert portfolio_caption(s).contains("today's dollars")
+    apply(mut s, .ToggleReal)
+    assert !s.real_mode
+    apply(mut s, .HoverLeave(CHART_PORTFOLIO))
+    // hover on the bracket chart gives taxable income, allowance, marginal rate and next bracket top
+    apply(mut s, .Hover(CHART_BRACKET, 20u64))
+    let bt = bracket_caption(s)
+    assert bt.contains("ordinary taxable")
+    assert bt.contains("marginal rate")
+    assert bt.contains("next bracket top")
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    // bracket chip toggles bit 16
+    let chip = res.child("chart_bracket").child("legend").index(0u64).child("chip")
+    scene.input_with(mut s, .Activate { id: chip }, draw, web_on)
+    assert (s.series_hidden & (1u64 << 16u64)) != 0u64
+    // taxes legend uses ChartData component labels and shows the marginal-rate legend entry
+    assert scene.rect_of(res.child("chart_tax").child("legend1").child("lmarg")) is .Some(_)
+    // a new plan recomputes the chart data (different account name shows in hover caption)
+    apply(mut s, .Set("account.0.name".clone(), "Rainy day".clone()))
+    assert s.has_chart
+    apply(mut s, .Hover(CHART_PORTFOLIO, 3u64))
+    assert portfolio_caption(s).contains("Rainy day")
+    apply(mut s, .HoverLeave(CHART_PORTFOLIO))
+}
