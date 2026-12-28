@@ -173,99 +173,118 @@ fn metric_card(mut v: ui.View<Msg>, key: str, title: str, value: str, sub: str, 
 // ---- charts ----------------------------------------------------------------------------------
 
 fn draw_portfolio_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
-    let t = theme_of(look)
     let sym = planner.core.currency_symbol(s.plan.country)
     let rows = s.projection.rows
     let n = rows.len()
-    let peak: i64 = 0
-    for r in rows { if r.total_balance_cents > peak { peak = r.total_balance_cents } }
-    let first_year = rows[0u64].year
-    let last_year = rows[n - 1u64].year
-    let caption = "Peak ${planner.core.format_compact(peak, sym)} · ${first_year}–${last_year} · age ${rows[0u64].age}–${rows[n - 1u64].age}"
+    if n == 0u64 { return }
+    let peak = row_peak_balance(rows)
+    let caption = portfolio_caption(s)
     let st = st_card(mut v, look)
     v.col("chart_worth", ui.Box { style: st, gap: 6.0 }) { mut v =>
         v.label_styled("Portfolio balance over time", st_h2(mut v, look))
-        v.row("legend", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+        v.row("legend", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             let na = s.plan.accounts.len()
             let shown: u64 = if na < 3u64 { na } else { 3u64 }
             for a in 0..shown {
-                v.row_ix(a, ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
-                    v.rect("dot", ui.Box { style: st_dot(mut v, series_color(look, a + 1u64)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
-                    v.label_styled(s.plan.accounts[a].name, st_muted(mut v, look))
+                v.row_ix(a, ui.Box { h: .Hug, w: .Hug, align: .Center }) { mut v =>
+                    let on = (s.series_hidden & (1u64 << a)) == 0u64
+                    legend_chip(mut v, "chip", s.plan.accounts[a].name, series_color(look, a + 1u64), on, look, Msg.ToggleSeries(a))
                 }
             }
-            v.row("tot", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
-                v.rect("dot", ui.Box { style: st_dot(mut v, t.accent), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+            v.row("tot", ui.Box { h: .Hug, w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                v.rect("dot", ui.Box { style: st_dot(mut v, accent_color(look)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
                 v.label_styled("Total", st_muted(mut v, look))
             }
         }
-        v.canvas("c", ui.Size { w: w, h: 190.0 }) { mut c, _ =>
-            paint_portfolio(mut c, rows, w, 190.0, look)
+        v.canvas("c", ui.Size { w: w, h: 196.0 }) { mut c, _ =>
+            paint_portfolio_core(s, mut c, w, 196.0, look)
         }
-        v.label_styled(caption, st_muted(mut v, look))
+        chart_hover(mut v, CHART_PORTFOLIO, n, w)
+        axis_ticks(mut v, look, planner.core.format_compact(peak, sym))
+        v.label_styled(caption, if s.hover_chart == CHART_PORTFOLIO { st_body(mut v, look) } else { st_muted(mut v, look) })
     }
 }
 
 fn draw_cashflow_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let rows = s.projection.rows
+    let n = rows.len()
+    if n == 0u64 { return }
     let inc = info_color(look)
     let exp = series_color(look, 2u64)
-    let peak: i64 = 0
+    let peak: i64 = 1
     for r in rows {
         if r.income_cents > peak { peak = r.income_cents }
         if r.expenses_cents > peak { peak = r.expenses_cents }
     }
-    let cpp_life: i64 = 0
-    let oas_life: i64 = 0
-    for r in rows { cpp_life += r.cpp_cents; oas_life += r.oas_cents }
-    let med_life: i64 = 0
-    for r in rows { med_life += r.medicare_premium_cents }
-    let med_note = if med_life > 0 { " · Medicare premiums ${planner.core.format_compact(med_life, sym)} over the plan (part of expenses)".clone() } else { "".clone() }
-    let caption = if cpp_life + oas_life > 0 {
-        "Peak ${planner.core.format_compact(peak, sym)} per year · CPP ${planner.core.format_compact(cpp_life, sym)} and OAS ${planner.core.format_compact(oas_life, sym)} over the plan (part of income, nominal)${med_note}".clone()
-    } else {
-        "Peak ${planner.core.format_compact(peak, sym)} per year · income vs expenses (nominal)${med_note}".clone()
-    }
-    let inc_label = if cpp_life + oas_life > 0 { "Income (incl. CPP ${planner.core.format_compact(cpp_life, sym)} · OAS ${planner.core.format_compact(oas_life, sym)})".clone() } else { "Income".clone() }
+    let caption = cashflow_caption(s)
     let st = st_card(mut v, look)
     v.col("chart_flow", ui.Box { style: st, gap: 6.0 }) { mut v =>
         v.label_styled("Income vs spending by year", st_h2(mut v, look))
         v.row("legend", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
-            v.row("li", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+            v.row("li", ui.Box { h: .Hug, w: .Hug, gap: 5.0, align: .Center }) { mut v =>
                 v.rect("dot", ui.Box { style: st_dot(mut v, inc), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
-                v.label_styled(inc_label, st_muted(mut v, look))
+                v.label_styled("Income", st_muted(mut v, look))
             }
-            v.row("le", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+            v.row("le", ui.Box { h: .Hug, w: .Hug, gap: 5.0, align: .Center }) { mut v =>
                 v.rect("dot", ui.Box { style: st_dot(mut v, exp), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
                 v.label_styled("Spending", st_muted(mut v, look))
             }
+            v.row("ln", ui.Box { h: .Hug, w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                v.rect("dot", ui.Box { style: st_dot(mut v, ok_color(look).with_alpha(0.6)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                v.label_styled("Net savings band (green) / shortfall band (red)", st_muted(mut v, look))
+            }
         }
-        v.canvas("c", ui.Size { w: w, h: 170.0 }) { mut c, _ =>
-            paint_cashflow(mut c, rows, w, 170.0, look)
+        v.canvas("c", ui.Size { w: w, h: 176.0 }) { mut c, _ =>
+            paint_cashflow_core(s, mut c, w, 176.0, look)
         }
-        v.label_styled(caption, st_muted(mut v, look))
+        chart_hover(mut v, CHART_FLOW, n, w)
+        axis_ticks(mut v, look, planner.core.format_compact(peak, sym))
+        v.label_styled(caption, if s.hover_chart == CHART_FLOW { st_body(mut v, look) } else { st_muted(mut v, look) })
     }
 }
 
 fn draw_taxes_chart(s: State, mut v: ui.View<Msg>, look: Look, w: f32) {
     let sym = planner.core.currency_symbol(s.plan.country)
     let rows = s.projection.rows
-    let peak: i64 = 0
-    for r in rows { if r.taxes.total_tax_cents > peak { peak = r.taxes.total_tax_cents } }
-    let aca_life: i64 = 0
-    let claw_life: i64 = 0
-    for r in rows { aca_life += r.taxes.aca_credit_cents; claw_life += r.taxes.oas_clawback_cents }
-    let aca_note = if aca_life > 0 { " · ACA credits ${planner.core.format_compact(aca_life, sym)} reduce net tax".clone() } else { "".clone() }
-    let claw_note = if claw_life > 0 { " · OAS clawback (recovery tax) ${planner.core.format_compact(claw_life, sym)}".clone() } else { "".clone() }
-    let caption = "Peak ${planner.core.format_compact(peak, sym)} · total tax per year (nominal)${aca_note}${claw_note}"
+    let n = rows.len()
+    if n == 0u64 { return }
+    let peak: i64 = 1
+    let highest: f64 = 0.01
+    for r in rows {
+        if r.taxes.total_tax_cents > peak { peak = r.taxes.total_tax_cents }
+        if r.taxes.effective_rate > highest { highest = r.taxes.effective_rate }
+    }
+    let caption = taxes_caption(s)
     let st = st_card(mut v, look)
     v.col("chart_tax", ui.Box { style: st, gap: 6.0 }) { mut v =>
         v.label_styled("Taxes by year", st_h2(mut v, look))
-        v.canvas("c", ui.Size { w: w, h: 150.0 }) { mut c, _ =>
-            paint_taxes(mut c, rows, w, 150.0, look)
+        v.row("legend1", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+            for c in 0..4u64 {
+                v.row_ix(c, ui.Box { h: .Hug, w: .Hug, align: .Center }) { mut v =>
+                    let on = (s.series_hidden & (1u64 << (8u64 + c))) == 0u64
+                    legend_chip(mut v, "chip", TAX_COMP_LABELS[c], tax_comp_color(look, c), on, look, Msg.ToggleSeries(8u64 + c))
+                }
+            }
+            v.row("lrate", ui.Box { h: .Hug, w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                v.rect("dot", ui.Box { style: st_dot(mut v, accent_hover(look)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                v.label_styled("Effective rate", st_muted(mut v, look))
+            }
         }
-        v.label_styled(caption, st_muted(mut v, look))
+        v.row("legend2", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+            for c in 4..7u64 {
+                v.row_ix(c, ui.Box { h: .Hug, w: .Hug, align: .Center }) { mut v =>
+                    let on = (s.series_hidden & (1u64 << (8u64 + c))) == 0u64
+                    legend_chip(mut v, "chip", TAX_COMP_LABELS[c], tax_comp_color(look, c), on, look, Msg.ToggleSeries(8u64 + c))
+                }
+            }
+        }
+        v.canvas("c", ui.Size { w: w, h: 164.0 }) { mut c, _ =>
+            paint_taxes_core(s, mut c, w, 164.0, look)
+        }
+        chart_hover(mut v, CHART_TAX, n, w)
+        axis_ticks(mut v, look, "${planner.core.format_compact(peak, sym)} · rate ≤ ${planner.core.format_rate(highest, 1)}%")
+        v.label_styled(caption, if s.hover_chart == CHART_TAX { st_body(mut v, look) } else { st_muted(mut v, look) })
     }
 }
 
@@ -309,129 +328,6 @@ fn plot_y(base: f32, top: f32, v: i64, maxv: i64) -> f32 {
     let r = v.to_f32() / maxv.to_f32()
     let clamped = if r < 0.0 { 0.0 } else if r > 1.0 { 1.0 } else { r }
     base - (base - top) * clamped
-}
-
-fn paint_portfolio(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32, h: f32, look: Look) {
-    let t = theme_of(look)
-    let left = 6.0
-    let right = w - 6.0
-    let top = 10.0
-    let base = h - 8.0
-    let maxv: i64 = 1
-    for r in rows { if r.total_balance_cents > maxv { maxv = r.total_balance_cents } }
-    let idxs = sample_indices(rows.len())
-    let k = idxs.len()
-    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(look) }
-    c.line(ui.canvas.Pt.new(left, base), ui.canvas.Pt.new(right, base), grid)
-    c.line(ui.canvas.Pt.new(left, top), ui.canvas.Pt.new(right, top), grid)
-    if k == 0u64 { return }
-    // A single point: draw a dot-like bar.
-    if k == 1u64 {
-        let r0 = rows[idxs[0u64]]
-        let x = (left + right) * 0.5
-        let y = plot_y(base, top, r0.total_balance_cents, maxv)
-        c.line(ui.canvas.Pt.new(x, base), ui.canvas.Pt.new(x, y), ui.canvas.StrokeStyle { width: 3.0, ink: t.accent })
-        return
-    }
-    let area = t.accent.with_alpha(0.16)
-    // Area fill under the total line (2 triangles per segment).
-    for j in 0..(k - 1u64) {
-        let x0 = plot_x(left, right, j, k)
-        let x1 = plot_x(left, right, j + 1u64, k)
-        let y0 = plot_y(base, top, rows[idxs[j]].total_balance_cents, maxv)
-        let y1 = plot_y(base, top, rows[idxs[j + 1u64]].total_balance_cents, maxv)
-        c.tri_solid(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x1, base), area, 0u32)
-        c.tri_solid(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, base), ui.canvas.Pt.new(x0, base), area, 0u32)
-    }
-    // Per-account stack lines (up to 3 accounts).
-    let total_accts = rows[idxs[0u64]].accounts.len()
-    let shown: u64 = if total_accts < 3u64 { total_accts } else { 3u64 }
-    for a in 0..shown {
-        let ink = series_color(look, a + 1u64)
-        let sty = ui.canvas.StrokeStyle { width: 1.5, ink }
-        for j in 0..(k - 1u64) {
-            let x0 = plot_x(left, right, j, k)
-            let x1 = plot_x(left, right, j + 1u64, k)
-            let y0 = plot_y(base, top, stack_balance(rows[idxs[j]], a), maxv)
-            let y1 = plot_y(base, top, stack_balance(rows[idxs[j + 1u64]], a), maxv)
-            c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), sty)
-        }
-    }
-    // Total line on top.
-    let total_sty = ui.canvas.StrokeStyle { width: 2.0, ink: t.accent }
-    for j in 0..(k - 1u64) {
-        let x0 = plot_x(left, right, j, k)
-        let x1 = plot_x(left, right, j + 1u64, k)
-        let y0 = plot_y(base, top, rows[idxs[j]].total_balance_cents, maxv)
-        let y1 = plot_y(base, top, rows[idxs[j + 1u64]].total_balance_cents, maxv)
-        c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), total_sty)
-    }
-    // Retirement marker: first sampled point that is no longer accumulating.
-    let marker = warn_color(look).with_alpha(0.7)
-    let msty = ui.canvas.StrokeStyle { width: 1.0, ink: marker }
-    for j in 0..k {
-        if !(rows[idxs[j]].phase is .Accumulation) {
-            let x = plot_x(left, right, j, k)
-            c.line(ui.canvas.Pt.new(x, top), ui.canvas.Pt.new(x, base), msty)
-            break
-        }
-    }
-}
-
-fn paint_cashflow(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32, h: f32, look: Look) {
-    let t = theme_of(look)
-    let left = 6.0
-    let right = w - 6.0
-    let top = 8.0
-    let base = h - 8.0
-    let maxv: i64 = 1
-    for r in rows {
-        if r.income_cents > maxv { maxv = r.income_cents }
-        if r.expenses_cents > maxv { maxv = r.expenses_cents }
-    }
-    let idxs = sample_indices(rows.len())
-    let k = idxs.len()
-    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(look) }
-    c.line(ui.canvas.Pt.new(left, base), ui.canvas.Pt.new(right, base), grid)
-    if k == 0u64 { return }
-    let inc_sty = ui.canvas.StrokeStyle { width: 3.0, ink: info_color(look) }
-    let exp_sty = ui.canvas.StrokeStyle { width: 3.0, ink: series_color(look, 2u64) }
-    for j in 0..k {
-        let x = plot_x(left, right, j, k)
-        let r = rows[idxs[j]]
-        if r.income_cents > 0 {
-            let y = plot_y(base, top, r.income_cents, maxv)
-            c.line(ui.canvas.Pt.new(x - 1.5, base), ui.canvas.Pt.new(x - 1.5, y), inc_sty)
-        }
-        if r.expenses_cents > 0 {
-            let y = plot_y(base, top, r.expenses_cents, maxv)
-            c.line(ui.canvas.Pt.new(x + 1.5, base), ui.canvas.Pt.new(x + 1.5, y), exp_sty)
-        }
-    }
-}
-
-fn paint_taxes(mut c: ui.canvas.Ctx, rows: Vec<planner.core.YearRow>, w: f32, h: f32, look: Look) {
-    let t = theme_of(look)
-    let left = 6.0
-    let right = w - 6.0
-    let top = 8.0
-    let base = h - 8.0
-    let maxv: i64 = 1
-    for r in rows { if r.taxes.total_tax_cents > maxv { maxv = r.taxes.total_tax_cents } }
-    let idxs = sample_indices(rows.len())
-    let k = idxs.len()
-    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(look) }
-    c.line(ui.canvas.Pt.new(left, base), ui.canvas.Pt.new(right, base), grid)
-    if k == 0u64 { return }
-    let bar_sty = ui.canvas.StrokeStyle { width: 3.0, ink: series_color(look, 4u64) }
-    for j in 0..k {
-        let x = plot_x(left, right, j, k)
-        let v = rows[idxs[j]].taxes.total_tax_cents
-        if v > 0 {
-            let y = plot_y(base, top, v, maxv)
-            c.line(ui.canvas.Pt.new(x, base), ui.canvas.Pt.new(x, y), bar_sty)
-        }
-    }
 }
 
 // ---- year-by-year table ---------------------------------------------------------------------
@@ -727,77 +623,39 @@ pub fn draw_mc_cards(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg
 /// Fan chart: P10–P90 band filled, P10/P90 thin lines, P50 median line.
 fn draw_mc_fan(s: State, mc: planner.core.MultiSummary, mut v: ui.View<Msg>, look: Look, w: f32) {
     let yrs = mc.years
-    if yrs.len() == 0u64 { return }
+    let n = yrs.len()
+    if n == 0u64 { return }
     let sym = planner.core.currency_symbol(s.plan.country)
     let peak: i64 = 0
     for y in yrs { if y.p90_balance_cents > peak { peak = y.p90_balance_cents } }
-    let band = accent_color(look)
-    let med = accent_hover(look)
-    let caption = "Peak P90 ${planner.core.format_compact(peak, sym)} · P50 final ${planner.core.format_compact(mc.median_final_balance_cents, sym)} · ${mc.runs} runs, seed ${mc.seed} · ages ${mc.start_age}–${mc.end_age} · ${mc_region(mc)} · rules ${mc.rules_id}"
+    let caption = mc_fan_caption(s, mc)
     let st = st_card(mut v, look)
     v.col("mc_fan", ui.Box { style: st, gap: 6.0 }) { mut v =>
         v.label_styled("Portfolio balance — Monte Carlo bands", st_h2(mut v, look))
         v.row("legend", ui.Box { h: .Hug, gap: 12.0, align: .Center }) { mut v =>
-            v.row("lp", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
-                v.rect("dot", ui.Box { style: st_dot(mut v, band), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+            v.row("lp", ui.Box { h: .Hug, w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                v.rect("dot", ui.Box { style: st_dot(mut v, info_color(look).with_alpha(0.7)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
                 v.label_styled("P10–P90 band", st_muted(mut v, look))
             }
-            v.row("lm", ui.Box { h: .Hug, gap: 4.0, align: .Center }) { mut v =>
-                v.rect("dot", ui.Box { style: st_dot(mut v, med), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+            v.row("li", ui.Box { h: .Hug, w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                v.rect("dot", ui.Box { style: st_dot(mut v, accent_color(look).with_alpha(0.7)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                v.label_styled("P25–P75 band", st_muted(mut v, look))
+            }
+            v.row("lm", ui.Box { h: .Hug, w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                v.rect("dot", ui.Box { style: st_dot(mut v, accent_hover(look)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
                 v.label_styled("P50 median", st_muted(mut v, look))
             }
+            v.row("lmean", ui.Box { h: .Hug, w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                v.rect("dot", ui.Box { style: st_dot(mut v, series_color(look, 2u64)), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                v.label_styled("Mean", st_muted(mut v, look))
+            }
         }
-        v.canvas("c", ui.Size { w: w, h: 190.0 }) { mut c, _ =>
-            paint_mc_fan(mut c, mc, w, 190.0, look)
+        v.canvas("c", ui.Size { w: w, h: 196.0 }) { mut c, _ =>
+            paint_mc_fan_core(s, mc, mut c, w, 196.0, look)
         }
-        v.label_styled(caption, st_muted(mut v, look))
-    }
-}
-
-fn paint_mc_fan(mut c: ui.canvas.Ctx, mc: planner.core.MultiSummary, w: f32, h: f32, look: Look) {
-    let t = theme_of(look)
-    let left = 6.0
-    let right = w - 6.0
-    let top = 10.0
-    let base = h - 8.0
-    let yrs = mc.years
-    let maxv: i64 = 1
-    for y in yrs { if y.p90_balance_cents > maxv { maxv = y.p90_balance_cents } }
-    let idxs = sample_indices(yrs.len())
-    let k = idxs.len()
-    let grid = ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(look) }
-    c.line(ui.canvas.Pt.new(left, base), ui.canvas.Pt.new(right, base), grid)
-    c.line(ui.canvas.Pt.new(left, top), ui.canvas.Pt.new(right, top), grid)
-    if k == 0u64 { return }
-    let band = accent_color(look).with_alpha(if look.dark { 0.24 } else { 0.18 })
-    let edge = ui.canvas.StrokeStyle { width: 1.0, ink: accent_color(look).with_alpha(0.65) }
-    if k >= 2u64 {
-        for j in 0..(k - 1u64) {
-            let x0 = plot_x(left, right, j, k)
-            let x1 = plot_x(left, right, j + 1u64, k)
-            let hi0 = plot_y(base, top, yrs[idxs[j]].p90_balance_cents, maxv)
-            let hi1 = plot_y(base, top, yrs[idxs[j + 1u64]].p90_balance_cents, maxv)
-            let lo0 = plot_y(base, top, yrs[idxs[j]].p10_balance_cents, maxv)
-            let lo1 = plot_y(base, top, yrs[idxs[j + 1u64]].p10_balance_cents, maxv)
-            c.tri_solid(ui.canvas.Pt.new(x0, hi0), ui.canvas.Pt.new(x1, hi1), ui.canvas.Pt.new(x1, lo1), band, 0u32)
-            c.tri_solid(ui.canvas.Pt.new(x0, hi0), ui.canvas.Pt.new(x1, lo1), ui.canvas.Pt.new(x0, lo0), band, 0u32)
-            c.line(ui.canvas.Pt.new(x0, hi0), ui.canvas.Pt.new(x1, hi1), edge)
-            c.line(ui.canvas.Pt.new(x0, lo0), ui.canvas.Pt.new(x1, lo1), edge)
-        }
-    }
-    let med = ui.canvas.StrokeStyle { width: 2.0, ink: accent_hover(look) }
-    if k == 1u64 {
-        let x = (left + right) * 0.5
-        let y = plot_y(base, top, yrs[idxs[0u64]].p50_balance_cents, maxv)
-        c.line(ui.canvas.Pt.new(x, base), ui.canvas.Pt.new(x, y), med)
-        return
-    }
-    for j in 0..(k - 1u64) {
-        let x0 = plot_x(left, right, j, k)
-        let x1 = plot_x(left, right, j + 1u64, k)
-        let y0 = plot_y(base, top, yrs[idxs[j]].p50_balance_cents, maxv)
-        let y1 = plot_y(base, top, yrs[idxs[j + 1u64]].p50_balance_cents, maxv)
-        c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), med)
+        chart_hover(mut v, CHART_MC, n, w)
+        axis_ticks(mut v, look, planner.core.format_compact(peak, sym))
+        v.label_styled(caption, if s.hover_chart == CHART_MC { st_body(mut v, look) } else { st_muted(mut v, look) })
     }
 }
 

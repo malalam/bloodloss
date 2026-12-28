@@ -29,6 +29,13 @@ pub struct State {
     pub more_open: bool = false,
     /// Reset confirmation dialog (from the actions menu's "Reset plan…").
     pub confirm_reset: bool = false
+    /// Chart hover: which chart (1 portfolio, 2 cashflow, 3 taxes, 4 MC fan; 0 none) and the
+    /// nearest row index under the pointer.
+    pub hover_chart: u64 = 0,
+    pub hover_row: u64 = 0,
+    /// Series legend toggles: bits 0..2 hide portfolio account lines; bits 8..14 hide tax
+    /// components (federal, cap gains, NIIT, state/prov, payroll, penalties, OAS clawback).
+    pub series_hidden: u64 = 0
     /// Open form sections (bit `i` = section `i` expanded).
     pub open_sections: u64 = 0x1FFu64
     /// Key of the open dropdown select, "" when none.
@@ -107,6 +114,11 @@ pub enum Msg {
     SaveReport,
     /// Pick a palette: 0 Red (default), 1 Violet, 2 Blue, 3 Emerald, 4 Amber.
     Palette(u64),
+    /// Chart hover: pointer over chart `id` near row `row`; HoverLeave clears it.
+    Hover(u64, u64),
+    HoverLeave(u64),
+    /// Toggle a chart legend series (bit `bit` of State.series_hidden).
+    ToggleSeries(u64),
     /// Pick the theme directly from the Appearance menu (true = dark).
     ThemeChoice(bool),
     /// Open/close the top-bar popovers.

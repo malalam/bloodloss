@@ -1,0 +1,580 @@
+/// Upgraded data-viz for the Results tab (FR-132): gradient-filled areas and bars from
+/// per-vertex-colour triangles, smooth cubic Bézier curves, soft glow on the primary lines,
+/// hover crosshairs with a caption tooltip, legend chips that toggle series, subtle gridlines
+/// and compact axis ticks. Chart ids: 1 portfolio, 2 income/spending, 3 taxes, 4 Monte Carlo.
+/// Colours come from the active Look (palette accent + categorical series); budgets stay inside
+/// one canvas (<= 256 strokes, <= 128 triangles) by sampling at most ~31 points.
+namespace planner.ui
+
+pub const CHART_PORTFOLIO: u64 = 1
+pub const CHART_FLOW: u64 = 2
+pub const CHART_TAX: u64 = 3
+pub const CHART_MC: u64 = 4
+
+const CH_LEFT: f32 = 8.0
+const CH_RIGHT_PAD: f32 = 8.0
+
+/// Evenly spaced sample indices, at most `max_k` (both ends included when n > 1).
+fn sample_n(n: u64, max_k: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if n == 0u64 { return move out }
+    if n <= max_k {
+        for i in 0..n { out.push(i) }
+        return move out
+    }
+    let steps = max_k - 1u64
+    loop (i: u64 = 0u64) {
+        out.push((i * (n - 1u64)) / steps)
+        if i >= steps { break }
+        continue(i + 1u64)
+    }
+    move out
+}
+
+fn ch_x(left: f32, right: f32, j: u64, k: u64) -> f32 {
+    if k <= 1u64 { return (left + right) * 0.5 }
+    left + (right - left) * j.to_f32() / (k - 1u64).to_f32()
+}
+
+fn ch_y(base: f32, top: f32, v: f32, maxv: f32) -> f32 {
+    if !(maxv > 0.0) { return base }
+    let r = v / maxv
+    let c = if r < 0.0 { 0.0 } else if r > 1.0 { 1.0 } else { r }
+    base - (base - top) * c
+}
+
+/// One smooth segment p0 -> p1 with horizontal tangents (cubic Bézier).
+fn smooth_seg(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, st: ui.canvas.StrokeStyle) {
+    let mx = (x0 + x1) * 0.5
+    c.cubic_bezier(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(mx, y0), ui.canvas.Pt.new(mx, y1), ui.canvas.Pt.new(x1, y1), st)
+}
+
+fn grid_stroke(look: Look) -> ui.canvas.StrokeStyle {
+    ui.canvas.StrokeStyle { width: 1.0, ink: grid_color(look) }
+}
+
+fn draw_crosshair(mut c: ui.canvas.Ctx, look: Look, x: f32, top: f32, base: f32) {
+    let ink = accent_color(look).with_alpha(0.5)
+    c.line(ui.canvas.Pt.new(x, top), ui.canvas.Pt.new(x, base), ui.canvas.StrokeStyle { width: 1.0, ink })
+}
+
+fn draw_marker(mut c: ui.canvas.Ctx, x: f32, y: f32, ink: ui.Color) {
+    c.arc(ui.canvas.Pt.new(x, y), 3.2, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 2.0, ink, caps: ui.CAP_ROUND })
+}
+
+/// Account balance within a row, 0 when the account has no entry that year.
+fn acct_balance(row: planner.core.YearRow, a: u64) -> i64 {
+    for ay in row.accounts { if ay.account == a.to_u32() { return ay.balance_cents } }
+    0
+}
+
+fn row_peak_balance(rows: Vec<planner.core.YearRow>) -> i64 {
+    let peak: i64 = 1
+    for r in rows { if r.total_balance_cents > peak { peak = r.total_balance_cents } }
+    peak
+}
+
+fn row_stack(rows: Vec<planner.core.YearRow>, idxs: Vec<u64>, j: u64, a: u64) -> f32 {
+    stack_balance(rows[idxs[j]], a).to_f32()
+}
+
+fn click_pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+
+// ---- 1. portfolio: gradient area under the total, smooth account lines, glow, crosshair -------
+
+fn paint_portfolio_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Look) {
+    let left = CH_LEFT
+    let right = w - CH_RIGHT_PAD
+    let top = 12.0
+    let base = h - 10.0
+    let rows = s.projection.rows
+    let n = rows.len()
+    if n == 0u64 { return }
+    let peak = row_peak_balance(rows)
+    let maxv = peak.to_f32()
+    let idxs = sample_n(n, 31)
+    let k = idxs.len()
+    // subtle gridlines (top, middle, baseline)
+    let g = grid_stroke(look)
+    c.line(click_pt(left, base), click_pt(right, base), g)
+    c.line(click_pt(left, top), click_pt(right, top), g)
+    c.line(click_pt(left, (top + base) * 0.5), click_pt(right, (top + base) * 0.5), g)
+    if k == 0u64 { return }
+    let acc = accent_color(look)
+    let hi = accent_hover(look)
+    let area_top = acc.with_alpha(0.34)
+    let area_bot = acc.with_alpha(0.02)
+    if k == 1u64 {
+        let r0 = rows[idxs[0u64]]
+        let x = (left + right) * 0.5
+        let y = ch_y(base, top, r0.total_balance_cents.to_f32(), maxv)
+        c.line(click_pt(x, base), click_pt(x, y), ui.canvas.StrokeStyle { width: 3.0, ink: acc })
+        return
+    }
+    // gradient area under the total line (2 triangles per segment, per-vertex colours)
+    for j in 0..(k - 1u64) {
+        let x0 = ch_x(left, right, j, k)
+        let x1 = ch_x(left, right, j + 1u64, k)
+        let y0 = ch_y(base, top, rows[idxs[j]].total_balance_cents.to_f32(), maxv)
+        let y1 = ch_y(base, top, rows[idxs[j + 1u64]].total_balance_cents.to_f32(), maxv)
+        c.tri(click_pt(x0, y0), click_pt(x1, y1), click_pt(x1, base), area_top, area_top, area_bot, 0u32)
+        c.tri(click_pt(x0, y0), click_pt(x1, base), click_pt(x0, base), area_top, area_bot, area_bot, 0u32)
+    }
+    // per-account stack lines (up to 3 visible accounts), smooth curves
+    let total_accts = rows[idxs[0u64]].accounts.len()
+    let shown: u64 = if total_accts < 3u64 { total_accts } else { 3u64 }
+    for a in 0..shown {
+        if (s.series_hidden & (1u64 << a)) != 0u64 { continue }
+        let st = ui.canvas.StrokeStyle { width: 1.6, ink: series_color(look, a + 1u64) }
+        for j in 0..(k - 1u64) {
+            let x0 = ch_x(left, right, j, k)
+            let x1 = ch_x(left, right, j + 1u64, k)
+            let y0 = ch_y(base, top, row_stack(rows, idxs, j, a), maxv)
+            let y1 = ch_y(base, top, row_stack(rows, idxs, j + 1u64, a), maxv)
+            smooth_seg(mut c, x0, y0, x1, y1, st)
+        }
+    }
+    // total line: soft glow + core, smooth
+    let glow = ui.canvas.StrokeStyle { width: 6.0, ink: acc.with_alpha(0.16), caps: ui.CAP_ROUND }
+    let core = ui.canvas.StrokeStyle { width: 2.2, ink: hi, caps: ui.CAP_ROUND }
+    for j in 0..(k - 1u64) {
+        let x0 = ch_x(left, right, j, k)
+        let x1 = ch_x(left, right, j + 1u64, k)
+        let y0 = ch_y(base, top, rows[idxs[j]].total_balance_cents.to_f32(), maxv)
+        let y1 = ch_y(base, top, rows[idxs[j + 1u64]].total_balance_cents.to_f32(), maxv)
+        smooth_seg(mut c, x0, y0, x1, y1, glow)
+    }
+    for j in 0..(k - 1u64) {
+        let x0 = ch_x(left, right, j, k)
+        let x1 = ch_x(left, right, j + 1u64, k)
+        let y0 = ch_y(base, top, rows[idxs[j]].total_balance_cents.to_f32(), maxv)
+        let y1 = ch_y(base, top, rows[idxs[j + 1u64]].total_balance_cents.to_f32(), maxv)
+        smooth_seg(mut c, x0, y0, x1, y1, core)
+    }
+    // retirement marker
+    let marker = warn_color(look).with_alpha(0.7)
+    for j in 0..k {
+        if !(rows[idxs[j]].phase is .Accumulation) {
+            let x = ch_x(left, right, j, k)
+            c.line(click_pt(x, top), click_pt(x, base), ui.canvas.StrokeStyle { width: 1.0, ink: marker })
+            break
+        }
+    }
+    // hover crosshair + marker on the total line
+    if s.hover_chart == CHART_PORTFOLIO && s.hover_row < n {
+        let hr = s.hover_row
+        let x = if n <= 1u64 { (left + right) * 0.5 } else { left + (right - left) * hr.to_f32() / (n - 1u64).to_f32() }
+        draw_crosshair(mut c, look, x, top, base)
+        let y = ch_y(base, top, rows[hr].total_balance_cents.to_f32(), maxv)
+        draw_marker(mut c, x, y, hi)
+    }
+}
+
+// ---- 2. income vs spending: paired gradient bars + net-savings band -------------------------
+
+fn paint_cashflow_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Look) {
+    let left = CH_LEFT
+    let right = w - CH_RIGHT_PAD
+    let top = 10.0
+    let base = h - 10.0
+    let rows = s.projection.rows
+    let n = rows.len()
+    if n == 0u64 { return }
+    let peak: i64 = 1
+    for r in rows {
+        if r.income_cents > peak { peak = r.income_cents }
+        if r.expenses_cents > peak { peak = r.expenses_cents }
+    }
+    let maxv = peak.to_f32()
+    let idxs = sample_n(n, 21)
+    let k = idxs.len()
+    let g = grid_stroke(look)
+    c.line(click_pt(left, base), click_pt(right, base), g)
+    c.line(click_pt(left, top), click_pt(right, top), g)
+    if k == 0u64 { return }
+    let inc = info_color(look)
+    let exp = series_color(look, 2u64)
+    let ok = ok_color(look)
+    let danger = danger_color(look)
+    let spacing = if k <= 1u64 { (right - left) } else { (right - left) / (k - 1u64).to_f32() }
+    let bw = spacing * 0.32
+    let half = if bw > 16.0 { 8.0 } else if bw < 2.0 { 1.0 } else { bw * 0.5 }
+    // net-savings band between the two bar tops (income above spending = green, else red)
+    if k >= 2u64 {
+        for j in 0..(k - 1u64) {
+            let r0 = rows[idxs[j]]
+            let r1 = rows[idxs[j + 1u64]]
+            let x0 = ch_x(left, right, j, k)
+            let x1 = ch_x(left, right, j + 1u64, k)
+            let yi0 = ch_y(base, top, r0.income_cents.to_f32(), maxv)
+            let yi1 = ch_y(base, top, r1.income_cents.to_f32(), maxv)
+            let ye0 = ch_y(base, top, r0.expenses_cents.to_f32(), maxv)
+            let ye1 = ch_y(base, top, r1.expenses_cents.to_f32(), maxv)
+            let pos = r0.income_cents >= r0.expenses_cents
+            let fill = if pos { ok.with_alpha(0.16) } else { danger.with_alpha(0.14) }
+            c.tri(click_pt(x0, yi0), click_pt(x1, yi1), click_pt(x1, ye1), fill, fill, fill, 0u32)
+            c.tri(click_pt(x0, yi0), click_pt(x1, ye1), click_pt(x0, ye0), fill, fill, fill, 0u32)
+        }
+    }
+    // paired gradient bars
+    let inc_top = inc
+    let inc_bot = inc.with_alpha(0.35)
+    let exp_top = exp
+    let exp_bot = exp.with_alpha(0.35)
+    for j in 0..k {
+        let r = rows[idxs[j]]
+        let x = ch_x(left, right, j, k)
+        if r.income_cents > 0 {
+            let y = ch_y(base, top, r.income_cents.to_f32(), maxv)
+            c.tri(click_pt(x - half, y), click_pt(x, y), click_pt(x, base), inc_top, inc_top, inc_bot, 0u32)
+            c.tri(click_pt(x - half, y), click_pt(x, base), click_pt(x - half, base), inc_top, inc_bot, inc_bot, 0u32)
+        }
+        if r.expenses_cents > 0 {
+            let y = ch_y(base, top, r.expenses_cents.to_f32(), maxv)
+            c.tri(click_pt(x, y), click_pt(x + half, y), click_pt(x + half, base), exp_top, exp_top, exp_bot, 0u32)
+            c.tri(click_pt(x, y), click_pt(x + half, base), click_pt(x, base), exp_top, exp_bot, exp_bot, 0u32)
+        }
+    }
+    if s.hover_chart == CHART_FLOW && s.hover_row < n {
+        let hr = s.hover_row
+        let x = if n <= 1u64 { (left + right) * 0.5 } else { left + (right - left) * hr.to_f32() / (n - 1u64).to_f32() }
+        draw_crosshair(mut c, look, x, top, base)
+        let r = rows[hr]
+        draw_marker(mut c, x, ch_y(base, top, r.income_cents.to_f32(), maxv), inc)
+        draw_marker(mut c, x, ch_y(base, top, r.expenses_cents.to_f32(), maxv), exp)
+    }
+}
+
+// ---- 3. taxes: stacked component bars + effective-rate line ---------------------------------
+
+fn tax_components(row: planner.core.YearRow) -> [i64; 7] {
+    let t = row.taxes
+    [t.federal_tax_cents, t.capital_gains_tax_cents, t.niit_cents, t.state_tax_cents, t.payroll_tax_cents, t.penalties_cents, t.oas_clawback_cents]
+}
+
+const TAX_COMP_LABELS: [str; 7] = ["Federal", "Cap gains", "NIIT", "State/Prov", "Payroll", "Penalties", "OAS clawback"]
+
+fn tax_comp_color(look: Look, k: u64) -> ui.Color {
+    match k {
+        0u64 => accent_color(look)
+        1u64 => series_color(look, 1u64)
+        2u64 => series_color(look, 3u64)
+        3u64 => series_color(look, 2u64)
+        4u64 => series_color(look, 4u64)
+        5u64 => series_color(look, 5u64)
+        _ => danger_color(look)
+    }
+}
+
+fn paint_taxes_core(s: State, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Look) {
+    let left = CH_LEFT
+    let right = w - CH_RIGHT_PAD
+    let top = 10.0
+    let base = h - 10.0
+    let rows = s.projection.rows
+    let n = rows.len()
+    if n == 0u64 { return }
+    let peak: i64 = 1
+    let rate_max: f64 = 0.01
+    let rate_max = rate_max
+    let rmax: f64 = 0.01
+    let _ = rmax
+    let highest: f64 = 0.01
+    for r in rows {
+        let comps = tax_components(r)
+        let sum: i64 = 0
+        let sum = sum
+        let total: i64 = 0
+        for k in 0..7u64 { if (s.series_hidden & (1u64 << (8u64 + k))) == 0u64 { total += comps[k] } }
+        if total > peak { peak = total }
+        if r.taxes.effective_rate > highest { highest = r.taxes.effective_rate }
+    }
+    let maxv = peak.to_f32()
+    let idxs = sample_n(n, 23)
+    let k = idxs.len()
+    let g = grid_stroke(look)
+    c.line(click_pt(left, base), click_pt(right, base), g)
+    c.line(click_pt(left, top), click_pt(right, top), g)
+    if k == 0u64 { return }
+    let spacing = if k <= 1u64 { (right - left) } else { (right - left) / (k - 1u64).to_f32() }
+    let bw = spacing * 0.30
+    let half = if bw > 7.0 { 3.5 } else if bw < 1.0 { 0.5 } else { bw * 0.5 }
+    for j in 0..k {
+        let r = rows[idxs[j]]
+        let comps = tax_components(r)
+        let x = ch_x(left, right, j, k)
+        let acc: i64 = 0
+        for comp in 0..7u64 {
+            if (s.series_hidden & (1u64 << (8u64 + comp))) != 0u64 { continue }
+            let v = comps[comp]
+            if v <= 0 { continue }
+            let y0 = ch_y(base, top, acc.to_f32(), maxv)
+            let y1 = ch_y(base, top, (acc + v).to_f32(), maxv)
+            c.line(click_pt(x - half, y0), click_pt(x - half, y1), ui.canvas.StrokeStyle { width: half * 2.0, ink: tax_comp_color(look, comp) })
+            acc += v
+        }
+    }
+    // effective-rate line on its own scale (0 .. max effective rate)
+    let rate_ink = accent_hover(look)
+    let rst = ui.canvas.StrokeStyle { width: 1.8, ink: rate_ink, caps: ui.CAP_ROUND }
+    let rmx = if highest > 0.0 { highest } else { 0.01 }
+    for j in 0..(k - 1u64) {
+        let x0 = ch_x(left, right, j, k)
+        let x1 = ch_x(left, right, j + 1u64, k)
+        let y0 = ch_y(base, top, rows[idxs[j]].taxes.effective_rate.to_f32(), rmx.to_f32())
+        let y1 = ch_y(base, top, rows[idxs[j + 1u64]].taxes.effective_rate.to_f32(), rmx.to_f32())
+        smooth_seg(mut c, x0, y0, x1, y1, rst)
+    }
+    if s.hover_chart == CHART_TAX && s.hover_row < n {
+        let hr = s.hover_row
+        let x = if n <= 1u64 { (left + right) * 0.5 } else { left + (right - left) * hr.to_f32() / (n - 1u64).to_f32() }
+        draw_crosshair(mut c, look, x, top, base)
+        draw_marker(mut c, x, ch_y(base, top, rows[hr].taxes.effective_rate.to_f32(), rmx.to_f32()), rate_ink)
+    }
+}
+
+// ---- 4. Monte Carlo fan: gradient P10-P90 and P25-P75 bands, median glow + mean -------------
+
+fn paint_mc_fan_core(s: State, mc: planner.core.MultiSummary, mut c: ui.canvas.Ctx, w: f32, h: f32, look: Look) {
+    let left = CH_LEFT
+    let right = w - CH_RIGHT_PAD
+    let top = 12.0
+    let base = h - 10.0
+    let yrs = mc.years
+    let n = yrs.len()
+    if n == 0u64 { return }
+    let peak: i64 = 1
+    for y in yrs {
+        if y.p90_balance_cents > peak { peak = y.p90_balance_cents }
+        if y.mean_balance_cents > peak { peak = y.mean_balance_cents }
+    }
+    let maxv = peak.to_f32()
+    let idxs = sample_n(n, 31)
+    let k = idxs.len()
+    let g = grid_stroke(look)
+    c.line(click_pt(left, base), click_pt(right, base), g)
+    c.line(click_pt(left, top), click_pt(right, top), g)
+    c.line(click_pt(left, (top + base) * 0.5), click_pt(right, (top + base) * 0.5), g)
+    if k == 0u64 { return }
+    let acc = accent_color(look)
+    let hi = accent_hover(look)
+    let info = info_color(look)
+    if k >= 2u64 {
+        // outer band P10..P90 (lighter) then inner band P25..P75 (stronger): gradient per vertex
+        for j in 0..(k - 1u64) {
+            let x0 = ch_x(left, right, j, k)
+            let x1 = ch_x(left, right, j + 1u64, k)
+            let hi0 = ch_y(base, top, yrs[idxs[j]].p90_balance_cents.to_f32(), maxv)
+            let hi1 = ch_y(base, top, yrs[idxs[j + 1u64]].p90_balance_cents.to_f32(), maxv)
+            let lo0 = ch_y(base, top, yrs[idxs[j]].p10_balance_cents.to_f32(), maxv)
+            let lo1 = ch_y(base, top, yrs[idxs[j + 1u64]].p10_balance_cents.to_f32(), maxv)
+            let ot = info.with_alpha(0.16)
+            let ob = info.with_alpha(0.05)
+            c.tri(click_pt(x0, hi0), click_pt(x1, hi1), click_pt(x1, lo1), ot, ot, ob, 0u32)
+            c.tri(click_pt(x0, hi0), click_pt(x1, lo1), click_pt(x0, lo0), ot, ob, ob, 0u32)
+        }
+        for j in 0..(k - 1u64) {
+            let x0 = ch_x(left, right, j, k)
+            let x1 = ch_x(left, right, j + 1u64, k)
+            let hi0 = ch_y(base, top, yrs[idxs[j]].p75_balance_cents.to_f32(), maxv)
+            let hi1 = ch_y(base, top, yrs[idxs[j + 1u64]].p75_balance_cents.to_f32(), maxv)
+            let lo0 = ch_y(base, top, yrs[idxs[j]].p25_balance_cents.to_f32(), maxv)
+            let lo1 = ch_y(base, top, yrs[idxs[j + 1u64]].p25_balance_cents.to_f32(), maxv)
+            let it = acc.with_alpha(0.30)
+            let ib = acc.with_alpha(0.10)
+            c.tri(click_pt(x0, hi0), click_pt(x1, hi1), click_pt(x1, lo1), it, it, ib, 0u32)
+            c.tri(click_pt(x0, hi0), click_pt(x1, lo1), click_pt(x0, lo0), it, ib, ib, 0u32)
+        }
+        // P10/P90 edges
+        let edge = ui.canvas.StrokeStyle { width: 1.1, ink: info.with_alpha(0.75), caps: ui.CAP_ROUND }
+        for j in 0..(k - 1u64) {
+            let x0 = ch_x(left, right, j, k)
+            let x1 = ch_x(left, right, j + 1u64, k)
+            smooth_seg(mut c, x0, ch_y(base, top, yrs[idxs[j]].p90_balance_cents.to_f32(), maxv), x1, ch_y(base, top, yrs[idxs[j + 1u64]].p90_balance_cents.to_f32(), maxv), edge)
+            smooth_seg(mut c, x0, ch_y(base, top, yrs[idxs[j]].p10_balance_cents.to_f32(), maxv), x1, ch_y(base, top, yrs[idxs[j + 1u64]].p10_balance_cents.to_f32(), maxv), edge)
+        }
+    }
+    // median (glow + core) and mean lines
+    let mglow = ui.canvas.StrokeStyle { width: 6.0, ink: hi.with_alpha(0.14), caps: ui.CAP_ROUND }
+    let mcore = ui.canvas.StrokeStyle { width: 2.2, ink: hi, caps: ui.CAP_ROUND }
+    let mean_st = ui.canvas.StrokeStyle { width: 1.4, ink: series_color(look, 2u64), caps: ui.CAP_ROUND }
+    if k == 1u64 {
+        let x = (left + right) * 0.5
+        c.line(click_pt(x, base), click_pt(x, ch_y(base, top, yrs[idxs[0u64]].p50_balance_cents.to_f32(), maxv)), mcore)
+        return
+    }
+    for j in 0..(k - 1u64) {
+        let x0 = ch_x(left, right, j, k)
+        let x1 = ch_x(left, right, j + 1u64, k)
+        smooth_seg(mut c, x0, ch_y(base, top, yrs[idxs[j]].mean_balance_cents.to_f32(), maxv), x1, ch_y(base, top, yrs[idxs[j + 1u64]].mean_balance_cents.to_f32(), maxv), mean_st)
+    }
+    for j in 0..(k - 1u64) {
+        let x0 = ch_x(left, right, j, k)
+        let x1 = ch_x(left, right, j + 1u64, k)
+        smooth_seg(mut c, x0, ch_y(base, top, yrs[idxs[j]].p50_balance_cents.to_f32(), maxv), x1, ch_y(base, top, yrs[idxs[j + 1u64]].p50_balance_cents.to_f32(), maxv), mglow)
+    }
+    for j in 0..(k - 1u64) {
+        let x0 = ch_x(left, right, j, k)
+        let x1 = ch_x(left, right, j + 1u64, k)
+        smooth_seg(mut c, x0, ch_y(base, top, yrs[idxs[j]].p50_balance_cents.to_f32(), maxv), x1, ch_y(base, top, yrs[idxs[j + 1u64]].p50_balance_cents.to_f32(), maxv), mcore)
+    }
+    if s.hover_chart == CHART_MC && s.hover_row < n {
+        let hr = s.hover_row
+        let x = if n <= 1u64 { (left + right) * 0.5 } else { left + (right - left) * hr.to_f32() / (n - 1u64).to_f32() }
+        draw_crosshair(mut c, look, x, top, base)
+        draw_marker(mut c, x, ch_y(base, top, yrs[hr].p50_balance_cents.to_f32(), maxv), hi)
+    }
+}
+
+// ---- hover input and caption text -------------------------------------------------------------
+
+/// Attaches pointer hover tracking to the canvas just declared: sends Hover(chart, nearest row)
+/// or HoverLeave(chart) as the pointer moves across the plot area.
+fn chart_hover(mut v: ui.View<Msg>, chart: u64, n: u64, w: f32) {
+    let span = w - CH_LEFT - CH_RIGHT_PAD
+    v.on_input(|move ev| {
+        match ev.kind {
+            .Move => {
+                if n == 0u64 || span <= 0.0 {
+                    ui.Reply.Pass
+                } else {
+                    let frac = (ev.x - CH_LEFT) / span
+                    if frac < -0.03 || frac > 1.03 {
+                        ui.Reply.Send(Msg.HoverLeave(chart))
+                    } else {
+                        let cl = if frac < 0.0 { 0.0 } else if frac > 1.0 { 1.0 } else { frac }
+                        let idx = (cl * (n - 1u64).to_f32() + 0.5).to_i64()
+                        let u = if idx < 0 { 0u64 } else { idx.to_u64() }
+                        let clamped = if u >= n { n - 1u64 } else { u }
+                        ui.Reply.Send(Msg.Hover(chart, clamped))
+                    }
+                }
+            }
+            .Leave => ui.Reply.Send(Msg.HoverLeave(chart)),
+            _ => ui.Reply.Pass,
+        }
+    })
+}
+
+/// Chart caption or, while hovering, the nearest year's figures.
+pub fn portfolio_caption(s: State) -> str {
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let rows = s.projection.rows
+    let n = rows.len()
+    if n == 0u64 { return "".clone() }
+    if s.hover_chart == CHART_PORTFOLIO && s.hover_row < n {
+        let r = rows[s.hover_row]
+        let line = "${r.year} · age ${r.age} · total ${planner.core.format_compact(r.total_balance_cents, sym)}".clone()
+        let line = line
+        let na = s.plan.accounts.len()
+        let shown: u64 = if na < 3u64 { na } else { 3u64 }
+        for a in 0..shown {
+            if (s.series_hidden & (1u64 << a)) != 0u64 { continue }
+            line.push(" · ${s.plan.accounts[a].name} ${planner.core.format_compact(acct_balance(r, a), sym)}")
+        }
+        return line
+    }
+    let peak = row_peak_balance(rows)
+    "Peak ${planner.core.format_compact(peak, sym)} · ${rows[0u64].year}–${rows[n - 1u64].year} · age ${rows[0u64].age}–${rows[n - 1u64].age}"
+}
+
+pub fn cashflow_caption(s: State) -> str {
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let rows = s.projection.rows
+    let n = rows.len()
+    if n == 0u64 { return "".clone() }
+    if s.hover_chart == CHART_FLOW && s.hover_row < n {
+        let r = rows[s.hover_row]
+        let net = r.income_cents - r.expenses_cents
+        let sign = if net < 0 { "-" } else { "" }
+        let absnet = if net < 0 { 0 - net } else { net }
+        return "${r.year} · age ${r.age} · income ${planner.core.format_compact(r.income_cents, sym)} · expenses ${planner.core.format_compact(r.expenses_cents, sym)} · net ${sign}${planner.core.format_compact(absnet, sym)}"
+    }
+    let peak: i64 = 1
+    for r in rows {
+        if r.income_cents > peak { peak = r.income_cents }
+        if r.expenses_cents > peak { peak = r.expenses_cents }
+    }
+    let cpp_life: i64 = 0
+    let oas_life: i64 = 0
+    let med_life: i64 = 0
+    for r in rows { cpp_life += r.cpp_cents; oas_life += r.oas_cents; med_life += r.medicare_premium_cents }
+    let med_note = if med_life > 0 { " · Medicare premiums ${planner.core.format_compact(med_life, sym)} over the plan (part of expenses)" } else { "" }
+    if cpp_life + oas_life > 0 {
+        return "Peak ${planner.core.format_compact(peak, sym)} per year · CPP ${planner.core.format_compact(cpp_life, sym)} and OAS ${planner.core.format_compact(oas_life, sym)} over the plan (part of income, nominal)${med_note}"
+    }
+    "Peak ${planner.core.format_compact(peak, sym)} per year · income vs expenses (nominal)${med_note}"
+}
+
+pub fn taxes_caption(s: State) -> str {
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let rows = s.projection.rows
+    let n = rows.len()
+    if n == 0u64 { return "".clone() }
+    if s.hover_chart == CHART_TAX && s.hover_row < n {
+        let r = rows[s.hover_row]
+        return "${r.year} · age ${r.age} · tax ${planner.core.format_compact(r.taxes.total_tax_cents, sym)} · federal ${planner.core.format_compact(r.taxes.federal_tax_cents, sym)} · cap gains ${planner.core.format_compact(r.taxes.capital_gains_tax_cents, sym)} · effective rate ${planner.core.format_rate(r.taxes.effective_rate, 1)}%"
+    }
+    let peak: i64 = 1
+    let highest: f64 = 0.01
+    let aca_life: i64 = 0
+    let claw_life: i64 = 0
+    for r in rows {
+        if r.taxes.total_tax_cents > peak { peak = r.taxes.total_tax_cents }
+        if r.taxes.effective_rate > highest { highest = r.taxes.effective_rate }
+        aca_life += r.taxes.aca_credit_cents
+        claw_life += r.taxes.oas_clawback_cents
+    }
+    let aca_note = if aca_life > 0 { " · ACA credits ${planner.core.format_compact(aca_life, sym)} reduce net tax" } else { "" }
+    let claw_note = if claw_life > 0 { " · OAS clawback (recovery tax) ${planner.core.format_compact(claw_life, sym)}" } else { "" }
+    "Peak ${planner.core.format_compact(peak, sym)} · effective rate up to ${planner.core.format_rate(highest, 1)}% · stacked bars by component (nominal)${aca_note}${claw_note}"
+}
+
+pub fn mc_fan_caption(s: State, mc: planner.core.MultiSummary) -> str {
+    let sym = planner.core.currency_symbol(s.plan.country)
+    let yrs = mc.years
+    let n = yrs.len()
+    if n == 0u64 { return "".clone() }
+    if s.hover_chart == CHART_MC && s.hover_row < n {
+        let y = yrs[s.hover_row]
+        return "${y.year} · age ${y.age} · mean ${planner.core.format_compact(y.mean_balance_cents, sym)} · P10 ${planner.core.format_compact(y.p10_balance_cents, sym)} · P50 ${planner.core.format_compact(y.p50_balance_cents, sym)} · P90 ${planner.core.format_compact(y.p90_balance_cents, sym)}"
+    }
+    let peak: i64 = 1
+    for y in yrs { if y.p90_balance_cents > peak { peak = y.p90_balance_cents } }
+    "Peak P90 ${planner.core.format_compact(peak, sym)} · P50 final ${planner.core.format_compact(mc.median_final_balance_cents, sym)} · ${mc.runs} runs, seed ${mc.seed} · ages ${mc.start_age}–${mc.end_age} · ${mc_region(mc)} · rules ${mc.rules_id}"
+}
+
+// ---- chrome: legend chips and axis ticks -------------------------------------------------------
+
+/// A clickable legend chip that toggles a series (dimmed when off).
+fn legend_chip(mut v: ui.View<Msg>, key: str, label: str, color: ui.Color, on: bool, look: Look, move msg: Msg) {
+    let t = pal_of(look)
+    let id = v.scope_id().child(key)
+    let st = v.style(ui.Style {
+        radius: 6.0, pad: ui.Insets.xy(6.0, 3.0), focus_for: id,
+        hover_bg: .Some(ui.Color.over_srgb(t.surface, t.text, 0.06)),
+    })
+    v.row(key, ui.Box { style: st, h: .Hug, w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+        v.on_click(move msg)
+        v.describe_click_label("Toggle ${label}")
+        let dot = if on { color } else { color.with_alpha(0.25) }
+        v.rect("dot", ui.Box { style: st_dot(mut v, dot), w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+        if on {
+            v.label_styled(label, st_muted(mut v, look))
+        } else {
+            let off_st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_REGULAR), color: .Some(t.faint) })
+            v.label_styled(label, off_st)
+        }
+    }
+}
+
+/// Compact axis ticks under a chart: "0" at the left, the peak (or top rate) at the right.
+fn axis_ticks(mut v: ui.View<Msg>, look: Look, hi_label: str) {
+    let t = pal_of(look)
+    let tick_st = v.style(ui.Style { font: ui.Font.sized(10.5, ui.FACE_MEDIUM), color: .Some(t.faint) })
+    v.row("ticks", ui.Box { h: .Hug, w: .Fill }) { mut v =>
+        v.label_styled("0", tick_st)
+        v.space()
+        v.label_styled(hi_label, tick_st)
+    }
+}

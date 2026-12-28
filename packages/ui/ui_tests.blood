@@ -1319,3 +1319,71 @@ test "actions menu: Save report / Load / Reset (with confirmation) and palette r
     assert scene.rect_of(ui.key("root").child("more_backdrop").child("pop").child("more_menu").index(2u64).child("reset")) is .Some(_)
 }
 
+
+test "upgraded charts: render smoke, legend toggles, axis ticks and hover tooltip (FR-132)" {
+    let s = demo_state()
+    s.tab = .Results
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(32768, 1200.0, 2600.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let res = ui.key("root").child("main").child("body").child("results")
+    assert scene.rect_of(res.child("chart_worth")) is .Some(_)
+    assert scene.rect_of(res.child("chart_flow")) is .Some(_)
+    assert scene.rect_of(res.child("chart_tax")) is .Some(_)
+    // legend chips and axis ticks exist on the portfolio chart
+    assert scene.rect_of(res.child("chart_worth").child("legend").index(0u64).child("chip")) is .Some(_)
+    assert scene.rect_of(res.child("chart_worth").child("ticks")) is .Some(_)
+    assert scene.rect_of(res.child("chart_tax").child("legend1").index(0u64).child("chip")) is .Some(_)
+    // clicking a legend chip hides that series (state bit), clicking again shows it
+    let chip = res.child("chart_worth").child("legend").index(0u64).child("chip")
+    scene.input_with(mut s, .Activate { id: chip }, draw, web_on)
+    assert (s.series_hidden & 1u64) != 0u64
+    assert !s.dirty
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    scene.input_with(mut s, .Activate { id: chip }, draw, web_on)
+    assert (s.series_hidden & 1u64) == 0u64
+    // tax component chip toggles bit 8 (federal)
+    apply(mut s, .ToggleSeries(8u64))
+    assert (s.series_hidden & (1u64 << 8u64)) != 0u64
+    // pointer move over the portfolio canvas sets hover + shows the nearest year in the caption
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let .Some(cv) = scene.rect_of(res.child("chart_worth").child("c")) else { assert false; return }
+    scene.input_with(mut s, .Move { x: cv.x + cv.w * 0.5, y: cv.y + cv.h * 0.5 }, draw, web_on)
+    assert s.hover_chart == CHART_PORTFOLIO
+    let txt = portfolio_caption(s)
+    assert txt.contains("age")
+    assert txt.contains("total")
+    // an out-of-chart move clears the tooltip
+    apply(mut s, .HoverLeave(CHART_PORTFOLIO))
+    assert s.hover_chart == 0u64
+    assert !portfolio_caption(s).contains("total")
+    // cashflow + taxes hover captions
+    apply(mut s, .Hover(CHART_FLOW, 5u64))
+    assert cashflow_caption(s).contains("net")
+    apply(mut s, .Hover(CHART_TAX, 5u64))
+    assert taxes_caption(s).contains("effective rate")
+    // drawing with hover active does not trap
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    assert s.hover_chart == CHART_TAX
+}
+
+test "Monte Carlo fan: gradient bands render, hover caption, legend present" {
+    let s = demo_state()
+    apply(mut s, .Set("sim.sims".clone(), "10".clone()))
+    apply(mut s, .Set("sim.mode".clone(), "3".clone()))
+    s.tab = .Results
+    let shell = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(32768, 1200.0, 2200.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let fan = ui.key("root").child("main").child("body").child("results").child("mc_fan")
+    assert scene.rect_of(fan.child("c")) is .Some(_)
+    assert scene.rect_of(fan.child("legend").child("li").child("dot")) is .Some(_)
+    apply(mut s, .Hover(CHART_MC, 3u64))
+    let txt = mc_fan_caption(s, s.mc.clone().unwrap_or(planner.core.MultiSummary {}))
+    assert txt.contains("P50")
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    apply(mut s, .HoverLeave(CHART_MC))
+    assert s.hover_chart == 0u64
+}
