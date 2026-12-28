@@ -2,9 +2,9 @@
 
 How to use the BloodLoss app: every screen, control and flow.
 
-Status at commit `fcb877d` (engine **0.0.1**): the shared screens (`packages/ui`), the native
+Status at commit `2f9d8d7` (engine **0.0.1**): the shared screens (`packages/ui`), the native
 desktop entry (`apps/native`) and the browser build (`apps/web`, Wasm, installable PWA) are on
-`main`; `blood check` passes; `blood test` → 381 picked, 381 passed, 0 failed, 0 skipped.
+`main`; `blood check` passes; `blood test` → 382 picked, 382 passed, 0 failed, 0 skipped.
 
 **Palette (`9dadb62`, switcher moved to the Appearance popover in `0a45899`)** — the default
 palette is **Red** (classic crimson), one of **five** palettes chosen from the **⚙ gear button's
@@ -326,13 +326,15 @@ scenario spread ±2.0 pts") before "This run".
 
 With no projection the cards show "–".
 
-### 4.3 Charts (Fixed returns / Stochastic modes) — `6a3ec18` + `fcb877d`
+### 4.3 Charts (Fixed returns / Stochastic modes) — `6a3ec18` + `fcb877d` + `2f9d8d7`
 
 All charts draw from `planner.engine.chart_data` (no figures are derived in the UI): gradient
 marks, smooth curves, subtle gridlines and compact axis ticks (`0` and the peak). **Hovering** the
 plot (mouse/trackpad) draws a crosshair and **replaces the caption with that year's readout**;
 moving off restores the normal caption. **Legend chips are clickable** to show/hide a series
-(session-only, not saved). Four chart cards appear above the year-by-year table:
+(session-only, not saved). Each chart plays a one-shot **grow-in reveal** when drawn (spring + clip;
+under reduced motion the animation snaps to the final frame with no timers). Four chart cards appear
+above the year-by-year table:
 
 - **Portfolio balance over time** (`fcb877d` legend) — gradient area under the total balance,
   smooth curves with glow on the total line, coloured account lines for every net-worth account
@@ -348,16 +350,17 @@ moving off restores the normal caption. **Legend chips are clickable** to show/h
 - **Taxes by year** (`fcb877d`) — **stacked bars** split by the engine's tax components:
   **Federal income tax · Capital gains tax · NIIT · State / provincial tax · Payroll tax ·
   Penalties · OAS clawback** (each with a clickable legend chip, coloured per component id),
-  plus an **Effective rate** line and a **`Marginal rate (step)`** line. Hover readout: total
-  tax, federal, capital gains and the effective rate; the caption notes ACA credits and the OAS
-  clawback when present.
-- **Taxable income vs bracket tops** (`fcb877d`, new card) — **ordinary taxable income**
-  (gradient area + line) against the ordinary **bracket tops as horizontal threshold lines** for
-  the plan's filing status (US: federal brackets; CA: the federal ladder — provincial/territorial
-  brackets are not drawn), each bracket line toggleable via its legend chip (`<rate>% bracket
-  top`). Hover readout: year, age, ordinary taxable income, **deduction allowance** (US standard
-  deduction including the age-65 step; CA federal BPA), **marginal rate** and the **next bracket
-  top**.
+  plus an **Effective rate** line and a **`Marginal rate (step)`** line; the ticks row shows the
+  scale for both rates (effective and marginal maxima). Hover readout: total tax, federal, capital
+  gains and the effective rate; the caption notes ACA credits and the OAS clawback when present.
+- **Taxable income vs bracket tops** (`fcb877d`, extended in `2f9d8d7`) — **ordinary taxable
+  income** (gradient area + line) against the ordinary **bracket tops as horizontal threshold
+  lines** for the plan's filing status (US: federal brackets; CA: the federal ladder —
+  provincial/territorial brackets are not drawn), each bracket line toggleable via its legend chip
+  (`<rate>% bracket top`), plus a **deduction-allowance line** and a **`Bracket tops` master
+  toggle** chip that hides/shows all bracket lines at once. Hover readout: year, age, ordinary
+  taxable income, **deduction allowance** (US standard deduction including the age-65 step; CA
+  federal BPA), **marginal rate** and the **next bracket top**.
 
 **Still coming from the UI work (P1 chart types, not yet on `main`):** time-range selector
 (10/20/30/full), returns / contributions / withdrawals charts (with RMD marker), phase
@@ -371,10 +374,13 @@ Amounts are nominal except in the portfolio chart's `Real (today's $)` mode.
   spending"; tone by band: ≥80% good, ≥50% warning, else danger), **Chance of bankruptcy** ("no
   run ran out of money" or bankruptcy age min–max), **Median final balance** (P10 · P90),
   **Mean lifetime taxes** (mean portfolio at retirement).
-- **Fan chart** (`6a3ec18`) — "Portfolio balance — Monte Carlo bands": outer **P10–P90** gradient
-  band, inner **P25–P75** band, P10/P90 edge lines, a glowing **P50** median line and a **mean**
-  line; legend chips for the bands/median; hover readout shows `year/age/mean/P10/P50/P90`; the
-  caption reads `Peak P90 $X · P50 final $X · N runs, seed S · ages A–B · rules <rules_id>`.
+- **Fan chart** (`6a3ec18` + `2f9d8d7`) — "Portfolio balance — Monte Carlo bands": outer
+  **P10–P90** gradient band, inner **P25–P75** band, P10/P90 edge lines, a glowing **P50** median
+  line and a **mean** line; a **phase-share strip** under the bands shows each year's mix of runs
+  in Accumulation (blue) / Retirement (green) / Bankrupt (red) from the `YearPercentiles` shares,
+  with legend **Accumulation / Retirement / Bankrupt**; hover readout shows
+  `year/age/mean/P10/P50/P90`; the caption reads `Peak P90 $X · P50 final $X · N runs, seed S ·
+  ages A–B · rules <rules_id>`.
 - **Yearly bands table** — "Monte Carlo — yearly bands (N runs)": Year, Age, Mean balance, P10,
   P50, P90, Mean taxes, phase shares (`Retired` / `Bankrupt` shares of runs that year), with a
   footnote: "Retired = share of runs in the retirement phase that year; Bankrupt = share that ran

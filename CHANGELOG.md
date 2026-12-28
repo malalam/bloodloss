@@ -4,7 +4,7 @@
 > written in Blood, with a deterministic monthly projection engine and annual tax settlement, US
 > federal and Canadian federal/provincial estimates, seeded stochastic/Monte Carlo analysis, a shared
 > native and browser/Wasm UI, CLI, chart/table drill-down and printable report. Native plans save
-> locally; the browser is in-memory only by decision. All 381 workspace tests pass (at commit `fcb877d`). Estimates are
+> locally; the browser is in-memory only by decision. All 382 workspace tests pass (at commit `2f9d8d7`). Estimates are
 > educational, not tax/legal/investment advice. Full multi-member couple planning, historical
 > backtests pending licensed data, 50-state taxes, advanced pension/health/budgeting features, true
 > scenario comparison and parallel Monte Carlo are deferred.
@@ -13,7 +13,7 @@
 
 BloodLoss is a local-first retirement planner written entirely in [Blood](https://github.com/anomalyco/blood):
 one pure deterministic engine (US + Canada), a native desktop app (macOS; Windows experimental in Blood),
-a browser build (Wasm, installable PWA) and a CLI. 381 tests pass (core 14, engine 97, us 53, ca 35, qa 85, cli 36, ui 61); QA's independent verification record
+a browser build (Wasm, installable PWA) and a CLI. 382 tests pass (core 14, engine 97, us 53, ca 35, qa 85, cli 36, ui 62); QA's independent verification record
 (`docs/qa/feature-status.md`) shows 33 requirements verified, 64 partial (implemented, headless/limited
 evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
 
@@ -41,7 +41,7 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
   + tiered match + cap, Roth employer sub-account, contribution end age, per-account salary override).
 
 ### Apps
-- `packages/ui` (61 headless tests): red-default look with 5 palettes and a ⚙ Appearance popover
+- `packages/ui` (62 headless tests): red-default look with 5 palettes and a ⚙ Appearance popover
   (theme + palette), animated BloodLoss brand lockup, primary Save + ⋯ actions menu (Save report · Load
   plan… · Reset plan… with confirm), bottom-right toasts, Plan (9 sections; split layout ≥1080 pt),
   Results (cards, explain dialogs, scenario switch, year table, **upgraded charts** — gradient
@@ -52,7 +52,7 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
   Report tab (print-friendly; Save report writes a self-contained HTML file), templates/clone/session
   saved plans, import preview, validation + warnings (prep checklist, run-out suggestions,
   contribution limits).
-- Charts (`6a3ec18` + `fcb877d`, `packages/ui/charts.blood` + `draw_results.blood`), all
+- Charts (`6a3ec18` + `fcb877d` + `2f9d8d7`, `packages/ui/charts.blood` + `draw_results.blood`), all
   `ChartData`-driven: portfolio (gradient area + account lines with glow total, legend = every net-worth
   account up to 6, `Real (today's $)` nominal/real switch, hover year·age·total·accounts), income vs
   spending (paired gradient bars + green/red net band), taxes (stacked from `tax_components` with per-id
@@ -60,8 +60,11 @@ evidence), 2 deferred by decision, 21 not started (all P2/P3), 0 failing.
   rate), **Taxable income vs bracket tops** (ordinary taxable income area/line against toggleable
   `bracket_tops` threshold lines, US federal / CA federal ladder, hover year·age·ordinary taxable
   income·deduction allowance·marginal rate·next bracket top), MC fan (P10–P90 + P25–P75 bands, P50 glow,
-  mean line); smooth curves, gridlines, compact ticks, hover crosshair with nearest-year caption,
-  clickable legend chips (session-only). Not built: the P1 chart types (time-range selector,
+  mean line) with a phase-share strip under the bands (Accumulation / Retirement / Bankrupt);
+  deduction-allowance line + `Bracket tops` master toggle on the bracket card; effective + marginal
+  rate maxima in the taxes ticks row; one-shot grow-in reveal (snaps under reduced motion); smooth
+  curves, gridlines, compact ticks, hover crosshair with nearest-year caption, clickable legend chips
+  (session-only). Not built: the P1 chart types (time-range selector,
   returns/contributions/withdrawals charts with RMD marker, phase distribution, donut, NIIT/SS
   reference lines).
 - `apps/native`: macOS window (red-default palette, macOS title-bar safe inset), Save/Load

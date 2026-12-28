@@ -13,7 +13,7 @@ provider, metrics), `packages/us` (United States federal rules and tables) and `
 > **[planned]** = specified here and in `docs/features.md`, not yet in code.
 > Last review: commit `98bb41a` (engine: opt-in Medicare/IRMAA + ACA credit, MultiSummary
 > country/province) on QA `e1d7e94`; `us-federal-2026.v1`, `ca-2026.v1`. `blood check` ok;
-> `blood test` → **381 picked: 381 passed, 0 failed, 0 skipped** at `fcb877d`.
+> `blood test` → **382 picked: 382 passed, 0 failed, 0 skipped** at `2f9d8d7`.
 > Engine version **0.0.1**. CSV export labels are country-aware (Canada `Net Income (cents)` /
 > `Provincial Tax (cents)`).
 > Implemented: `planner.core` (Province + Canada member fields incl. `ss_*`, `GlidePath`,
@@ -1469,9 +1469,13 @@ US federal / CA federal ladder) with hover reading year, age, ordinary taxable i
 `deduction_allowance`, `marginal_rate` and the next bracket top; the taxes card stacks
 `tax_components` with an effective-rate line and a **marginal-rate step** line; the portfolio
 legend lists every net-worth account (up to six) plus a `Real (today's $)` chip toggling nominal
-vs `net_worth_real`. **Still pending (P1 chart types):** time-range selector,
-returns/contributions/withdrawals charts with RMD marker, phase distribution, donut, NIIT/SS
-reference lines. QA pins the `chart_data` invariants (`1d73921`) and the bracket-overlay values
+vs `net_worth_real`. `2f9d8d7` finishes the wish-list: the bracket card draws the
+`deduction_allowance` line and adds a `Bracket tops` master toggle (all bracket lines at once);
+the taxes ticks row scales effective and marginal maxima; the MC fan adds a phase-share strip
+under the bands (Accumulation / Retirement / Bankrupt from `YearPercentiles` shares); every chart
+plays a one-shot grow-in reveal (`v.spring` + canvas clip; snaps under reduced motion). **Still
+pending (P1 chart types):** time-range selector, returns/contributions/withdrawals charts with RMD
+marker, phase distribution chart, donut, NIIT/SS reference lines. QA pins the `chart_data` invariants (`1d73921`) and the bracket-overlay values
 against the ladders (`0ae87bf`).
 
 ## 13. Sources and verification
