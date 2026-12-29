@@ -1891,3 +1891,15 @@ test "brand sheen sweep is one-shot: BrandTick advances to rest at 1.0 without b
     let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
     assert scene.rect_of(ui.key("root").child("main").child("body").child("results").child("chart_worth")) is .Some(_)
 }
+
+test "leftover tabs map to the right rule: index 0 = Save, 1 = Spend (labels match values)" {
+    assert LEFTOVER_LABELS[0] == "Save" && LEFTOVER_LABELS[1] == "Spend"
+    assert leftover_index(.Save) == 0u64 && leftover_index(.Spend) == 1u64
+    let s = demo_state()
+    apply(mut s, .Set("plan.leftover".clone(), "1".clone()))
+    assert s.plan.leftover == .Spend
+    apply(mut s, .Set("plan.leftover".clone(), "0".clone()))
+    assert s.plan.leftover == .Save
+    // the default plan rule (Save) highlights the first tab, not Spend
+    assert leftover_index(planner.core.minimal_plan().leftover) == 0u64
+}

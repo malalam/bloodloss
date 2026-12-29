@@ -183,7 +183,7 @@ pub const SPEND_MODE_LABELS: [str; 2] = ["Withdrawal rate", "Annual amount"]
 pub fn spend_mode_index(m: planner.core.SpendingMode) -> u64 { match m { .WithdrawalRate => 0, .Amount => 1 } }
 
 pub const LEFTOVER_LABELS: [str; 2] = ["Save", "Spend"]
-pub fn leftover_index(l: planner.core.LeftoverRule) -> u64 { match l { .Spend => 0, .Save => 1 } }
+pub fn leftover_index(l: planner.core.LeftoverRule) -> u64 { match l { .Save => 0, .Spend => 1 } }
 
 pub const PAYMENT_LABELS: [str; 2] = ["Cash", "Loan"]
 pub fn payment_index(p: planner.core.PaymentMethod) -> u64 { match p { .Cash => 0, .Loan { .. } => 1 } }

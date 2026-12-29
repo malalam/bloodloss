@@ -449,7 +449,7 @@ fn apply_plan(mut s: State, key: str, parts: Vec<str>, text: str) {
             .None => {}
         }
         "leftover" => match enum_ix(mut s, key, text, 2u64) {
-            .Some(ix) => s.plan.leftover = match ix { 0u64 => .Spend, _ => .Save }
+            .Some(ix) => s.plan.leftover = match ix { 0u64 => .Save, _ => .Spend }
             .None => {}
         }
         _ => {}
